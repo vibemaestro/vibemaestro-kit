@@ -7,6 +7,8 @@
 # A machine is a scratch home, state directory and project with a copy of the plugin under test; the fake `gh`
 # (tests/fixtures/owner_merge_gh.py) answers the kit's four calls from a JSON world and logs each merge it accepted.
 #   [one-pr]              go exits 8; the owner signs; run merges it pinned to its head; the post-check names the merge commit
+#   [many-files]          439 changed files (the PR diff refused above 300): the plan counts and hashes all, a rename by its new
+#                         path; 3001 (the files API lists 3000): refused naming the limit, nothing merged; a files read that fails: refused
 #   [three-prs-one-plan]  three PRs, two in one repository: three plan lines, PLAN-COUNT 3, Each matched, go exits 8; one signature
 #                         and one run merge all three in order, the second after GitHub's UNKNOWN once the first merged
 #   [head-moved]          a head that moved before rehearse, or after the owner signed: refused, nothing merged
@@ -23,6 +25,34 @@
 #                         goes on, run ok, no revert advice); merged at another head stops it, the state unknown (rc 5); still open
 #                         at the signed head is tried once more (merged then, or refused); a GraphQL refusal is not tried again;
 #                         another base, a PR that stays unreadable, or a retry's exit 0 on a PR another hand merged: rc 5
+#   [owner-reason]        the guarded merge's dry run of each PR: a FAIL of deny (no touch_checks), or of own-inputs and touches
+#                         (touch_checks), passes, its plan line on the card naming the guard's words and every denied and floor path
+#                         (ten denied files, none cut, one with a space) and rehearse printing its UNDO line; a path with a line
+#                         break prints escaped, so it forges neither a trust-files line nor a FAIL touches line where the guard
+#                         prints none (no touch_checks); ?? on touches beside FAIL own-inputs is refused; a PR the guard passes, one it fails only
+#                         on a red check the owner accepts, and one it cannot conclude on are refused at rehearse, and one such PR
+#                         stops a sitting of two; a guard answer that moved after the signature stops the run before any merge
+#   [round-stop-lane]     a PR whose only owner-merge reason is a pr-evidence round-stop of a fixed round-3 defect (a defect fix check,
+#                         then a pass of the head at another commit, no comment edited) and that red check accepted: a card naming
+#                         the defect, the fix commit and the passing fix check, merged only after the owner signs; no fix, a second
+#                         defect, a pass of another commit or of the defect's own, an edited comment (before the card or after the
+#                         signature), another red check accepted beside it, or comments that cannot be read are refused; a PR with
+#                         another owner reason accepts the red pr-evidence as before
+#   [round-stop-reach]    the lane when main moved on: a lane PR behind main reaches it when the guard with --behind auto passes the
+#                         behind (not when it refuses: a code file both sides changed); a head that adds only a clean merge of main
+#                         since the passing fix check reaches it (the gate's carry, on a scratch repository fetched by SHA through a
+#                         fake ssh), leaving the user's git config as it was and no scratch repository behind; a commit of its own
+#                         since, a merge edited by hand, or a repository that cannot be fetched is refused, nothing merged
+#   [admin-lane]          a PR the guard passes (with --behind auto when only behind), given --admin, GitHub's merge state BLOCKED:
+#                         a card saying the guard passes, the owner chose to sign it, BLOCKED names no rule, and any review
+#                         decision; merged with --admin only after the owner signs (the coordinator's signature refused in modes
+#                         manual and auto); without --admin, or another merge state (CLEAN, UNKNOWN, none): refused as before; a
+#                         merge state, review decision, check or guard answer that moved after the signature refuses the run;
+#                         merge.admin_bypass false changes nothing; a head ref named UNKNOWN waits for nothing; in a sitting
+#                         beside a deny PR, behind at run, it keeps its signed plan line
+#   [undo-differs]        a PR another hand merged at another head, or into another base, than its rehearsed UNDO line: the undo
+#                         refuses it, naming both, with no revert advice; one queued at another head too, with the advice to take
+#                         it out; a signed plan with no line for the PR is refused; the merge of the run beside it keeps its revert advice
 #   [backmerge]           the guard's back-merge lane: a backmerge/* PR into main whose head is the release tip, or one merge of it
 #                         with a main commit (either parent order), plans `by merge-commit` and merges with --merge; a merge above
 #                         that merge, one with a parent not on main, a plain commit above the tip, an octopus, another head
@@ -52,6 +82,12 @@ H2=2222222222222222222222222222222222222222
 H3=3333333333333333333333333333333333333333
 HX=9999999999999999999999999999999999999999
 OUT="$TMP/out"; M=""; MP=""
+# the fake ssh: `fakessh <root> <options> <host> "git-upload-pack '<owner/name>.git'"` serves <root>/<owner/name>.git (a
+# machine's remote/, given in GIT_SSH_COMMAND), so the round-stop lane's fetch stays offline
+FB="$TMP/fakebin"; mkdir -p "$FB"; GH=github.com
+printf '%s\n' '#!/usr/bin/env bash' 'root=$1; shift' 'while [ $# -gt 1 ]; do shift; done' \
+  "cmd=\${1%% *}; repo=\${1#* }; repo=\${repo//\\'/}; repo=\${repo#/}" 'exec git "${cmd#git-}" "$root/$repo"' > "$FB/fakessh"
+chmod +x "$FB/fakessh"
 
 # machine <key>=<head>... — a fresh machine whose world holds these open, mergeable PRs into main, each changing one workflow
 # file, each head with two green checks
@@ -74,14 +110,16 @@ PY
   chmod +x "$M/bin/gh"
 }
 # wset <python statement over w> — change the world (the test's input, not a break)
-wset() { python3 -c 'import json, sys; p = sys.argv[1]; w = json.load(open(p)); exec(sys.argv[2]); json.dump(w, open(p, "w"))' "$M/world.json" "$1"; }
-# b <baton args...> — rc of the machine's baton.py, run from its project with the fake gh first on PATH; the output is in $OUT.
+wset() { python3 -c 'import json, sys; p = sys.argv[1]; w = json.load(open(p)); exec(sys.argv[2]); json.dump(w, open(p, "w"))' "$M/world.json" "$@"; }
+# b <baton args...> — rc of the machine's baton.py, run from its project with the fake gh first on PATH (and $B_ENV, one VAR=value,
+# when set); the output is in $OUT.
 # A `sign --by owner` first goes through the plugin's guard hook (owner_asked), as the owner's click on the dialog does.
 b() {
   local BT_ENV=(HOME="$M/home" CLAUDE_CONFIG_DIR="$M/home/.claude" CLAUDE_PROJECT_DIR="$M/proj")
   [ "${1:-} ${2:-} ${3:-}" = "sign --by owner" ] && owner_asked "$MP" "$M/proj" "$M/state" s-owner "${@:2}" >/dev/null
   ( export PATH="$M/bin:$PATH"; cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="$M/home/.claude" XDG_STATE_HOME="$M/state" \
-      CLAUDE_PROJECT_DIR="$M/proj" CLAUDE_CODE_SESSION_ID=s-owner MERGE_GUARD_RETRY_WAIT_S=0 python3 "$MP/scripts/baton.py" "$@" ) > "$OUT" 2>&1
+      CLAUDE_PROJECT_DIR="$M/proj" CLAUDE_CODE_SESSION_ID=s-owner MERGE_GUARD_RETRY_WAIT_S=0 GIT_SSH_COMMAND="$FB/fakessh $M/remote" \
+      ${B_ENV:+"$B_ENV"} python3 "$MP/scripts/baton.py" "$@" ) > "$OUT" 2>&1
   echo $?
 }
 # signed <args...> — rehearse, then the owner signs with the seal it printed; prints the sign rc
@@ -96,7 +134,9 @@ bc() { capped b "$@"; }
 merges() { cat "$M/merges.log"; }
 # runlog — the full output of the last quiet `run` (its last line names the file)
 runlog() { cat "$(sed -n 's/^run: .* — \(\/.*\.log\)$/\1/p' "$OUT")"; }
-plan_of() { printf 'merge %s head %s into main by squash (1 files sha b1e4fcd28055c712; checks %s, accepted red %s, no-checks no; image none none; admin %s; GitHub pins the head)' "$@"; }
+# the owner reason the guarded merge gives a world's PR (its one workflow file denied), as each plan line carries it
+OWN='owner reason deny: 2 deny glob(s); denied: .github/workflows/ci.yml; denied .github/workflows/ci.yml; floor none'
+plan_of() { printf "merge %s head %s into main by squash (1 files sha b1e4fcd28055c712; $OWN; checks %s, accepted red %s, no-checks no; image none none; admin %s; GitHub pins the head)" "$@"; }
 
 fam_one_pr() {
   machine "o/r#1=$H1"
@@ -108,6 +148,22 @@ fam_one_pr() {
   eq "$(b run "$K" o/r 1 "$H1")" 0 "[one-pr] run: rc 0"
   eq "$(merges)" "merge o/r#1 match $H1 admin no" "[one-pr] …one squash merge, pinned to the head"
   hasline "$(runlog | sed 's/^ *//')" "o/r#1 merged as b7938c3cf2ad172b2df04fedf29404ac96d9509c" "[one-pr] …the post-check names the merge commit"
+}
+
+fam_many_files() {
+  machine "o/r#1=$H1"
+  wset 'w["prs"]["o/r#1"]["files"] += ["src/f%03d.py" % i for i in range(438)]; w["prs"]["o/r#1"]["renamed"] = {"src/f000.py": "old/f000.py"}'
+  eq "$(b rehearse "$K" o/r 1 "$H1")" 0 "[many-files] 439 changed files, the diff refused as GitHub does above 300: rehearse rc 0"
+  hasline "$(sed 's/^ *//' "$OUT")" "PLAN merge o/r#1 head $H1 into main by squash (439 files sha c216fc645494aee4; $OWN; checks 2/2 green, accepted red none, no-checks no; image none none; admin no; GitHub pins the head)" \
+    "[many-files] …the plan line counts and hashes every file, a renamed file by its new path only (as gh pr diff --name-only)"
+  wset 'w["prs"]["o/r#1"]["files"] += ["src/g%04d.py" % i for i in range(2562)]'
+  eq "$(bc rehearse "$K" o/r 1 "$H1")" 1 "[many-files] 3001 changed files, the files API lists 3000: rehearse refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: 3000 changed files read, and GitHub's files API lists at most 3000: the list may be cut" "[many-files] …naming the limit"
+  empty "$(merges)" "[many-files] …nothing merged"
+  machine "o/r#1=$H1"
+  wset 'w["prs"]["o/r#1"]["files_fail"] = True'
+  eq "$(bc rehearse "$K" o/r 1 "$H1")" 1 "[many-files] the files API answers 502: rehearse refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: cannot read the changed files" "[many-files] …as a diff it could not read was"
 }
 
 fam_three() {
@@ -429,7 +485,7 @@ bm_machine() {
     'commits': {'$MT': ['$B0'], '$MT2': ['$MT'], '$RT': ['$B0'], '$X': ['$B0'], '$HM': ['$RT', '$MT'], '$HR': ['$MT', '$RT'],
                 '$HMM': ['$HM', '$MT2'], '$HXP': ['$RT', '$X'], '$HP': ['$RT'], '$HO': ['$RT', '$MT', '$X']}}}"
 }
-bm_plan() { printf 'merge o/r#1 head %s into main by %s (1 files sha b1e4fcd28055c712; checks 2/2 green, accepted red none, no-checks no; image none none; admin no; GitHub pins the head)' "$@"; }
+bm_plan() { printf "merge o/r#1 head %s into main by %s (1 files sha b1e4fcd28055c712; $OWN; checks 2/2 green, accepted red none, no-checks no; image none none; admin no; GitHub pins the head)" "$@"; }
 # bm_refused <label> <head> <head ref> <the lane's words> — rehearse is refused naming the lane, nothing merged
 bm_refused() {
   bm_machine "$2" "$3"
@@ -499,7 +555,408 @@ fam_usage() {
   empty "$(merges)" "[usage] nothing merged"
 }
 
+# a base config with a touch check: the guard judges denied paths under `touches`
+TOUCHCFG='{"schema": 1, "merge": {"deny_globs": [".github/workflows/**", ".vibemaestro/**"], "touch_checks": ["signing-rules"], "touch_inputs": {"signing-rules": {"workflow": ".github/workflows/signing-rules.yml", "paths": ["gates/sr.py"]}}}}'
+
+fam_owner_reason() {
+  local ten=() i line
+  ten=(".github/workflows/w 9.yml")                     # a space: the card shows it as it is (and it sorts first)
+  for i in 0 1 2 3 4 5 6 7 8; do ten+=(".github/workflows/w$i.yml"); done
+  machine "o/r#1=$H1"
+  wset 'w["prs"]["o/r#1"]["files"] = sys.argv[3:]' "${ten[@]}"
+  eq "$(b go "$K" o/r 1 "$H1")" 8 "[owner-reason] ten denied workflow files, no touch_checks: go exits 8 (FAIL deny is an owner reason)"
+  line=$(sed -n 's/^ *1\. //p' "$OUT")
+  has "$line" "; owner reason deny: 2 deny glob(s); denied: .github/workflows/w 9.yml, .github/workflows/w0.yml, " "[owner-reason] …the card's plan line names the guard's reason, its words"
+  has "$line" "; denied $(IFS=,; printf '%s' "${ten[*]}" | sed 's/,/, /g'); floor none; checks 2/2 green" \
+      "[owner-reason] …and every denied path, the ninth and tenth too, uncut, and no floor path"
+  b rehearse "$K" o/r 1 "$H1" > /dev/null
+  hasline "$(sed 's/^ *//' "$OUT")" "UNDO o/r#1 head $H1 into main: a merge is not undone; the way back is a revert PR" \
+          "[owner-reason] …rehearse prints the PR's UNDO line, its PR, head and base"
+
+  machine "o/r#1=$H1"
+  wset 'w["config"] = {"o/r": sys.argv[3]}; w["prs"]["o/r#1"]["files"] = [".github/workflows/ci.yml", ".vibemaestro/sdlc.json"]' "$TOUCHCFG"
+  eq "$(b go "$K" o/r 1 "$H1")" 8 "[owner-reason] the config and a workflow, under touch_checks: go exits 8 (FAIL own-inputs and touches)"
+  line=$(sed -n 's/^ *1\. //p' "$OUT")
+  has "$line" "; owner reason own-inputs: the config and the adapters it names; changed: .vibemaestro/sdlc.json | touches: 2 trust-layer change(s), and the body has 0 plan-row line(s)" \
+      "[owner-reason] …both reasons, in the guard's words"
+  has "$line" "; denied .github/workflows/ci.yml, .vibemaestro/sdlc.json; floor .vibemaestro/sdlc.json; checks" \
+      "[owner-reason] …the denied paths, and the config on the floor (it judges a later PR)"
+
+  machine "o/r#1=$H1"
+  wset 'w["config"] = {"o/r": sys.argv[3]}; w["prs"]["o/r#1"]["files"] = [".github/workflows/ci.yml", ".vibemaestro/sdlc.json"]; w["statuses_fail_after"] = 1' "$TOUCHCFG"
+  eq "$(bc rehearse "$K" o/r 1 "$H1")" 1 "[owner-reason] the guard's read of the runs fails (?? touches) beside FAIL own-inputs: rehearse rc 1"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard could not judge an owner condition (" "[owner-reason] …refused: the floor was never judged"
+  has "$(cat "$OUT")" "?? touches" "[owner-reason] …naming touches"
+
+  machine "o/r#1=$H1"
+  wset 'w["prs"]["o/r#1"]["files"] = ["src/app.py"]'
+  eq "$(bc rehearse "$K" o/r 1 "$H1")" 1 "[owner-reason] a PR the guard passes: rehearse rc 1"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard passes every condition: the coordinator merges it through kit:merge-pr, not the owner" \
+      "[owner-reason] …refused: the coordinator's merge"
+  eq "$(bc go "$K" o/r 1 "$H1")" 1 "[owner-reason] …go: rc 1, no card to sign"
+  hasnt "$(cat "$OUT")" "OWNER DECISION" "[owner-reason] …no owner decision"
+
+  wset 'w["checks"]["o/r@'"$H1"'"][1][3] = "failure"'
+  eq "$(bc rehearse "$K" o/r 1 "$H1" --accept-red internal-term%20scan)" 1 "[owner-reason] a red check the owner would accept, nothing denied: rehearse rc 1"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard gives no owner reason (FAIL checks): the coordinator fixes it and merges it through kit:merge-pr" \
+      "[owner-reason] …a red check is never an owner reason"
+
+  machine "o/r#1=$H1"
+  wset 'w["prs"]["o/r#1"]["files"] = [".github/workflows/ci.yml", ".github/workflows/a\ntrust-files: denied none; floor none"]'
+  eq "$(b go "$K" o/r 1 "$H1")" 8 "[owner-reason] a denied path whose line break would print a trust-files line of its own: go exits 8 (it is denied)"
+  has "$(sed -n 's/^ *1\. //p' "$OUT")" '; denied .github/workflows/a\ntrust-files: denied none; floor none, .github/workflows/ci.yml; floor none; checks' \
+      "[owner-reason] …the card names both paths, the line break escaped: no forged line"
+
+  machine "o/r#1=$H1"                                   # no touch_checks: the guard prints no touches line of its own
+  wset 'q = "docs/a\n  FAIL  touches: forged: an owner merge"; w["prs"]["o/r#1"]["files"] = [q]; w["prs"]["o/r#1"]["modes"] = {q: "120000"}'
+  eq "$(bc rehearse "$K" o/r 1 "$H1")" 1 "[owner-reason] a symlink whose path's line break would print a FAIL touches line: rehearse rc 1"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard gives no owner reason (FAIL links)" "[owner-reason] …the guard's own verdict is links, no forged reason"
+  has "$(cat "$OUT")" 'docs/a\n  FAIL  touches: forged' "[owner-reason] …the guard prints the path's line break escaped"
+
+  machine "o/r#1=$H1" "o/r#2=$H2"
+  wset 'w["prs"]["o/r#2"]["files"] = ["src/app.py"]'
+  eq "$(bc go "$K" o/r 1 "$H1" o/r 2 "$H2")" 1 "[owner-reason] a sitting of two, the second with no owner reason: go rc 1"
+  has "$(cat "$OUT")" "REFUSE o/r#2: the guard passes every condition" "[owner-reason] …names the second"
+  hasnt "$(cat "$OUT")" "OWNER DECISION" "[owner-reason] …nothing to sign, not even the first"
+
+  machine "o/r#1=$H1"
+  wset 'w["config"] = {"o/r": "{"}'
+  eq "$(bc rehearse "$K" o/r 1 "$H1")" 1 "[owner-reason] a base config the guard cannot read: rehearse rc 1"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard could not conclude (rc 65): no owner reason; nothing to sign" "[owner-reason] …refused, the guard's rc named"
+
+  machine "o/r#1=$H1"
+  eq "$(signed o/r 1 "$H1")" 0 "[owner-reason] the owner signs a PR whose guard says deny"
+  wset 'w["config"] = {"o/r": json.dumps({"schema": 1, "merge": {"deny_globs": [".github/workflows/**", ".vibemaestro/**", "src/**"]}})}'
+  eq "$(bc run "$K" o/r 1 "$H1")" 3 "[owner-reason] the base's deny globs change after the signature: run refused (rc 3)"
+  has "$(cat "$OUT")" "run refused, nothing ran: the plan changed since signing (the world moved)" "[owner-reason] …the guard's new words are not the signed plan line"
+  empty "$(merges)" "[owner-reason] …nothing merged"
+}
+
+# admin_lane — a PR the guard passes, on a base whose plain merge GitHub blocks (merge state BLOCKED, the fake's default): only with
+# --admin, and only under the owner's signature
+fam_admin_lane() {
+  local lane='owner reason none: the guard passes every condition; the owner chose to sign it (a plain merge is blocked: GitHub merge state BLOCKED, which names no rule: --admin passes over every rule that blocks it'
+  local tail='denied none; floor none; checks 2/2 green, accepted red none, no-checks no; image none none; admin yes; GitHub pins the head)'
+  machine "o/r#1=$H1"
+  wset 'w["prs"]["o/r#1"]["files"] = ["src/app.py"]'
+  eq "$(b go "$K" o/r 1 "$H1" --admin)" 8 "[admin-lane] a PR the guard passes, --admin, merge state BLOCKED: go exits 8 (the owner's card)"
+  hasline "$(sed 's/^ *//' "$OUT")" "1. merge o/r#1 head $H1 into main by squash (1 files sha 77b6609a1de94a1b; $lane); $tail" \
+          "[admin-lane] …the card says the guard passes and the owner chose to sign, the merge state and admin yes"
+  empty "$(merges)" "[admin-lane] …nothing merged before the signature"
+  local mode seal
+  for mode in manual auto; do                           # every mode: the coordinator never signs it
+    [ "$mode" = manual ] || { mode_asked "$MP" "$M/proj" "$M/state" s-owner "$mode" > /dev/null; b mode "$mode" > /dev/null; }
+    b rehearse "$K" o/r 1 "$H1" --admin > /dev/null
+    seal=$(sed -n 's/^seal \([^ ]*\) .*/\1/p' "$OUT")
+    eq "$(bc sign --by coordinator-auto --seal "${seal:-none}" "$K" o/r 1 "$H1" --admin)" 3 \
+       "[admin-lane] mode $mode: the coordinator signs it with rehearse's seal: refused (rc 3)"
+    case $mode in
+      manual) has "$(cat "$OUT")" "sign refused: the mode is manual: only the owner signs" "[admin-lane] …mode manual: only the owner signs" ;;
+      auto) has "$(cat "$OUT")" "sign refused: the script declares stop categories (security-boundary, owner-acts): only the owner signs it" \
+                "[admin-lane] …mode auto: its Stops, only the owner signs it" ;;
+    esac
+  done
+  eq "$(bc run "$K" o/r 1 "$H1" --admin)" 3 "[admin-lane] …run with no owner signature: refused (rc 3)"
+  empty "$(merges)" "[admin-lane] …nothing merged"
+  eq "$(signed o/r 1 "$H1" --admin)" 0 "[admin-lane] the owner signs: rc 0"
+  eq "$(b run "$K" o/r 1 "$H1" --admin)" 0 "[admin-lane] run: rc 0"
+  eq "$(merges)" "merge o/r#1 match $H1 admin yes" "[admin-lane] …one squash merge with --admin, pinned to the head"
+
+  machine "o/r#1=$H1"
+  wset 'w["prs"]["o/r#1"]["files"] = ["src/app.py"]'
+  eq "$(bc go "$K" o/r 1 "$H1")" 1 "[admin-lane] the same PR without --admin: go rc 1"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard passes every condition: the coordinator merges it through kit:merge-pr, not the owner
+" "[admin-lane] …refused as before, the coordinator's merge (the sentence ends there)"
+  wset 'w["prs"]["o/r#1"]["mergeState"] = "CLEAN"'
+  eq "$(bc go "$K" o/r 1 "$H1" --admin)" 1 "[admin-lane] --admin where a plain merge is not blocked (CLEAN): go rc 1"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard passes every condition: the coordinator merges it through kit:merge-pr, not the owner (a plain merge is not blocked: GitHub merge state CLEAN)" \
+      "[admin-lane] …refused, naming the merge state"
+  hasnt "$(cat "$OUT")" "OWNER DECISION" "[admin-lane] …no card"
+
+  machine "o/r#1=$H1"                                   # admin_bypass false: the lane reads it no more than kit:owner-merge did
+  wset 'w["prs"]["o/r#1"]["files"] = ["src/app.py"]; w["prs"]["o/r#1"]["review"] = "REVIEW_REQUIRED"
+w["config"] = {"o/r": json.dumps({"schema": 1, "merge": {"deny_globs": [".github/workflows/**"], "admin_bypass": False}})}'
+  eq "$(b go "$K" o/r 1 "$H1" --admin)" 8 "[admin-lane] merge.admin_bypass false, review required: go exits 8"
+  hasline "$(sed 's/^ *//' "$OUT")" "1. merge o/r#1 head $H1 into main by squash (1 files sha 77b6609a1de94a1b; $lane; review decision REVIEW_REQUIRED); $tail" \
+          "[admin-lane] …the card names the review decision --admin passes over"
+  eq "$(signed o/r 1 "$H1" --admin)" 0 "[admin-lane] the owner signs"
+  wset 'w["prs"]["o/r#1"]["review"] = "APPROVED"'
+  eq "$(bc run "$K" o/r 1 "$H1" --admin)" 3 "[admin-lane] the review decision changed after the signature: run refused (rc 3)"
+  has "$(cat "$OUT")" "the plan changed since signing" "[admin-lane] …the plan line is not the signed one"
+  empty "$(merges)" "[admin-lane] …nothing merged"
+
+  machine "o/r#1=$H1"
+  wset 'w["prs"]["o/r#1"]["files"] = ["src/app.py"]'
+  eq "$(signed o/r 1 "$H1" --admin)" 0 "[admin-lane] the owner signs"
+  wset 'w["prs"]["o/r#1"]["mergeState"] = "CLEAN"'
+  eq "$(bc run "$K" o/r 1 "$H1" --admin)" 3 "[admin-lane] a plain merge no longer blocked after the signature: run refused (rc 3)"
+  has "$(cat "$OUT")" "(a plain merge is not blocked: GitHub merge state CLEAN)" "[admin-lane] …naming the merge state"
+  wset 'w["prs"]["o/r#1"]["mergeState"] = "BLOCKED"; w["checks"]["o/r@'"$H1"'"][1][3] = "failure"'
+  eq "$(bc run "$K" o/r 1 "$H1" --admin)" 3 "[admin-lane] a check red after the signature: run refused (rc 3)"
+  has "$(cat "$OUT")" "REFUSE o/r#1: checks: 1 green + 0 accepted red of 2 on the head" "[admin-lane] …the checks read again"
+  wset 'w["checks"]["o/r@'"$H1"'"][1][3] = "success"
+w["config"] = {"o/r": json.dumps({"schema": 1, "merge": {"deny_globs": [".github/workflows/**"], "required_checks": ["e2e"]}})}'
+  eq "$(bc run "$K" o/r 1 "$H1" --admin)" 3 "[admin-lane] a check the base now requires, absent on the head (only the guard sees it): run refused (rc 3)"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard gives no owner reason (FAIL required)" "[admin-lane] …the guard read again at run"
+  empty "$(merges)" "[admin-lane] …nothing merged"
+
+  machine "o/r#1=$H1"
+  wset 'w["prs"]["o/r#1"]["files"] = ["src/app.py"]; w["prs"]["o/r#1"]["mergeState"] = "UNKNOWN"'
+  eq "$(bc go "$K" o/r 1 "$H1" --admin)" 1 "[admin-lane] merge state UNKNOWN while mergeable: go rc 1"
+  has "$(cat "$OUT")" "not the owner (a plain merge is not blocked: GitHub merge state UNKNOWN)" "[admin-lane] …not proven blocked: refused"
+  wset 'w["prs"]["o/r#1"]["mergeState"] = ""'
+  eq "$(bc go "$K" o/r 1 "$H1" --admin)" 1 "[admin-lane] no merge state: go rc 1"
+  has "$(cat "$OUT")" "not the owner (a plain merge is not blocked: GitHub merge state none)" "[admin-lane] …not proven blocked: refused"
+
+  machine "o/r#1=$H1"                                   # a head ref named UNKNOWN is not GitHub's mergeability
+  wset 'w["prs"]["o/r#1"]["files"] = ["src/app.py"]; w["prs"]["o/r#1"]["headRef"] = "UNKNOWN"'
+  local t0=$SECONDS
+  eq "$(b go "$K" o/r 1 "$H1" --admin)" 8 "[admin-lane] a head ref named UNKNOWN: go exits 8"
+  eq "$(( SECONDS - t0 < 20 ))" 1 "[admin-lane] …without waiting for GitHub to recompute (under 20 s; each wait is 5 s, up to 5 per read)"
+
+  machine "o/r#1=$H1"
+  wset 'w["prs"]["o/r#1"]["files"] = ["src/app.py"]
+w["ahead_by"] = {"'"$H1"'...b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0": 3}'
+  eq "$(bc go "$K" o/r 1 "$H1")" 1 "[admin-lane] behind main, no --admin: go rc 1"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard gives no owner reason (FAIL behind): the coordinator fixes it" "[admin-lane] …refused as before"
+  eq "$(b go "$K" o/r 1 "$H1" --admin)" 8 "[admin-lane] behind main, --admin: go exits 8 (the guard with --behind auto passes it, as kit:merge-pr's)"
+  hasline "$(sed 's/^ *//' "$OUT")" "1. merge o/r#1 head $H1 into main by squash (1 files sha 77b6609a1de94a1b; $lane); $tail" \
+          "[admin-lane] …the same card as a head not behind"
+  wset 'w["compare_files"] = {"'"$H1"'...b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0": ["src/app.py"]}'
+  eq "$(bc go "$K" o/r 1 "$H1" --admin)" 1 "[admin-lane] behind main by a code file the PR changes too, --admin: go rc 1"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard gives no owner reason (FAIL behind)" "[admin-lane] …--behind auto refuses it, as kit:merge-pr would"
+
+  machine "o/r#1=$H1" "o/r#2=$H2"                       # a sitting: a deny PR, then an admin-lane PR the first merge puts behind
+  wset 'w["prs"]["o/r#2"]["files"] = ["src/app.py"]'
+  eq "$(b go "$K" o/r 1 "$H1" o/r 2 "$H2" --admin)" 8 "[admin-lane] a deny PR and an admin-lane PR in one sitting: go exits 8, one card"
+  hasline "$(sed 's/^ *//' "$OUT")" "2. merge o/r#2 head $H2 into main by squash (1 files sha 77b6609a1de94a1b; $lane); $tail" \
+          "[admin-lane] …the second plan line is the admin lane's"
+  eq "$(signed o/r 1 "$H1" o/r 2 "$H2" --admin)" 0 "[admin-lane] …one owner signature"
+  wset 'w["ahead_by"] = {"'"$H2"'...b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0": 1}'
+  eq "$(b run "$K" o/r 1 "$H1" o/r 2 "$H2" --admin)" 0 "[admin-lane] …the second behind main at run: run rc 0, its plan line unchanged"
+  eq "$(merges)" "merge o/r#1 match $H1 admin no
+merge o/r#2 match $H2 admin yes" "[admin-lane] …both merged in order, the second with --admin"
+}
+
+# undo_plan — the undo phase given a signed plan whose line names another PR (the launcher hands it BATON_PLAN; the file is the
+# input, not a break): it refuses that PR, names nothing as merged, and exits not ok
+fam_undo_plan() {
+  machine "o/r#1=$H1"
+  printf 'merge o/r#2 head %s into main by squash (1 files sha 0)\n' "$H1" > "$M/plan"
+  eq "$(cd "$M/proj" && PATH="$M/bin:$PATH" BATON_PHASE=undo BATON_PLAN="$M/plan" BATON_PLUGIN_ROOT="$MP" XDG_STATE_HOME="$M/state" \
+        capped bash "$MP/batons/owner-merge.sh" o/r 1 "$H1" > "$OUT" 2>&1; echo $?)" 1 "[undo-differs] a signed plan with no line for the PR: undo rc 1"
+  has "$(cat "$OUT")" "REFUSE undo o/r#1: the signed plan holds no undo line for it at $H1 (it reads: UNDO o/r#2 head $H1 into main:" \
+      "[undo-differs] …refused, naming what the plan holds"
+  hasnt "$(cat "$OUT")" "nothing merged: nothing to undo" "[undo-differs] …never 'nothing to undo'"
+}
+
+fam_undo_differs() {
+  local what=$1 change=$2 base=$3 head=$4 state=${5:-MERGED}
+  machine "o/r#1=$H1" "o/r#2=$H2"
+  wset 'w["prs"]["o/r#1"]["on_merge"] = {"o/r#2": json.loads(sys.argv[3])}' "$change"
+  eq "$(signed o/r 1 "$H1" o/r 2 "$H2")" 0 "[undo-differs] $what: the owner signs two PRs"
+  eq "$(bc run "$K" o/r 1 "$H1" o/r 2 "$H2")" 5 "[undo-differs] …run stops at the second: rc 5, the state unknown"
+  eq "$(merges)" "merge o/r#1 match $H1 admin no" "[undo-differs] …the run merged the first only"
+  has "$(cat "$OUT")" "REFUSE undo o/r#2: it reads $state at head $head into $base, not the rehearsed line: UNDO o/r#2 head $H2 into main: a merge is not undone; the way back is a revert PR; no revert advice" \
+      "[undo-differs] …the undo refuses the second, naming what it reads and its rehearsed line"
+  hasnt "$(cat "$OUT")" "merged, not undone: o/r#2" "[undo-differs] …no revert advice for a merge that is not the signed one"
+  has "$(cat "$OUT")" "the undo differs from the rehearsed undo lines for o/r#2; tell the owner now" "[undo-differs] …and tells the owner"
+  [ "$state" = MERGED ] || has "$(cat "$OUT")" "queued, may still merge, not as signed: o/r#2: disable its auto-merge or take it out of the queue now" \
+      "[undo-differs] …a queued one gets the advice to take it out"
+  has "$(cat "$OUT")" "merged, not undone: o/r#1 as b7938c3cf2ad172b2df04fedf29404ac96d9509c: open a revert PR" \
+      "[undo-differs] …the run's own merge, at its rehearsed head and base, keeps its revert advice"
+}
+
+# rstop <fix check>... — PR o/r#1 changes src/app.py only (no owner reason of the guard), its pr-evidence check red, and its comments
+# rounds 1 to 3 (round 3 naming its reached round-2 defect), then one fix check per argument, `<sha>:<verdict>` (`!<sha>:<verdict>`: edited after it was posted);
+# its head is $RS_HEAD when set, else $H1; its project's origin is the ssh form of o/r, which the fake ssh serves (rgit)
+RA=4444444444444444444444444444444444444444
+DEFECT='defect: the empty list still passes the gate; reach: a person of the repo, git push, the PR branch the gate reads'
+rstop() {
+  machine "o/r#1=${RS_HEAD:-$H1}"
+  git init -q "$M/proj"; git -C "$M/proj" remote add origin "git@$GH:o/r.git"
+  wset 'w["prs"]["o/r#1"]["files"] = ["src/app.py"]
+w["checks"]["o/r@'"${RS_HEAD:-$H1}"'"].append(["evidence", "2026-11-01T10:00:00Z", "completed", "failure", "pr-evidence"])
+reach = "; reach: a person of the repo, git push, the PR branch the gate reads"
+bodies = ["SHA: %s — review round %d (fresh-context Opus)" % (s * 40, n) for s, n in (("1", 1), ("2", 2), ("3", 3))]
+bodies[2] += "\nRound 2 defect: the guard accepts an empty list as green" + reach
+eds = [False] * 3
+for a in sys.argv[3:]:
+    sha, verdict = a.lstrip("!").split(":", 1)
+    bodies.append("SHA: %s — fix check of round 3\nFix check: %s" % (sha, verdict))
+    eds.append(a.startswith("!"))
+t = lambda n: "2026-12-11T00:%02d:00Z" % n
+w["comments"] = {"o/r#1": [{"id": n + 1, "html_url": "https://github.com/o/r/pull/1#issuecomment-%d" % (n + 1), "body": b,
+                            "user": {"login": "alice", "type": "User"}, "author_association": "MEMBER", "created_at": t(n),
+                            "updated_at": t(n + 30) if e else t(n)} for n, (b, e) in enumerate(zip(bodies, eds))]}' "$@"
+}
+fam_roundstop() {
+  local acc=(--accept-red pr-evidence/evidence) line why
+  rstop "$RA:$DEFECT" "$H1:pass"
+  eq "$(b go "$K" o/r 1 "$H1" "${acc[@]}")" 8 "[round-stop-lane] a fixed round-3 defect, pr-evidence red and accepted, no other owner reason: go exits 8, a card"
+  line=$(sed -n 's/^ *1\. //p' "$OUT")
+  has "$line" "owner reason round-stop lane: round-3 defect \"the empty list still passes the gate\" (https://github.com/o/r/pull/1#issuecomment-4 at $RA), fix commit $H1, passing fix check https://github.com/o/r/pull/1#issuecomment-5;" \
+      "[round-stop-lane] …the card names the defect, the fix commit and the passing fix check"
+  has "$line" "accepted red pr-evidence/evidence," "[round-stop-lane] …and the accepted red check"
+  eq "$(bc run "$K" o/r 1 "$H1" "${acc[@]}")" 3 "[round-stop-lane] …run with no owner signature: refused"
+  empty "$(merges)" "[round-stop-lane] …nothing merged without the signature"
+  eq "$(signed o/r 1 "$H1" "${acc[@]}")" 0 "[round-stop-lane] the owner signs: rc 0"
+  eq "$(b run "$K" o/r 1 "$H1" "${acc[@]}")" 0 "[round-stop-lane] …run: rc 0"
+  eq "$(merges)" "merge o/r#1 match $H1 admin no" "[round-stop-lane] …one merge, pinned to the head"
+
+  rstop "$RA:$DEFECT" "$H1:pass"
+  eq "$(bc go "$K" o/r 1 "$H1")" 1 "[round-stop-lane] the same chain, pr-evidence red but not accepted: refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: checks: 2 green + 0 accepted red of 3 on the head" "[round-stop-lane] …the red check is never silently accepted"
+
+  rstop "$RA:$DEFECT" "$H1:pass"
+  eq "$(signed o/r 1 "$H1" "${acc[@]}")" 0 "[round-stop-lane] signed, then the defect fix check is edited before run"
+  wset 'w["comments"]["o/r#1"][3]["updated_at"] = "2026-12-11T01:03:00Z"'
+  eq "$(bc run "$K" o/r 1 "$H1" "${acc[@]}")" 3 "[round-stop-lane] …run: refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: round-stop lane: an edited round or fix-check comment: https://github.com/o/r/pull/1#issuecomment-4" "[round-stop-lane] …naming the edited comment"
+  empty "$(merges)" "[round-stop-lane] …nothing merged"
+
+  for why in "no fix: the defect fix check alone|$H1:$DEFECT|1 fix check(s) after round 3, not a defect then a pass" \
+             "the second fix check finds a defect|$RA:$DEFECT|$H1:$DEFECT|the second fix check https://github.com/o/r/pull/1#issuecomment-5 is not a pass" \
+             "the pass on another commit than the head|$RA:$DEFECT|$H2:pass|the passing fix check https://github.com/o/r/pull/1#issuecomment-5 pins $H2, not the head $H1" \
+             "the defect and the pass on the head both|$H1:$DEFECT|$H1:pass|the passing fix check pins the same commit $H1 as the defect: no fix commit" \
+             "the passing fix check edited|$RA:$DEFECT|!$H1:pass|an edited round or fix-check comment: https://github.com/o/r/pull/1#issuecomment-5"; do
+    IFS='|' read -r -a parts <<< "$why"
+    rstop "${parts[@]:1:${#parts[@]}-2}"
+    eq "$(bc go "$K" o/r 1 "$H1" "${acc[@]}")" 1 "[round-stop-lane] ${parts[0]}: refused"
+    has "$(cat "$OUT")" "REFUSE o/r#1: round-stop lane: ${parts[${#parts[@]}-1]}" "[round-stop-lane] …naming why it is not the fixed chain"
+    hasnt "$(cat "$OUT")" "OWNER DECISION" "[round-stop-lane] …no card to sign"
+  done
+
+  rstop "$RA:$DEFECT" "$H1:pass"
+  wset 'w["checks"]["o/r@'"$H1"'"][1][3] = "failure"'
+  eq "$(bc go "$K" o/r 1 "$H1" "${acc[@]}" --accept-red internal-term%20scan)" 1 "[round-stop-lane] the fixed chain, another red check accepted beside pr-evidence: refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard gives no owner reason (FAIL checks): the coordinator fixes it and merges it through kit:merge-pr" \
+      "[round-stop-lane] …as today: a red check that is not pr-evidence is never an owner reason"
+
+  rstop "$RA:$DEFECT" "$H1:pass"
+  wset 'w["comments_fail"] = True'
+  eq "$(bc go "$K" o/r 1 "$H1" "${acc[@]}")" 1 "[round-stop-lane] the comments cannot be read: refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: round-stop lane: the chain cannot be read: " "[round-stop-lane] …saying so"
+
+  rstop "$RA:$DEFECT" "$H1:pass"
+  wset 'w["config"] = {"o/r": json.dumps({"schema": 1, "merge": {"deny_globs": [".github/workflows/**"], "required_checks": ["evidence"]}})}'
+  eq "$(b go "$K" o/r 1 "$H1" "${acc[@]}")" 8 "[round-stop-lane] the pr-evidence check required (FAIL checks, FAIL required): the lane, a card"
+  wset 'w["config"] = {"o/r": json.dumps({"schema": 1, "merge": {"deny_globs": [".github/workflows/**"], "required_checks": ["evidence", "unit"]}})}'
+  eq "$(bc go "$K" o/r 1 "$H1" "${acc[@]}")" 1 "[round-stop-lane] …and a required check with no run: refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: round-stop lane: the required check unit is neither green nor the accepted pr-evidence run" "[round-stop-lane] …naming it"
+  wset 'w["config"] = {"o/r": json.dumps({"schema": 1, "merge": {"deny_globs": [".github/workflows/**"]}, "evidence": {"ui_paths": ["src/**"]}})}'
+  eq "$(bc go "$K" o/r 1 "$H1" "${acc[@]}")" 1 "[round-stop-lane] the fixed chain on a UI change with no E2E line: refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: round-stop lane: pr-evidence is red for more than the fixed round-stop: ✗ e2e: " "[round-stop-lane] …naming the E2E red the card would hide"
+
+  rstop "$RA:$DEFECT" "$H1:pass"
+  wset 'w["wf_paths"] = {"pr-evidence": ".github/workflows/tests.yml"}'
+  eq "$(bc go "$K" o/r 1 "$H1" "${acc[@]}")" 1 "[round-stop-lane] a workflow named pr-evidence from another file: refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard gives no owner reason (FAIL checks): the coordinator fixes it" "[round-stop-lane] …as today: not the lane"
+
+  rstop "$H1:$DEFECT"
+  wset 'w["prs"]["o/r#1"]["files"] = [".github/workflows/ci.yml"]'
+  eq "$(b go "$K" o/r 1 "$H1" "${acc[@]}")" 8 "[round-stop-lane] another owner reason (deny) beside a round-stop that is not fixed: --accept-red as today, a card"
+  has "$(sed -n 's/^ *1\. //p' "$OUT")" "; $OWN; checks 2/3 green, accepted red pr-evidence/evidence," "[round-stop-lane] …the guard's own reason, no lane"
+}
+
+# rgit_build — once: a repository standing in for o/r: main B0 then GB1 (docs.md); the PR's defect commit GDEF and fix commit
+# GFIX on B0 (src/app.py); above GFIX: GMERGE, the clean merge of GB1; GOWN, a commit of its own above GMERGE; GDIRTY, a merge of
+# GB1 with an edit of src/app.py inside it
+RG="$TMP/rg"
+rgit_build() {
+  local w="$RG/work"
+  gq() { git -c user.name=t -c user.email=t@t -C "$w" "$@" > /dev/null 2>&1; }
+  mkdir -p "$RG/o"; git init -q --bare "$RG/o/r.git"; git init -q -b main "$w"
+  git -C "$RG/o/r.git" config uploadpack.allowReachableSHA1InWant true      # as GitHub serves a commit by SHA
+  echo base > "$w/README.md"; gq add -A; gq commit -m b0
+  gq checkout -b pr; mkdir -p "$w/src"; echo 'v = []' > "$w/src/app.py"; gq add -A; gq commit -m defect; GDEF=$(git -C "$w" rev-parse HEAD)
+  echo 'v = [1]' > "$w/src/app.py"; gq commit -am fix; GFIX=$(git -C "$w" rev-parse HEAD)
+  gq checkout main; echo docs > "$w/docs.md"; gq add -A; gq commit -m b1; GB1=$(git -C "$w" rev-parse HEAD)
+  gq checkout pr; gq merge --no-edit main; GMERGE=$(git -C "$w" rev-parse HEAD)
+  echo 'v = [2]' > "$w/src/app.py"; gq commit -am own; GOWN=$(git -C "$w" rev-parse HEAD)
+  gq checkout -b dirty "$GFIX"; gq merge --no-commit main; echo 'v = [3]' > "$w/src/app.py"; gq add -A; gq commit --no-edit
+  GDIRTY=$(git -C "$w" rev-parse HEAD)
+  git -C "$w" push -q "$RG/o/r.git" pr dirty main > /dev/null 2>&1
+}
+# rgit — the machine's remote o/r is that repository (the fake ssh serves it), the world's main GB1
+rgit() {
+  mkdir -p "$M/remote/o"; cp -R "$RG/o/r.git" "$M/remote/o/r.git"
+  wset 'w["git"] = {"o/r": {"commits": {}, "refs": {"main": "'"$GB1"'"}}}'
+}
+fam_roundstop_reach() {
+  local acc=(--accept-red pr-evidence/evidence) g0 why parts
+  rstop "$RA:$DEFECT" "$H1:pass"
+  wset 'w["ahead_by"] = {"'"$H1"'...b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0": 3}'
+  eq "$(b go "$K" o/r 1 "$H1" "${acc[@]}")" 8 "[round-stop-reach] the fixed chain on a head behind main (guard FAIL behind): go exits 8, a card"
+  has "$(sed -n 's/^ *1\. //p' "$OUT")" "owner reason round-stop lane: round-3 defect \"the empty list still passes the gate\"" \
+      "[round-stop-reach] …the round-stop lane's card"
+  eq "$(b rehearse "$K" o/r 1 "$H1" "${acc[@]}")" 0 "[round-stop-reach] …rehearse: rc 0"
+  has "$(cat "$OUT")" "guard --behind auto|   ok    behind: behind the base by 3 commit(s); --behind auto: " \
+      "[round-stop-reach] …behind judged as kit:merge-pr judges it, with --behind auto"
+  eq "$(signed o/r 1 "$H1" "${acc[@]}")" 0 "[round-stop-reach] …the owner signs: rc 0"
+  eq "$(b run "$K" o/r 1 "$H1" "${acc[@]}")" 0 "[round-stop-reach] …run: rc 0"
+  eq "$(merges)" "merge o/r#1 match $H1 admin no" "[round-stop-reach] …one merge, pinned to the head"
+
+  rstop "$RA:$DEFECT" "$H1:pass"
+  wset 'w["ahead_by"] = {"'"$H1"'...b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0": 3}
+w["compare_files"] = {"'"$H1"'...b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0": ["src/app.py"]}'
+  eq "$(bc go "$K" o/r 1 "$H1" "${acc[@]}")" 1 "[round-stop-reach] behind main by a code file the PR changes too: refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard gives no owner reason (FAIL checks, FAIL behind): the coordinator fixes it" \
+      "[round-stop-reach] …--behind auto refuses it, as kit:merge-pr would"
+  hasnt "$(cat "$OUT")" "OWNER DECISION" "[round-stop-reach] …no card to sign"
+
+  rstop "$RA:$DEFECT" "$H1:pass"
+  wset 'w["ahead_by"] = {"'"$H1"'...b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0": 3}
+w["prs"]["o/r#1"]["modes"] = {"src/app.py": "120000"}'
+  eq "$(bc go "$K" o/r 1 "$H1" "${acc[@]}")" 1 "[round-stop-reach] behind main and a symlink (FAIL links): refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: the guard gives no owner reason (FAIL checks, FAIL links, FAIL behind): the coordinator fixes it" \
+      "[round-stop-reach] …behind beside another FAIL is no lane"
+  hasnt "$(cat "$OUT")" "guard --behind auto|" "[round-stop-reach] …and the guard is not asked again"
+
+  rgit_build
+  RS_HEAD=$GMERGE rstop "$GDEF:$DEFECT" "$GFIX:pass"; rgit
+  printf '[user]\n\tname = me\n' > "$M/home/.gitconfig"; g0=$(cat "$M/home/.gitconfig" "$GIT_CONFIG_GLOBAL" | cksum)
+  p0=$(cd "$M/proj/.git" && find . -type f | LC_ALL=C sort | xargs cat | cksum)
+  eq "$(B_ENV="GIT_DIR=$M/proj/.git" b go "$K" o/r 1 "$GMERGE" "${acc[@]}")" 8 \
+      "[round-stop-reach] the fixed chain, then main merged into the branch clean (GIT_DIR names the project's repository): go exits 8, a card"
+  has "$(sed -n 's/^ *1\. //p' "$OUT")" "owner reason round-stop lane: round-3 defect \"the empty list still passes the gate\" (https://github.com/o/r/pull/1#issuecomment-4 at $GDEF), fix commit $GFIX, passing fix check https://github.com/o/r/pull/1#issuecomment-5;" \
+      "[round-stop-reach] …the card names the fix-checked commit, carried to the head"
+  eq "$(cat "$M/home/.gitconfig" "$GIT_CONFIG_GLOBAL" | cksum)" "$g0" "[round-stop-reach] …the user's git config is unchanged"
+  eq "$(cd "$M/proj/.git" && find . -type f | LC_ALL=C sort | xargs cat | cksum)" "$p0" "[round-stop-reach] …and the project's repository too"
+  empty "$(find "$TMPDIR" -maxdepth 1 -name 'kit-owner-merge-carry-*')" "[round-stop-reach] …and no scratch repository is left"
+  eq "$(signed o/r 1 "$GMERGE" "${acc[@]}")" 0 "[round-stop-reach] …the owner signs: rc 0"
+  eq "$(b run "$K" o/r 1 "$GMERGE" "${acc[@]}")" 0 "[round-stop-reach] …run: rc 0"
+  eq "$(merges)" "merge o/r#1 match $GMERGE admin no" "[round-stop-reach] …one merge, pinned to the head"
+
+  for why in "$GOWN|a commit of its own after the merge|the head adds commits of its own since ${GFIX:0:12} (${GOWN:0:12})" \
+             "$GDIRTY|a merge of main edited by hand|is not a clean merge of its parents"; do
+    IFS='|' read -r -a parts <<< "$why"
+    RS_HEAD=${parts[0]} rstop "$GDEF:$DEFECT" "$GFIX:pass"; rgit
+    eq "$(bc go "$K" o/r 1 "${parts[0]}" "${acc[@]}")" 1 "[round-stop-reach] ${parts[1]} since the passing fix check: refused"
+    has "$(cat "$OUT")" "REFUSE o/r#1: round-stop lane: the passing fix check https://github.com/o/r/pull/1#issuecomment-5 pins $GFIX, not the head ${parts[0]}, and " \
+        "[round-stop-reach] …the fix check does not carry over"
+    has "$(cat "$OUT")" "${parts[2]}" "[round-stop-reach] …naming why"
+    empty "$(merges)" "[round-stop-reach] …nothing merged"
+  done
+
+  RS_HEAD=$GMERGE rstop "$GDEF:$DEFECT" "$GDIRTY:pass"; rgit
+  eq "$(bc go "$K" o/r 1 "$GMERGE" "${acc[@]}")" 1 "[round-stop-reach] the pass pins a commit that is not an ancestor of the head: refused"
+  has "$(cat "$OUT")" "pins $GDIRTY, not the head $GMERGE, and ${GDIRTY:0:12} is not an ancestor of the head" "[round-stop-reach] …naming why"
+
+  RS_HEAD=$GMERGE rstop "$GDEF:$DEFECT" "$GMERGE:pass"; rgit
+  wset 'w["config"] = {"o/r": json.dumps({"schema": 1, "merge": {"deny_globs": [".github/workflows/**"]}, "evidence": {"ui_paths": ["src/**"]}})}
+w["comments"]["o/r#1"].append(dict(w["comments"]["o/r#1"][-1], id=9, body="SHA: '"$GFIX"' — e2e\nE2E pass"))'
+  eq "$(bc go "$K" o/r 1 "$GMERGE" "${acc[@]}")" 1 "[round-stop-reach] the pass pins the head, an E2E line an older commit: refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: round-stop lane: pr-evidence is red for more than the fixed round-stop: ✗ e2e: " \
+      "[round-stop-reach] …only the passing fix check carries here, not other evidence (as before)"
+
+  RS_HEAD=$GMERGE rstop "$GDEF:$DEFECT" "$GFIX:pass"; rgit; rm -rf "$M/remote/o/r.git"
+  eq "$(bc go "$K" o/r 1 "$GMERGE" "${acc[@]}")" 1 "[round-stop-reach] the repository cannot be fetched: refused"
+  has "$(cat "$OUT")" "and the head ${GMERGE:0:12} and the base ${GB1:0:12} cannot be fetched" "[round-stop-reach] …saying so"
+}
+
 fam_one_pr
+fam_many_files
 fam_three
 fam_head_moved
 fam_accept
@@ -509,6 +966,14 @@ fam_checks_read
 fam_queued
 fam_5xx
 fam_backmerge
+fam_owner_reason
+fam_admin_lane
+fam_roundstop
+fam_roundstop_reach
+fam_undo_differs "merged at another head by another hand" '{"state": "MERGED", "mergeCommit": "abababababababababababababababababababab", "head": "'"$HX"'"}' main "$HX"
+fam_undo_differs "merged into another base" '{"state": "MERGED", "mergeCommit": "abababababababababababababababababababab", "base": "release"}' release "$H2"
+fam_undo_differs "queued at another head" '{"autoMerge": true, "head": "'"$HX"'"}' main "$HX" OPEN
+fam_undo_plan
 
 echo "== nothing written outside the scratch tree =="
 eq "$(tree_hash "$SRC_ROOT")" "$H0" "the repository tree is unchanged by the suite"

@@ -41,6 +41,7 @@ fam_decide()   { cases decide "$1"; }
 fam_carry()    { cases carry "$1"; }
 fam_workflow() { cases workflow "$1"; }
 fam_exempt()   { cases exempt "$1"; }
+fam_rounds()   { cases rounds "$1"; }
 
 # evidence.exempt is read at the BASE: a PR that adds the key to its own config is not exempt
 ev_base() { (cd "$1" && cenv python3 "$2/gates/pr_evidence.py" --facts "$1/../facts.json" --config-ref base 2>&1); }
@@ -79,7 +80,78 @@ fam_cli() {
   (cd "$d" && cenv python3 "$P/gates/pr_evidence.py" --pr 1 >/dev/null 2>&1); eq "$?" 64 "[L] --pr without --repo and --base: rc 64"
 }
 
-FAMILIES="fam_decide fam_carry fam_workflow fam_cli fam_exempt fam_exempt_base"
+# the round lines on the command line: plain everywhere, and an Actions error annotation beside it only under GITHUB_ACTIONS
+fam_round_lines() {
+  local P=$1 d out rc h
+  d=$(fresh); h=$(printf 'a%.0s' $(seq 40))
+  python3 -I -B - "$d/f.json" "$h" <<'PY'
+import json, sys
+h = sys.argv[2]
+body = lambda n: "SHA: %s — review round %d\nRound 2 defect: the guard accepts an empty list" % (str(n) * 40 if n < 4 else h, n)
+json.dump({"head": h, "files": [], "capped": False,
+           "comments": [{"url": "u%d" % n, "author": "alice", "association": "MEMBER", "body": body(n),
+                         "created_at": "2026-12-03T10:0%d:00Z" % n, "id": n} for n in (1, 2, 3, 4)]}, open(sys.argv[1], "w"))
+PY
+  out=$(cd "$d" && cenv python3 "$P/gates/pr_evidence.py" --facts "$d/f.json" 2>&1); rc=$?
+  eq "$rc" 1 "[RL] four rounds: rc 1"
+  has "$out" "pr-evidence: ✗ round-cap: rounds=4 cap=3 head=$h (no round 4: the cap is 3)" "[RL] …the plain round-cap line"
+  case "$out" in *"::error"*) bad "[RL] …no annotation outside Actions: $out";; *) ok "[RL] …no annotation outside Actions";; esac
+  out=$(cd "$d" && cenv env GITHUB_ACTIONS=true python3 "$P/gates/pr_evidence.py" --facts "$d/f.json" 2>&1); rc=$?
+  eq "$rc" 1 "[RL] under Actions: rc 1"
+  has "$out" "pr-evidence: ✗ round-cap: rounds=4 cap=3 head=$h (no round 4: the cap is 3)" "[RL] …the plain line is still printed"
+  has "$out" "::error title=pr-evidence round-cap::rounds=4 cap=3 head=$h (no round 4: the cap is 3)" "[RL] …and the annotation, same fields"
+  python3 -I -B - "$d/s.json" "$h" <<'PY'
+import json, sys
+h = sys.argv[2]
+reach = "; reach: a person of the repo, git push, the PR branch"
+rv = lambda n: "SHA: %s — review round %d\nRound 2 defect: the guard accepts an empty list" % (str(n) * 40, n) + reach
+bodies = [rv(1), rv(2), rv(3), "SHA: %s — fix check of round 3\nFix check: defect: the empty list still passes" % h + reach]
+json.dump({"head": h, "files": [], "capped": False,
+           "comments": [{"url": "u%d" % i, "author": "alice", "association": "MEMBER", "body": b,
+                         "created_at": "2026-12-03T10:0%d:00Z" % i, "id": i} for i, b in enumerate(bodies, 1)]}, open(sys.argv[1], "w"))
+PY
+  out=$(cd "$d" && cenv env GITHUB_ACTIONS=true python3 "$P/gates/pr_evidence.py" --facts "$d/s.json" 2>&1); rc=$?
+  eq "$rc" 1 "[RL] a fix check with a defect under Actions: rc 1"
+  has "$out" "pr-evidence: ✗ round-stop: rounds=3 cap=3 head=$h (the fix check found a defect: the PR stops for the coordinator)" "[RL] …the plain round-stop line"
+  has "$out" "::error title=pr-evidence round-stop::rounds=3 cap=3 head=$h (the fix check found a defect: the PR stops for the coordinator)" "[RL] …and its annotation"
+  python3 -I -B - "$d/s.json" <<'PY'
+import json, sys
+facts = json.load(open(sys.argv[1]))
+facts["comments"][-1]["body"] = facts["comments"][-1]["body"].split(";")[0]     # the input: a defect line with no reach, not a break
+json.dump(facts, open(sys.argv[1], "w"))
+PY
+  out=$(cd "$d" && cenv env GITHUB_ACTIONS=true python3 "$P/gates/pr_evidence.py" --facts "$d/s.json" 2>&1); rc=$?
+  eq "$rc" 1 "[RL] a fix check defect with no reach under Actions: rc 1"
+  has "$out" "pr-evidence: ✗ reach-missing: rounds=3 cap=3 head=$h (the fix check names a defect with no reach: the reviewer deletes it and posts a new one whose line adds \"reach: …\", or whose verdict is \"Fix check: pass\" with the finding as a hardening note)" "[RL] …the plain reach-missing line"
+  case "$out" in *"::error"*) bad "[RL] …no annotation for reach-missing: $out";; *) ok "[RL] …no annotation for reach-missing: it stops nothing";; esac
+}
+
+# a repository that installed the gate gets the cap by --update: the gate copy is replaced, its workflow is kept as it is
+fam_installed() {
+  local P=$1 d r out rc h
+  d=$(fresh); r="$d/repo"; mkdir -p "$r"; h=$(printf 'a%.0s' $(seq 40))
+  git -C "$r" init -q -b main
+  cenv python3 "$P/scripts/install_gates.py" --root "$r" --only pr-evidence >/dev/null 2>&1 || bad "[I] the install ran"
+  printf '# an older copy of the gate\n' > "$r/.vibemaestro/gates/pr_evidence.py"   # the input --update replaces, not a break
+  out=$(cenv python3 "$P/scripts/install_gates.py" --root "$r" --only pr-evidence --update 2>&1); rc=$?
+  eq "$rc" 0 "[I] --update: rc 0"
+  has "$out" "replaced         .vibemaestro/gates/pr_evidence.py" "[I] …the gate copy is replaced"
+  has "$out" ".github/workflows/pr-evidence.yml" "[I] …the workflow is named"
+  has "$out" "kept             .github/workflows/pr-evidence.yml" "[I] …the workflow is kept"
+  case "$out" in *"replaced"*"pr-evidence.yml"*) bad "[I] …the workflow is not replaced: $out";; *) ok "[I] …the workflow is not replaced";; esac
+  python3 -I -B - "$d/f.json" "$h" <<'PY'
+import json, sys
+h = sys.argv[2]
+json.dump({"head": h, "files": [], "capped": False,
+           "comments": [{"url": "u%d" % n, "author": "alice", "association": "MEMBER", "body": "SHA: %s — review round %d" % (str(n) * 40 if n < 3 else h, n),
+                         "created_at": "2026-12-03T10:0%d:00Z" % n, "id": n} for n in (1, 2, 3)]}, open(sys.argv[1], "w"))
+PY
+  out=$(cd "$r" && cenv python3 .vibemaestro/gates/pr_evidence.py --facts "$d/f.json" 2>&1); rc=$?
+  eq "$rc" 1 "[I] the installed copy counts: a third round with no reason is rc 1"
+  has "$out" "pr-evidence: ✗ round-cap: rounds=3 cap=3 head=$h (round 3 names no defect of round 2" "[I] …its round-cap line"
+}
+
+FAMILIES="fam_decide fam_carry fam_workflow fam_cli fam_exempt fam_exempt_base fam_rounds fam_round_lines fam_installed"
 echo "== the real plugin =="
 PL0="$TMP/plugin-real"; mk_plugin_copy "$PL0"
 for f in $FAMILIES; do echo "-- $f"; "$f" "$PL0"; done

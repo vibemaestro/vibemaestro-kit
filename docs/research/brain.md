@@ -7,7 +7,8 @@ conditions it holds under, and what is not shown. For the design of the brain, s
 [the brain plugin README](../../plugins/vibemaestro-brain/README.md).
 
 **Labels.** A number marked **docs** comes from the Claude Code documentation; **design value** is a number chosen in the
-design, not measured; *not checked* is stated or suspected, never verified. Every other number was measured by the kit.
+design, not measured; *not checked* is stated or suspected, never verified; an **estimate** comes from a count whose method was
+never run on a case with a known answer. Every other number was measured by the kit.
 
 **Terms.** The probe forks one session into two arms: arm H with the brain on and arm C, the control, with the brain off. Its
 exit codes: 0 pass, 1 fail, 2 stopped or void, and 3 when C also scores 10/10, so the brain is not shown necessary. The
@@ -17,8 +18,8 @@ Shelf index is the skill list the brain re-injects.
 
 | Question | Finding | Conditions |
 |---|---|---|
-| Where does the token cost of a long-running session go? | 64% cache read, 24% cache write, 12% output; the context averages about 413k tokens per call (max 936k) | one session of 2.4 days and 2,089 main-thread calls; weights assumed (cache read 0.05×, 1-hour cache write 2×, output 5×) |
-| Does idle compaction fire in such a session? | 0 of 8 idle gaps over one hour; each gap is followed by a full context re-write of 200–680k tokens | idle compaction is on by default from Claude Code 2.1.290 (**docs**); the session ran 2.1.299 and 2.1.301; the cause is *not checked* |
+| Where does the token cost of a long-running session go? | **estimate**: 64% cache read, 24% cache write, 12% output; the context averages about 413k tokens per call (max 936k) | one session of 2.4 days and 2,089 main-thread calls; weights assumed (cache read 0.05×, 1-hour cache write 2×, output 5×) |
+| Does idle compaction fire in such a session? | **estimate**: 0 of 8 idle gaps over one hour; each gap is followed by a full context re-write of 200–680k tokens | idle compaction is on by default from Claude Code 2.1.290 (**docs**); the session ran 2.1.299 and 2.1.301; the cause is *not checked* |
 | Can a hook see how big the context is? | the tail of the transcript carries `usage` records, and `CLAUDE_CODE_SESSION_ID` is in the session's Bash environment, so a hook can read them | one reading, taken from the session's Bash environment, not from inside a hook; the transcript may lag the current turn (**docs**) |
 | What does a compaction drop that a long-running session needs? | the transcript logs the skill list once, at session start, and none after a compaction; a re-injection cut at a fixed length can lose the one line that names a skill | one session; whether the model still sees the list in each request is *not checked* |
 | Does `brain cost` count tokens right? | it matches an independent count field by field; a parser that sums every `usage` record counts most calls twice, because each content block repeats its response's `usage` | one transcript |
@@ -39,7 +40,7 @@ answers by exact anchor, never a model. The runs use Opus, 3 runs per probe.
 
 ## What follows from it
 
-- The dominant cost of a long session is re-reading a big context on every call, so the brain's job is to make early
+- By the estimate above, the dominant cost of a long session is re-reading a big context on every call, so the brain's job is to make early
   compaction safe, not to avoid compaction. `brain cost` uses the weights above.
 - The brain re-lists skills itself (the Shelf index, at every `SessionStart`, at most 1,000 characters: **design value**), and
   a re-injection must not cut the lines that matter.
@@ -51,7 +52,9 @@ answers by exact anchor, never a model. The runs use Opus, 3 runs per probe.
 
 ## What is not shown
 
-- **That the brain is needed.** At one compaction and 10 decisions, Claude Code's own summary kept every decision.
+- **That the brain is needed.** At one compaction and 10 decisions, Claude Code's own summary kept every decision. A later
+  study of the brain over several sessions and compactions, against plain Claude Code told to keep notes, had no valid run with
+  the brain, so it gives no verdict either.
 - **Several compactions in a row**, more decisions, and decisions older than what one summary keeps.
 - **A user-level `# Compact instructions` block** compared with no block and with the brain.
 - **Why idle compaction does not fire**, and `brain cost` reproducing the cost split above on that session's transcript.

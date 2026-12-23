@@ -6,10 +6,12 @@
 #   open-pr.sh --title "type(scope): việc đã làm" \
 #        --summary <file.md> --evidence <file.txt> \
 #        [--head <branch>] [--base main] [--fixes "98 96"] [--closes "123"] \
-#        [--draft] [--dry-run]
+#        [--crit <file>] [--tail <file>] [--draft] [--dry-run]
+#
+# `--tail <file>`: a block written verbatim at the end of the body, after the evidence (no checkbox, unlike `--crit` lines).
 #
 # `--closes` bỏ trống thì TỰ ĐỌC `issue: N` từ `kb/intent/<slug>.md` của repo đang đứng khi nhánh là
-# `<branch.intent_prefix><slug>` — xem comment ngay trước khối đọc nó bên dưới.
+# `<branch.intent_prefix><slug>` — xem comment ngay trước khối đọc nó bên dưới. Intent `type: story`: dòng `Part of #N`, không đóng.
 #
 # `--draft`: PR của một intent (một intent = một branch = một PR draft) — mở thẳng ở draft thay vì
 # mở thường rồi `gh pr ready --undo`.
@@ -47,7 +49,7 @@ if ! command -v python3 >/dev/null 2>&1; then
     if shell_en; then die "no \`python3\`" 2; else die "không có \`python3\`" 2; fi
 fi
 
-TITLE=""; SUM=""; EV=""; HEAD_BR=""; BASE="main"; FIXES=""; CLOSES=""; CRIT=""; DRY=0; DRAFT=""
+TITLE=""; SUM=""; EV=""; HEAD_BR=""; BASE="main"; FIXES=""; CLOSES=""; PART=""; CRIT=""; TAIL=""; DRY=0; DRAFT=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --title)    TITLE="${2:-}"; shift 2 ;;
@@ -58,6 +60,7 @@ while [ $# -gt 0 ]; do
         --fixes)    FIXES="${2:-}"; shift 2 ;;
         --closes)   CLOSES="${2:-}"; shift 2 ;;
         --crit)     CRIT="${2:-}";  shift 2 ;;
+        --tail)     TAIL="${2:-}";  shift 2 ;;
         --dry-run)  DRY=1; shift ;;
         --draft)    DRAFT=1; shift ;;
         *) die "$(say op.sh.unknown_arg "$1")" 64 ;;
@@ -84,8 +87,15 @@ if [ -z "$CLOSES" ]; then
                 "$HERE" "$TOP" "${BR#"$PFX"}" 2>/dev/null) || DOC=""
             DOC="$TOP/${DOC:-kb/intent/${BR#"$PFX"}.md}"
             if [ -n "$TOP" ] && [ -r "$DOC" ] && N=$(grep -m1 -E '^issue:[[:space:]]*[0-9]+[[:space:]]*$' "$DOC" 2>/dev/null); then
-                CLOSES="${N#issue:}"; CLOSES="${CLOSES// /}"
-                echo "open-pr: --closes $CLOSES read from $DOC (branch $BR)" >&2
+                N="${N#issue:}"; N="${N// /}"
+                # a story closes by hand once its intent says `status: done`, never by its PR's keyword: one PR or many, a row's
+                # task intent with the story's issue too (the gate's own test: is the issue's intent a story)
+                if python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import pr_body; sys.exit(not pr_body.story_closes("Closes #" + sys.argv[3], sys.argv[2], [None]))' \
+                    "$HERE/../gates" "$TOP" "$N" 2>/dev/null; then
+                    PART=$N; echo "open-pr: Part of #$N read from $DOC (branch $BR): a story's PR does not close it" >&2
+                else
+                    CLOSES=$N; echo "open-pr: --closes $N read from $DOC (branch $BR)" >&2
+                fi
             fi
             ;;
     esac
@@ -98,8 +108,8 @@ if [ "$DRY" -eq 1 ]; then
     exec python3 "$CORE" --title "$TITLE" --summary-file "$SUM" \
         --evidence-file "$EV" --base "$BASE" \
         ${HEAD_BR:+--head "$HEAD_BR"} ${FIXES:+--fixes "$FIXES"} \
-        ${CLOSES:+--closes "$CLOSES"} \
-        ${CRIT:+--crit-file "$CRIT"} ${DRAFT:+--draft} --dry-run
+        ${CLOSES:+--closes "$CLOSES"} ${PART:+--part-of "$PART"} \
+        ${CRIT:+--crit-file "$CRIT"} ${TAIL:+--tail-file "$TAIL"} ${DRAFT:+--draft} --dry-run
 fi
 
 command -v gh >/dev/null 2>&1 || die "$(say op.sh.no_gh)" 2
@@ -112,7 +122,9 @@ ARGS=(--title "$TITLE" --summary-file "$SUM" --evidence-file "$EV" --base "$BASE
 [ -n "$HEAD_BR" ] && ARGS+=(--head "$HEAD_BR")
 [ -n "$FIXES" ]   && ARGS+=(--fixes "$FIXES")
 [ -n "$CLOSES" ]  && ARGS+=(--closes "$CLOSES")
+[ -n "$PART" ]    && ARGS+=(--part-of "$PART")
 [ -n "$CRIT" ]    && ARGS+=(--crit-file "$CRIT")
+[ -n "$TAIL" ]    && ARGS+=(--tail-file "$TAIL")
 [ -n "$DRAFT" ]   && ARGS+=(--draft)
 
 # The one transport is `gh`, and the core never reads the environment to choose a network path: a sandbox session exports a

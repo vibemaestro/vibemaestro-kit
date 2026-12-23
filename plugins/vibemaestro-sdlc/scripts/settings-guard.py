@@ -12,6 +12,12 @@ config is a file the session can write. It reads the payload, the one file an Ed
 and on a deny asks baton.py how this machine's launcher is spelled and reads the denied settings file's state; it prints rule strings, key names and paths, never another
 value. Fail-open until the target is known to be a settings file; after
 that an error denies.
+
+The same hook denies every plain-tool write into the vibemaestro config directory (`.config/vibemaestro` under $HOME and under
+the home of the password database, and $XDG_CONFIG_HOME/vibemaestro): owner-signed batons read its files as trusted (the
+script-run allow-list, the passphrase holder's provider, tokens). Edit, Write, MultiEdit and NotebookEdit are denied on the
+path, links resolved and case folded, whatever they write; Bash on the same write shapes as above, onto a path in it as written, relative to
+the cwd or to a `cd` of the text. Reads pass, and so does a baton's run: its writes run where no hook sees them.
 """
 import fnmatch
 import functools
@@ -27,7 +33,7 @@ sys.dont_write_bytecode = True
 # top-level keys whose change passes: they change how a session talks or shows, not what it may do. Any other key stops,
 # so a key Claude Code adds later is gated until it is added here.
 HARMLESS = ("$schema", "model", "outputStyle", "attribution", "includeCoAuthoredBy", "cleanupPeriodDays", "language",
-            "alwaysThinkingEnabled", "spinnerTipsEnabled", "theme")
+            "alwaysThinkingEnabled", "spinnerTipsEnabled", "theme", "bashOutputMaxChars")
 # permission modes, narrowest first; absent is `default`, a value not here counts as the top
 MODES = ("plan", "dontAsk", "default", "acceptEdits", "auto", "bypassPermissions")
 GROWS = ("allow", "additionalDirectories")     # a gained entry widens
@@ -56,6 +62,8 @@ EXEC_FLAGS = ("-exec", "-execdir", "-ok", "-okdir")
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh", "fish")
 SHELL_C = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
 LITERAL = re.compile(r"'([^'\n]*)'" + r'|"((?:[^"\\\n]|\\.)*)"')
+# one step of a cd or pushd, in order: its directory past any option (`cd -P x`, `cd -- x`), or none for a bare `cd` (home)
+CD_STEP = re.compile(r"""(?:^|[\s;&|(])(?:cd|pushd)(?:\s+(?:-[A-Za-z]*\s+|--\s+)*["']?([^\s;&|()"'-][^\s;&|()"']*))?(?=[\s;&|()"']|$)""")
 CD_ARG = re.compile(r"""(?:^|[\s;&|(])(?:cd|pushd)\s+["']?([^\s;&|()"']+)""")
 # a Bash command whose words may be relative to another directory: a cd anywhere, pushd, popd, a -C or --chdir, dd's of=, a
 # string a shell or eval runs. Broad on purpose: kind_state then says nothing about the file rather than name the wrong one.
@@ -69,6 +77,12 @@ WRITE_MARK = re.compile(r"""print[^;}\n]*>\s*["']|open\([^)]*,\s*(?:mode\s*=\s*)
                         r"""|json\.dump\((?![^\n]*sys\.std)|os\.(?:replace|rename|remove|unlink|truncate)|shutil\.|writeFile|appendFile"""
                         r"""|createWriteStream|fs\.(?:rename|copy|unlink|rm)|File\.(?:write|open\([^)]*['"][wa])|IO\.write|file_put_contents""")
 
+CONFIG_TEXT = re.compile(r"vibemaestro|XDG_CONFIG_HOME", re.I)    # a Bash text that may name the config directory
+CONFIG_NAMED = re.compile(r"\.config[/\\]+vibemaestro(?![\w.-])|XDG_CONFIG_HOME", re.I)   # one that names it: an error denies
+CONFIG_DOT = re.compile(r"""\.config['"/\\]""")         # inline code that builds the path from parts:
+CONFIG_PART = re.compile(r"""['"/\\]vibemaestro['"/\\]""", re.I)   # `join(home, '.config', 'vibemaestro')`
+XDG_DEFAULT = re.compile(r"\$\{XDG_CONFIG_HOME:?[-=][^}]*\}")
+CONFIG_WORDS = set()    # the words found to name a path in the vibemaestro config directory: their deny is the config one
 LAUNCHER = "<launcher>"     # only when baton.py cannot say how the launcher is spelled
 KNOWN = []          # holds the settings path once the target is known to be one: from then on an error denies
 
@@ -80,6 +94,35 @@ class Unchecked(Exception):
 def config_dir():
     c = os.environ.get("CLAUDE_CONFIG_DIR", "")
     return os.path.realpath(os.path.expanduser(c)) if c else ""
+
+
+@functools.lru_cache(maxsize=1)
+def config_dirs():
+    """The vibemaestro config directories, real and in lower case: .config/vibemaestro under $HOME and under the home of the
+    password database (where its readers look), and $XDG_CONFIG_HOME/vibemaestro (an absolute value only)."""
+    homes = [os.path.expanduser("~")]
+    try:
+        import pwd
+        homes.append(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError, AttributeError):    # Windows has no password database
+        pass
+    dirs = [os.path.join(h, ".config", "vibemaestro") for h in homes if os.path.isabs(h)]
+    x = os.environ.get("XDG_CONFIG_HOME", "")
+    if os.path.isabs(x):
+        dirs.append(os.path.join(x, "vibemaestro"))
+    return tuple(sorted({os.path.realpath(d).lower().rstrip(os.sep) for d in dirs}))
+
+
+@functools.lru_cache(maxsize=4096)
+def in_config(p):
+    """True when the absolute path `p` (links resolved, case folded) is a vibemaestro config directory or inside one."""
+    return "\0" not in p and os.path.isabs(p) and under_config(os.path.realpath(p))
+
+
+def under_config(r):
+    """True when the resolved path `r` is a vibemaestro config directory or inside one, by its text (case folded)."""
+    r = r.lower()
+    return "\0" not in r and any(r == d or r.startswith(d + os.sep) for d in config_dirs())
 
 
 def named_settings(q, cfg):
@@ -464,8 +507,10 @@ def scan(cmd, run=False):
 
 def expand(w, cwd):
     """`w` with $HOME, ~, $PWD and $CLAUDE_CONFIG_DIR put in (the names a session writes literally); `.` is the cwd."""
-    cfg = config_dir()
-    for k, v in (("${HOME}", os.path.expanduser("~")), ("$HOME", os.path.expanduser("~")), ("${PWD}", cwd), ("$PWD", cwd),
+    cfg, xdg = config_dir(), os.environ.get("XDG_CONFIG_HOME", "")
+    xdg = xdg if os.path.isabs(xdg) else os.path.expanduser("~/.config")    # unset: where its readers look
+    w = XDG_DEFAULT.sub(lambda m: xdg, w)       # `${XDG_CONFIG_HOME:-$HOME/.config}`: the value, or where its readers look
+    for k, v in (("${XDG_CONFIG_HOME}", xdg), ("$XDG_CONFIG_HOME", xdg), ("${HOME}", os.path.expanduser("~")), ("$HOME", os.path.expanduser("~")), ("${PWD}", cwd), ("$PWD", cwd),
                  ("${CLAUDE_CONFIG_DIR}", cfg or "\0cfg"), ("$CLAUDE_CONFIG_DIR", cfg or "\0cfg")):
         w = w.replace(k, v)
     return os.path.expanduser(w)
@@ -493,14 +538,41 @@ def settings_glob(base):
 class Words:
     """What one Bash text tells about settings names; cached per call."""
 
-    def __init__(self, cmd, cwd):
+    def __init__(self, cmd, cwd, outer=()):
         self.cwd = cwd
         cfg = config_dir()
         cds = set(CD_ARG.findall(cmd))
         self.bare = claude_dir(cwd, cwd) or any(claude_dir(x, cwd) for x in set(TOKEN.split(cmd)) | cds if x and (
             x in cds or ".claude" in x.lower() or "CLAUDE_CONFIG_DIR" in x or x in (".", "./", "..", "../", "$PWD", "${PWD}")
             or (cfg and (cfg in x or os.path.basename(cfg) in x))))
+        # where a relative word may land: the cwd, the outer text's places (a `cd` before `bash -c '…'`), each cd from the cwd
+        # and the cds one after another (`cd; cd .config/vibemaestro`); resolved once, so a word costs a string compare each
+        self.bases, b, home = [cwd] + list(outer), cwd, os.path.expanduser("~")
+        for m in CD_STEP.finditer(cmd):
+            b = os.path.join(b, expand(m.group(1), cwd)) if m.group(1) else home
+            self.bases += [b, os.path.join(cwd, expand(m.group(1), cwd)) if m.group(1) else home]
+        self.real = {os.path.realpath(p) for p in self.bases if "\0" not in p}
         self.cache = {}
+
+    def config(self, w):
+        """True when `w` names a path in a vibemaestro config directory: absolute, or relative to the cwd or to a directory
+        the text changes to (`cd ~/.config/vibemaestro && …`). An option is no path."""
+        if not w or w.startswith("-") or len(w) > 4096:
+            return False
+        x = expand(w[3:] if w.startswith("of=") else w, self.cwd)
+        if (in_config(x) if os.path.isabs(x) else any(under_config(os.path.normpath(os.path.join(b, x))) for b in self.real)):
+            CONFIG_WORDS.add(w)
+            return True
+        return False
+
+    def config_into(self, dest, args):
+        """The path a copy, move or link of one of `args` into the directory `dest` makes in the config directory, else ""."""
+        for a in args:
+            if a != dest and not a.startswith("-"):
+                into = os.path.join(dest, os.path.basename(a.rstrip("/")))
+                if self.config(into):
+                    return into
+        return ""
 
     def claude(self, w):
         """True when `w` names a Claude Code settings file as far as the text shows: a settings name whose own directory
@@ -516,7 +588,7 @@ class Words:
                 base, d = os.path.basename(w2), os.path.dirname(w2)
                 if settings_glob(base):
                     ok = (claude_dir(d, self.cwd) or bool(settings_path(expand(w2, self.cwd), self.cwd))) if d else self.bare
-            self.cache[w] = ok
+            self.cache[w] = ok or self.config(w)
         return self.cache[w]
 
 
@@ -580,6 +652,8 @@ def check_segment(words, w, xin, cwd):
                     return dest, nm
                 elif claude_dir(dest, cwd) and any(settings_glob(os.path.basename(a)) for a in args if a != dest):
                     return dest, nm + " into it"
+                elif w.config_into(dest, args):
+                    return w.config_into(dest, args), nm + " into it"
             if nm == "dd" and any(a.startswith("of=") and w.claude(a) for a in args):
                 return next(a for a in args if a.startswith("of=")), "dd of="
             if nm in IN_PLACE and any(IN_PLACE_FLAG.match(a) for a in args) and (hits or (xargs and xin)):
@@ -634,21 +708,22 @@ def literals(text, depth=0):
     out = []
     for m in LITERAL.finditer(text):
         v = m.group(1) if m.group(1) is not None else m.group(2).replace('\\"', '"')
-        if "settings" in v.lower():
+        if "settings" in v.lower() or CONFIG_TEXT.search(v):
             out.append(v)
             if depth < 2:
                 out.extend(literals(v, depth + 1))
     return out
 
 
-def check_bash(cmd, cwd, depth=0, run=False):
+def check_bash(cmd, cwd, depth=0, run=False, outer=()):
     """(word, shape) of the first write shape onto a Claude settings name, else None. `run`: a shell runs this text, so a
-    heredoc body in it is commands."""
+    heredoc body in it is commands. `outer`: the places of the text this one is nested in."""
     cfg = config_dir()
-    if depth > 6 or (not NAME.search(cmd) and not (cfg and cfg in cmd)):
+    if depth > 6 or not (NAME.search(cmd) or (cfg and cfg in cmd) or CONFIG_TEXT.search(cmd)
+                         or any(in_config(b) for b in [cwd] + list(outer))):
         return None
-    w = Words(cmd, cwd)
-    named = [x for x in TOKEN.split(cmd) if "settings" in x.lower() and WORD.fullmatch(x)]
+    w = Words(cmd, cwd, outer)
+    named = [x for x in TOKEN.split(cmd) if ("settings" in x.lower() and WORD.fullmatch(x)) or w.config(x)]
     xin = any(w.claude(x) for x in named)
     segs, targets, nested = scan(cmd, run)
     for t in targets:
@@ -659,19 +734,25 @@ def check_bash(cmd, cwd, depth=0, run=False):
         if hit:
             return hit
         for inner in shell_strings(words):
-            hit = check_bash(inner, cwd, depth + 1, run=True)
+            hit = check_bash(inner, cwd, depth + 1, run=True, outer=w.bases)
             if hit:
                 return hit
     for inner in nested:
-        hit = check_bash(inner, cwd, depth + 1, run)
+        hit = check_bash(inner, cwd, depth + 1, run, outer=w.bases)
         if hit:
             return hit
-    if xin and INTERPRETER.search(cmd):
+    # inline code may build the home at run time, or the path from parts: the directory's name counts
+    built = CONFIG_NAMED.search(cmd) or (CONFIG_DOT.search(cmd) and CONFIG_PART.search(cmd))
+    if (xin or built) and INTERPRETER.search(cmd):
         if WRITE_MARK.search(cmd):
-            return next(x for x in named if w.claude(x)), "inline code that writes"
+            hit = next((x for x in named if w.claude(x)), None)
+            if hit is None:
+                hit = built.group(0)
+                CONFIG_WORDS.add(hit)
+            return hit, "inline code that writes"
         for lit in literals(cmd):                   # a shell-out's string: `os.system('echo x > .claude/settings.json')`
             if lit != cmd:
-                hit = check_bash(lit, cwd, depth + 1, run=True)
+                hit = check_bash(lit, cwd, depth + 1, run=True, outer=w.bases)
                 if hit:
                     return hit
     return None
@@ -762,6 +843,15 @@ def reason(tool, path, what, rules=None, cwd=None):
                POD_NOTE if in_pod() else ""))
 
 
+def config_reason(tool, what):
+    return ("vibemaestro-sdlc settings guard: this %s call %s, in the vibemaestro config directory (<home>/.config/vibemaestro "
+            "or $XDG_CONFIG_HOME/vibemaestro). Owner-signed batons read its files as trusted (the script-run allow-list, the "
+            "passphrase holder's provider, tokens), so a session never writes there with a plain tool, on the owner's laptop as "
+            "in a pod; reading it is not stopped. Instead: the owner writes the file outside the session, or a baton with Stops: "
+            "security-boundary the owner signs writes it; tell the owner which file and why. Never do it another way (another "
+            "tool, command or file)." % (tool, what))
+
+
 def deny(text):
     sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                         "permissionDecisionReason": text}}) + "\n")
@@ -778,15 +868,24 @@ def main():
         try:
             hit = check_bash(cmd, cwd)
         except Exception as e:                      # a text that names a settings file is denied when it cannot be read
+            if not NAME.search(cmd) and CONFIG_NAMED.search(cmd):
+                deny(config_reason(tool, "names it and could not be checked (%s)" % type(e).__name__))
+                return 0
             if not NAME.search(cmd):
                 raise
             hit = (NAME.search(cmd).group(0), "could not be checked (%s)" % type(e).__name__)
-        if hit:
+        if hit and (hit[0] in CONFIG_WORDS or (CONFIG_WORDS and not NAME.search(cmd))):   # xargs: the hit is its writer
+            deny(config_reason(tool, "writes %s (%s)" % hit))
+        elif hit:
             word = re.sub(r"^[A-Za-z_][\w-]*=", "", hit[0])     # dd's of=<file>: the file
             deny(reason(tool, word, ["writes %s (%s), and a Bash write cannot show what it changes" % hit],
                         cwd="" if OTHER_DIR.search(cmd) else cwd))   # the word may be relative to another directory
         return 0
     if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+        p = str(ti.get("file_path") or ti.get("notebook_path") or "")
+        if p and in_config(os.path.abspath(os.path.join(cwd, os.path.expanduser(p)))):
+            deny(config_reason(tool, "writes %s" % p))
+            return 0
         try:
             hit = check_file(tool, ti, cwd)
         except Unchecked as e:

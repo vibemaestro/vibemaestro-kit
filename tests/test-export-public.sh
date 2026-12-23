@@ -12,7 +12,8 @@
 # private-dir.md) must be exported.
 #   [L] the file list equals the tree minus the root kb/ and the private list, computed here by this suite's own rule (never the script's);
 #       each plugin's .claude-plugin/icon.png and icon.svg are exported equal to the source, the PNG 1024x1024 and under 200 KB
-#   [X] no path under the root kb/ or matching public.private; no planted private content; the planted public files are there
+#   [X] no path under the root kb/ or matching public.private; no planted private content; the planted public files are there;
+#       no plugin has a top-level bin/ (the claude.ai plugin store refuses one)
 #   [D] two exports of one rev: one stdout line, the same digest, the same names, bytes, modes and mtimes (umask 077 for the
 #       second); the digest is what `git init`, `git add -Af`, `git write-tree` give for the dir; a branch name gives the sha's digest
 #   [G] a .gitignore inside the export drops nothing from the digest (control: plain `git add -A` does drop the file)
@@ -196,7 +197,7 @@ EXP=$(expected "$R1"); GOT=$(files_of "$O1")
 eq "$GOT" "$EXP" "[L] the file list equals the tree of R1 minus the root kb/ and the private list ($(printf '%s\n' "$EXP" | wc -l | tr -d ' ') files)"
 for f in .claude-plugin/marketplace.json README.md LICENSE NOTICE CHANGELOG.md .gitignore scripts/export-public.sh \
          tests/test-export-public.sh .github/workflows/test.yml .github/actions/fetch-plugin/action.yml \
-         plugins/vibemaestro-sdlc/hooks/hooks.json plugins/vibemaestro-brain/bin/brain $PUBLIC_FILES; do
+         plugins/vibemaestro-sdlc/hooks/hooks.json plugins/vibemaestro-brain/scripts/brain $PUBLIC_FILES; do
   [ -f "$O1/$f" ] && ok "[L] exported: $f" || bad "[L] missing from the export: $f"
 done
 for p in $PLUGINS; do
@@ -220,6 +221,11 @@ empty "$(grep -rlF "$PRIV" "$O1" 2>/dev/null)" "[X] no planted private content a
 eq "$(grep -rlF "$PUB" "$O1" 2>/dev/null | wc -l | tr -d ' ')" "$(printf '%s\n' $PUBLIC_FILES | wc -l | tr -d ' ')" \
   "[X] every planted public file is exported (control: the private ones were planted beside them)"
 empty "$(find "$O1" -type l)" "[X] no symlink in the export"
+# the claude.ai plugin store refuses a plugin with a top-level bin/: the CLI puts it on PATH, and the admin approval never shows it
+top_bins() { (cd "$1" && find plugins -mindepth 2 -maxdepth 2 -name bin | sort); }
+mkdir -p "$TMP/binctl/plugins/p/bin" "$TMP/binctl/plugins/q/scripts/bin"   # not a break: a tree built here for the control
+eq "$(top_bins "$TMP/binctl")" "plugins/p/bin" "[X] control: top_bins names a plugin's top-level bin/, not a deeper one"
+eq "$(top_bins "$O1")" "" "[X] no exported plugin has a top-level bin/ (main: plugins/vibemaestro-brain/bin)"
 
 echo "== [D] the same rev, the same tree =="
 O2="$TMP/o2"; DIG=$( (umask 077 && cd "$FX" && bash "$EXPORT" main "$O2") 2>"$TMP/ex.err"); RC=$?
@@ -231,8 +237,8 @@ empty "$(manifest "$O1" | awk -v ct="$CT" '$3 != ct')" "[D] every mtime, the roo
 empty "$(manifest "$O1" | awk '($1 == "d" || $1 == "root") && $2 != "755"
                                $1 == "f" && $2 != "644" && $2 != "755"')" \
   "[D] directories 0755, files 0644 or 0755"
-eq "$(stat -c %a "$O1/plugins/vibemaestro-brain/bin/brain" 2>/dev/null || stat -f %Lp "$O1/plugins/vibemaestro-brain/bin/brain")" 755 \
-  "[D] an executable stays 0755 (bin/brain)"
+eq "$(stat -c %a "$O1/plugins/vibemaestro-brain/scripts/brain" 2>/dev/null || stat -f %Lp "$O1/plugins/vibemaestro-brain/scripts/brain")" 755 \
+  "[D] an executable stays 0755 (scripts/brain)"
 
 echo "== [G] a .gitignore inside the export =="
 RG=$(mkrev gi 'printf "CONTRACT.md\n" > plugins/vibemaestro-sdlc/.gitignore && git_ add -f plugins/vibemaestro-sdlc/.gitignore')
@@ -553,7 +559,7 @@ SB=$(sid)
 bstart() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"SessionStart","source":"startup"}' "$SB" "$APP" |
   (cd "$APP" && CLAUDE_PLUGIN_ROOT="$IB" CLAUDE_PROJECT_DIR="$APP" CLAUDE_CONFIG_DIR="$CFG" bash -c "$(hook_cmds "$IB/hooks/hooks.json" SessionStart '')" 2>/dev/null); }
 empty "$(ctx "$(bstart)")" "[I] control: the cached brain hook is silent while the project has no brain state"
-O=$(cd "$APP" && CLAUDE_CODE_SESSION_ID="$SB" CLAUDE_PROJECT_DIR="$APP" CLAUDE_CONFIG_DIR="$CFG" "$IB/bin/brain" op add --kind now --text 'export check item' 2>&1)
+O=$(cd "$APP" && CLAUDE_CODE_SESSION_ID="$SB" CLAUDE_PROJECT_DIR="$APP" CLAUDE_CONFIG_DIR="$CFG" "$IB/scripts/brain" op add --kind now --text 'export check item' 2>&1)
 eq "$?" 0 "[I] the installed brain adds one item: rc 0 ($O)"
 # bctx <n> — the additionalContext of the n-th SessionStart command of the cached brain, given its own input as Claude Code
 # gives each command; the first writes the hand-over the later ones read, so 1 runs first

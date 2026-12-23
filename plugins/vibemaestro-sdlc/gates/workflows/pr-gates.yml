@@ -1,0 +1,103 @@
+# =============================================================================
+# Gates: the PR title, the PR body and the commit unit, one step each in one job (.vibemaestro/gates/pr_title.py, pr_body.py,
+# commit_discipline.py)
+# =============================================================================
+# One job, one runner: each gate is a step named after it, so a red gate is the red step of the check `pr-gates`, and every step
+# runs whatever the steps before it concluded (`!cancelled()`), so one red gate never hides another.
+#
+# Rules behind them: `commit-unit` and `pr-body-shape`. Config, in .vibemaestro/sdlc.json: pr.title.pattern, pr.title.max_len,
+# pr.title.intent_form, branch.pattern (pr-title; none set passes everything); pr.body.max_chars (3000), pr.body.summary_max_lines
+# (10), pr.body.evidence_max_lines (30), pr.body.tail_max_chars (4000), `0` turns one off (pr-body); commits.*,
+# tokens.commit_exception (commit-discipline).
+# A PR opened as a draft for its intent file keeps a title that describes the file until it is ready; the `intent_form: reject`
+# check fires when a ready PR carries code and still has that title.
+#
+# Trust: the job checks out the BASE branch and runs the gate scripts and the config found there; the PR's commits are fetched as
+# data and only read by `git log`, the title and the body are read through gh. A PR therefore cannot relax its own gates by editing
+# a script or the config. What it can still edit is this workflow file (it comes from the PR's merge commit): review changes under
+# .github/ like code that runs with the repo's token. A gate whose script is not on the base branch (not installed, or the PR that
+# installs it) says so and passes. A red run is a signal on the PR; whether it blocks the merge is the repo's guard or ruleset.
+name: pr-gates
+
+on:
+  pull_request:
+    # ready_for_review: the draft check below skips the job on a draft, and nothing else would run it when the PR is marked ready.
+    # edited: the title, the body (the exemption line of commit-discipline lives there) or the base (the config and the range)
+    # changed; an edit of anything else does not run.
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# A new commit on the PR cancels the run of the head it replaces (the merge guard only trusts the newest head). Every other event
+# (a comment, an edit, a label, a review, ready, main, a dispatch) gets a group of its own: it neither cancels a commit run nor, as a
+# newer member of a shared group, replaces a pending one (GitHub keeps one pending run per group, whatever cancel-in-progress says).
+# A re-run of an OLDER head's run is a commit run too and cancels the newest head's run: re-run the newest head instead.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}-${{ github.event.action == 'synchronize' && 'commit' || github.run_id }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+
+jobs:
+  pr-gates:
+    # No CI on a draft: going ready (ready_for_review) starts the round. Every run runs all three gates, so the newest run on a head
+    # holds the verdict of each. A skipped run tested nothing: the merge guard keeps the verdict of the last real run on the head.
+    if: github.event.pull_request.draft == false && (github.event.action != 'edited' || github.event.changes.title || github.event.changes.body || github.event.changes.base)
+    runs-on: ${{ vars.CI_GATE_RUNNER || vars.@@RUNNER_VAR@@ || '@@RUNNER_DEFAULT@@' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # Full history: a shallow clone has no merge base, so commit-discipline's range is empty and it would pass without counting.
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.base.ref }}
+
+      - name: pr-title
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          # Through env, not interpolated into run: a branch name is chosen by whoever pushes it.
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          if [ ! -f .vibemaestro/gates/pr_title.py ]; then
+            echo "::warning::pr_title.py is not on the base branch (not installed, or not merged yet), so pr-title did not run for this PR"
+            exit 0
+          fi
+          python3 .vibemaestro/gates/pr_title.py --pr "$PR_NUMBER" --repo "$REPO" --config-ref "origin/$BASE_REF"
+
+      - name: pr-body
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          if [ ! -f .vibemaestro/gates/pr_body.py ]; then
+            echo "::warning::pr_body.py is not on the base branch (not installed, or not merged yet), so pr-body did not run for this PR"
+            exit 0
+          fi
+          python3 .vibemaestro/gates/pr_body.py --pr "$PR_NUMBER" --repo "$REPO" --config-ref "origin/$BASE_REF"
+
+      - name: commit-discipline
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          if [ ! -f .vibemaestro/gates/commit_discipline.py ]; then
+            echo "::warning::commit_discipline.py is not on the base branch (not installed, or not merged yet), so commit-discipline did not run for this PR"
+            exit 0
+          fi
+          # The head is fetched as data. The body is read through gh (the state NOW, not the event payload): editing the body and
+          # re-running must turn the gate green. BASE is the CURRENT tip of the base branch, not the event's base sha: a catch-up
+          # merge of main made after the PR was opened carries main commits that an older base does not contain.
+          git fetch --no-tags origin "+refs/pull/$PR_NUMBER/head:refs/remotes/origin/pr-head"
+          gh pr view "$PR_NUMBER" --json body -q .body > "$RUNNER_TEMP/pr-body.md"
+          python3 .vibemaestro/gates/commit_discipline.py "origin/$BASE_REF" origin/pr-head \
+            --body-file "$RUNNER_TEMP/pr-body.md" --config-ref "origin/$BASE_REF"

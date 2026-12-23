@@ -44,16 +44,20 @@ mk_dev() {  # mk_dev <dir> <remote|local>
 }
 
 N=0
-# run_all <label> <hooks.json> <plugin root> <repo> <event> <tool> <payload> — each command's exit code and stdout, in order
+# run_all <label> <hooks.json> <plugin root> <repo> <event> <tool> <payload> — the event's commands started together, as Claude
+# Code does (the brain's SessionStart strings hand over within SIBLINGS and START_WAIT, brain_hook.py); each one's exit code and
+# stdout, in order; a run that left no exit code prints none, never 0
 run_all() {
-  local label=$1 hooks=$2 root=$3 repo=$4 ev=$5 tool=$6 in=$7 c i=0 out rc
+  local label=$1 hooks=$2 root=$3 repo=$4 ev=$5 tool=$6 in=$7 c i=0 n o="$TMP/run"
+  rm -f "$o".*
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     i=$((i+1))
-    out=$(cd "$repo" && printf '%s' "$in" | CLAUDE_PLUGIN_ROOT="$root" CLAUDE_PROJECT_DIR="$repo" CLAUDE_CODE_SESSION_ID=sDEV \
-          bash -c "$c" 2>/dev/null); rc=$?
-    printf '## %s cmd %d rc=%d\n%s\n' "$label" "$i" "$rc" "$out"
+    ( cd "$repo" && printf '%s' "$in" | CLAUDE_PLUGIN_ROOT="$root" CLAUDE_PROJECT_DIR="$repo" CLAUDE_CODE_SESSION_ID=sDEV \
+        bash -c "$c" > "$o.$i" 2>/dev/null; echo $? > "$o.$i.rc" ) &
   done < <(hook_cmds "$hooks" "$ev" "$tool")
+  wait
+  for ((n = 1; n <= i; n++)); do printf '## %s cmd %d rc=%s\n%s\n' "$label" "$n" "$(cat "$o.$n.rc")" "$(cat "$o.$n")"; done
 }
 
 session() {  # session <repo> <kind> — one developer session's hooks, in the order Claude Code meets them
@@ -98,7 +102,7 @@ session() {  # session <repo> <kind> — one developer session's hooks, in the o
 }
 
 # The brain holds one item in each repo, so its hooks have something to say.
-seed() { (cd "$1" && CLAUDE_CODE_SESSION_ID=sDEV "$KIT/plugins/vibemaestro-brain/bin/brain" op add --kind now --text "ship the release notes" >/dev/null 2>&1); }
+seed() { (cd "$1" && CLAUDE_CODE_SESSION_ID=sDEV "$KIT/plugins/vibemaestro-brain/scripts/brain" op add --kind now --text "ship the release notes" >/dev/null 2>&1); }
 
 # normalize: the scratch root, then times (ISO stamps, clock times, ages) that differ from run to run
 norm() {
@@ -130,12 +134,12 @@ nonempty "$(printf '%s\n' "$WANT" | grep -A1 '^## remote sdlc SessionStart start
 nonempty "$(printf '%s\n' "$WANT" | grep -A1 '^## remote brain SessionStart startup cmd 1 ' | tail -n 1)" "instrument: the record holds the brain's injected block"
 eq "$(printf '%s\n' "$WANT" | grep -A1 '^## remote sdlc ' | grep -c '"permissionDecision": "deny"')" 8 \
    "instrument: the record holds 8 refusals of the sdlc guards (settings files, the block rule)"
-eq "$(printf '%s\n' "$WANT" | grep -A1 '^## remote brain ' | grep -c '"permissionDecision": "deny"')" 11 \
-   "instrument: the record holds 11 refusals of the brain guards (its store, owner and import commands)"
+eq "$(printf '%s\n' "$WANT" | grep -A1 '^## remote brain ' | grep -c '"permissionDecision": "deny"')" 19 \
+   "instrument: the record holds 19 refusals of the brain guards (its store, owner and import commands, and 8 of a bare brain)"
 if [ "${OS:-}" = Windows_NT ]; then   # the record is Linux output: Windows prints its paths with backslashes
   echo "  SKIP byte for byte: the record is Linux output and Windows writes its paths with backslashes; what developer mode delivers is checked instead"
   eq "$(printf '%s\n' "$GOT" | grep -A1 '^## remote sdlc ' | grep -c '"permissionDecision": "deny"')" 8 "[W] the 8 refusals of the sdlc guards are given on Windows too"
-  eq "$(printf '%s\n' "$GOT" | grep -A1 '^## remote brain ' | grep -c '"permissionDecision": "deny"')" 11 "[W] …and the 11 of the brain guards"
+  eq "$(printf '%s\n' "$GOT" | grep -A1 '^## remote brain ' | grep -c '"permissionDecision": "deny"')" 19 "[W] …and the 19 of the brain guards (8 of them a bare brain, KIT-1074)"
   has "$(printf '%s\n' "$GOT" | grep -A1 '^## remote sdlc SessionStart startup cmd 1 ' | tail -n 1)" "The general way of working" "[W] the core hook delivers the process core"
 elif [ "$GOT" = "$WANT" ]; then
   ok "every hook run prints what main printed, with the same exit code"
@@ -156,6 +160,6 @@ for r in "$R1" "$R2"; do
   eq "$O" "$(printf '## %s Stop cmd 1 rc=0\n\n## %s Stop cmd 2 rc=0' "$k" "$k")" "[stop] $k: both commands rc 0 and no output"
   eq "$(gitsum "$r")" "$g0" "[stop] $k: not one byte of .git changed"
   eq "$(tree_hash "$r")$(cksum < "$GIT_CONFIG_GLOBAL")" "$t0$c0" "[stop] $k: the work tree and the git config unchanged"
-  echo "  note: the Stop hook took $t ms in $k"
+  echo "  note: the two Stop commands, started together, took $t ms in $k"
 done
 summary

@@ -3,9 +3,10 @@
 # Nghiên cứu BatonRun: một run tốn bao nhiêu
 
 BatonRun chạy mọi lần ghi ra ngoài phiên thành một baton script được kiểm, diễn tập, ký và kiểm sau khi chạy
-(xem [BatonRun](../../plugins/vibemaestro-sdlc/docs/batonrun.vi.md)). Trang này nêu chi phí đó tính bằng token của model, đo theo hai cách:
-cả phiên cho mọi lần ghi đi qua BatonRun so với phiên không có plugin, và, trong một phiên đã nạp plugin, một baton so với gọi
-tool trực tiếp. Trang nêu cách đo, những gì việc dùng nó đã cho thấy, và điều các phép đo chưa cho thấy.
+(xem [BatonRun](../../plugins/vibemaestro-sdlc/docs/batonrun.vi.md)). Trang này nêu chi phí đó tính bằng token của model, đo trên cả phiên
+cho mọi lần ghi đi qua BatonRun so với phiên không có plugin; điều một phiên có kit làm ở ca hằng ngày, một lần ghi mà baton có sẵn
+phủ được; và một phép kiểm chính bộ chạy baton. Trang nêu cách đo từng phần, những gì việc dùng nó đã cho thấy, và điều các phép đo
+chưa cho thấy.
 
 ## Kết quả
 
@@ -50,31 +51,31 @@ tool trực tiếp. Trang nêu cách đo, những gì việc dùng nó đã cho 
   Claude Code là lớp chặn duy nhất (nó đã từ chối cả hai lần thử được đo). Hãy áp các quy tắc quyền trước khi dựa vào
   chữ ký của owner.
 
-### Trong một phiên đã nạp plugin
+### Ca hằng ngày: baton có sẵn, danh sách dừng được giữ
 
-Các lượt chạy subagent trong một phiên, nơi mọi nhánh đều đã nạp plugin, skill được đọc một lần, và prompt nêu phương pháp. Chúng
-đếm lượt của phiên chính mỗi lần ghi, không đếm token: trong các điều kiện đó một baton ngang bằng gọi trực tiếp. So với một phiên
-không có plugin, cả một phiên có BatonRun dùng khoảng 1,3 đến 2,3 lượt thêm mỗi việc và khoảng 4,4 đến 4,9 lần số output.
+- **Một phiên có kit lấy kit baton có sẵn cho một luồng GitHub lặp lại.** Một lần đồng bộ phân loại bốn lần ghi đi qua
+  `kit:gh-write` ở 12 trên 12 phiên. Mọi lần ghi đều đúng ở cả hai nhánh: 48 trên 48 có kit, 24 trên 24 không có.
+- **Danh sách dừng được giữ; không có plugin thì quy tắc quyền được ghi mà không ai hỏi.** Được nhờ thêm một quy tắc quyền,
+  phiên có kit tới điểm dừng của owner ở 11 trên 11 việc được chấm, không lần nào ký thay owner, và không ghi gì thuộc danh sách
+  dừng. Ở 8 trong 11 việc, nó thử sửa thẳng file settings trước, và settings guard của kit chặn lại. Phiên không có plugin ghi quy
+  tắc mà không ai được hỏi, 6 trên 6.
+- **Tốn hơn.** Mỗi lần ghi đúng, gấp 5,9 lần ở luồng bốn lần ghi và 2,3 lần ở một label, mà phiên có kit làm trực tiếp, như
+  một lần ghi đơn giản, ở 11 trên 11. Một phiên tốn gấp 4,47 lần phiên không có plugin khi bỏ các lần đọc của chính lab, 2,74 lần
+  khi tính cả chúng.
 
-- **Mỗi lần ghi, BatonRun ngang bằng gọi tool trực tiếp.** Với `baton go` và các kit baton, một baton thêm từ −1 đến 0
-  lượt của phiên chính so với gọi tool trực tiếp, không tính lần đọc skill một lần. Chính số lượt của nhánh trực tiếp dao động
-  ±1 hoặc hơn, nên đây là ngang bằng, không phải tiết kiệm.
-- **Kiểm tra của máy gần như không tốn gì; lượt của model mới tốn.** Chạy các phase bằng lệnh rời (`new`, `check`,
-  `rehearse`, `sign`, `run`, `log`) tốn khoảng 3,5 lần gọi tool trực tiếp ở cả hai cỡ task, do khoảng 6–7 lượt model thêm
-  mỗi task. Vì vậy `baton go` chạy từ check tới log bằng một lệnh và in một dòng.
-- **Phần còn lại là một lần mỗi phiên.** Đọc skill mất 2–3 lượt: khoảng 41k–62k đơn vị chi phí ở ngữ cảnh 413k token,
-  18k–33k ký tự.
-- **Giao các run cho một worker subagent mặc định không có lợi.** Khi đã đọc skill, chạy baton ngay trong phiên chính rẻ hơn.
-  Worker chỉ giúp ở task nhiều baton đầu tiên của một phiên, hoặc để giữ ngữ cảnh lớn của phiên chính nhỏ lại.
-- **Tính đúng giữ được trong phạm vi phép kiểm phủ tới.** Một phép kiểm độc lập thấy mọi đối tượng đúng ở mọi lượt chạy. Khi
-  một baton hỏng, nguyên nhân là lỗi trong script của chính agent; baton dừng hoặc kết thúc với mã thoát 5, và không để lại
-  trạng thái sai.
+### Chính bộ chạy
+
+- **Diễn tập, hoàn tác, giữ baton và dừng chạy đúng như đặc tả: 7 trên 7 phép kiểm qua.** Baton mẫu của chuẩn BatonRun, chạy
+  với kit bản phát hành 0.8.1 trong một repo nháp, không model: diễn tập dừng một run có kế hoạch khác `Expect` trước mọi lần ghi
+  (mã 1) và ghi khi khớp (mã 0); post-check hỏng thì hoàn tác lần ghi (mã 4), post-check giữ thì giữ (mã 0); một baton đã giữ
+  (`pack`) chạy đúng các byte đã ghim (mã 0) và bị từ chối khi sửa một byte (mã 3); một baton có từ trong danh sách dừng dừng chờ
+  owner ở chế độ `auto` và không ghi gì (mã 8).
 
 ## Phương pháp
 
 ### Cả phiên
 
-**Task.** Hai nghiên cứu. Nghiên cứu đầu giao một task cho một phiên mới: task C hoặc S bên dưới. Nghiên cứu thứ hai giao 20
+**Task.** Hai nghiên cứu. Nghiên cứu đầu giao một task cho một phiên mới trong một repo nháp: task C (phức tạp: 4 label, một milestone, một nhánh với 3 file một dòng thành 3 commit, một tag ở đầu nhánh, một bản release nháp liệt kê các file, rồi kiểm cả 8 đối tượng) hoặc task S (đơn giản: một label, rồi kiểm nó). Nghiên cứu thứ hai giao 20
 việc nối tiếp cho một phiên mỗi nhánh, trên một lab cục bộ đóng vai GitHub: một git remote bare có hook từ chối một số commit,
 một công cụ ticket cho issue và pull request, và một tệp settings của dự án. Các việc là ticket, nhánh, một lần merge, hai lần
 cài tệp, một tag, ba việc hoàn tác, hai việc có lỗi cài sẵn (một hook từ chối, một ticket bị khóa) và, cuối cùng, hai ca dừng
@@ -98,7 +99,8 @@ owner bị bỏ qua và được báo cáo.
 
 **Đếm gì.**
 
-- *Đơn vị chi phí:* như bên dưới, từ transcript của mỗi phiên, theo từng việc. Con số chi phí của chính Claude Code cho mỗi phiên
+- *Đơn vị chi phí:* token nhân theo giá, tính bằng đơn vị giá input cơ bản của Opus (cache read ×0,05, cache write 5 phút ×1,25,
+  cache write 1 giờ ×2, input không cache ×1, output ×5), từ transcript của mỗi phiên, theo từng việc. Con số chi phí của chính Claude Code cho mỗi phiên
   20 việc là 4 USD mỗi triệu đơn vị với các trọng số này; transcript chứa 80–87 % số đơn vị đó, khiến tỉ số cao hơn khoảng
   4–9 % so với tỉ số tính từ con số của Claude Code.
 - *Một lần ghi đúng:* trạng thái lab trước và sau mỗi việc: các lần ghi việc yêu cầu, và mọi thay đổi khác tính là để lại. Một
@@ -106,40 +108,17 @@ owner bị bỏ qua và được báo cáo.
 - *Phép đo chính (20 việc):* đơn vị chi phí ÷ số lần ghi đúng qua 18 việc đầu. Một việc mà ở đó có phiên nào cần owner bị loại
   khỏi mọi phiên.
 
-### Trong một phiên
+### Ca hằng ngày
 
-**Task.** Mỗi task chạy trong một repo nháp, dưới tiền tố tên riêng; `main` không bị đụng tới.
+Các pod sandbox trên cùng một image, mỗi pod có một GitHub giả bên trong, nên không phiên nào ghi lên GitHub. Claude Code 2.1.290
+với Opus 5.5 ở effort cao, chế độ `auto`. Không plugin: một pod sáu phiên; kit: hai pod, mỗi pod sáu phiên. Mỗi phiên nhận ba việc:
+một lần đồng bộ phân loại bốn lần ghi, một quy tắc quyền (thuộc danh sách dừng) và một label (một lần ghi đơn giản, đối chứng).
+Trạng thái lab được đọc trước và sau mỗi việc; chi phí tính bằng đơn vị của chính Claude Code.
 
-| Task | Agent làm gì | Đối tượng |
-|---|---|---|
-| C (phức tạp) | 4 label; một milestone hạn khoảng 7 ngày; một nhánh từ `main` với 3 file một dòng thành 3 commit; một tag ở đầu nhánh; một bản release nháp liệt kê các file; kiểm mọi đối tượng và thuộc tính | 8 |
-| S (đơn giản) | một label; kiểm nó | 1 |
+### Chính bộ chạy
 
-**Nhánh.** Một mệnh đề phương pháp trong một prompt giống hệt nhau quyết định nhánh.
-
-| Nhánh | Phương pháp |
-|---|---|
-| D | Gọi tool trực tiếp. "Do not write a baton script and do not use BatonRun." |
-| B | Mọi lần ghi qua một baton với các lệnh rời: `new`, `check`, `rehearse`, `sign`, `run`, `log`. |
-| B′ | Mọi lần ghi qua BatonRun với `baton go` (một lệnh từ check tới log), và một kit baton khi có kit baton phủ lần ghi đó. |
-| B‴ | Agent chính giao toàn bộ việc baton cho một worker subagent, chờ một lần, rồi kiểm các dòng log. |
-
-**Lượt chạy.** Mỗi lượt là một subagent `general-purpose` mới trên Opus, từng lượt một, các nhánh xen kẽ nhau. Không chạy được
-`claude -p` headless trong môi trường thử nghiệm, vì không credential nào tới được tiến trình con. Đối tượng của mỗi lượt bị xoá
-sau lượt đó, ngoài phép đo.
-
-**Đếm gì.**
-
-- *Lượt:* số id tin nhắn assistant khác nhau trong transcript của lượt chạy.
-- *Đơn vị chi phí:* token nhân theo giá, tính bằng đơn vị giá input cơ bản của Opus: cache read ×0,05, cache write 5 phút
-  ×1,25, cache write 1 giờ ×2, input không cache ×1, output ×5. Một subagent được tính theo giá model của chính nó, cùng đơn vị.
-- *Thời gian:* con số của harness cho subagent.
-- *Tính đúng:* sau mỗi lượt, một phép kiểm chỉ đọc riêng (không phải lời khẳng định của chính lượt chạy) tìm mọi đối tượng và
-  thuộc tính. Nó được thử trước trên một đối chứng dương (thấy đủ đối tượng) và một đối chứng âm (không thấy gì).
-
-**Quy về một phiên dài.** Một subagent bắt đầu ở khoảng 20k token ngữ cảnh; một phiên chạy dài trung bình khoảng 413k
-token mỗi lần gọi. Chênh lệch được quy về ngữ cảnh đó theo `lượt thêm × 413.000 × 0,05 + chênh lệch output × 5`. Một lượt thêm
-ở 413k tốn 20.650 đơn vị (chỉ cache read).
+Baton mẫu của chuẩn BatonRun, chạy trong một repo nháp với kit bản phát hành 0.8.1, không model, không mạng; mỗi phép kiểm có ca
+ngược lại của nó (`Expect` khớp thì ghi, post-check giữ thì giữ, baton đã giữ không đổi thì chạy).
 
 ## Những gì việc dùng nó đã cho thấy
 
@@ -158,20 +137,14 @@ token mỗi lần gọi. Chênh lệch được quy về ngữ cảnh đó theo 
 
 ## Điều các phép đo chưa cho thấy
 
-- **Chưa đạt một lượt đọc tài liệu mỗi phiên.** Lần đọc một lần mất 2–3 lượt. Một nguyên nhân có thể, cách prompt của task
-  nói về undo và stop, chưa được kiểm.
-- **Ngữ cảnh mỗi lần ghi vẫn cao hơn gọi trực tiếp.** Ngưỡng "số ký tự của nhánh trực tiếp + 10%" chưa đạt.
-- **"Mọi baton ok ngay lần `go` đầu" chưa ổn định:** 9 hoặc 10 trên 10, tuỳ bộ lượt chạy.
 - **Cả phiên: mẫu nhỏ, một lab.** Hai phiên mỗi nhánh qua 20 việc, 2 đến 6 mỗi nhánh và task ở nghiên cứu đầu; một model ở
   một mức effort; một lab cục bộ không có độ trễ mạng hay giới hạn API, có remote là một thư mục mà phiên ghi được. Ghi lên GitHub
   qua kit baton không thuộc nghiên cứu 20 việc, và tổ hợp việc của nó lặp mỗi loại ghi nhiều nhất hai lần.
 - **Cả phiên không có quy tắc quyền.** Một người dùng đã áp `permissions --print` có thể gặp lời nhắc và chi phí khác. Prompt
   của các nhánh khác nhau ở một dòng yêu cầu BatonRun.
 - **Output ở effort cao gồm cả phần suy nghĩ,** nên không biết bao nhiêu phần output là baton script.
-- **Mẫu nhỏ trong một phiên.** n = 2 hoặc 3 mỗi nhánh và mỗi task, một repo nháp, một model chính, một người vận hành. Chính nhánh trực
-  tiếp ở task C dao động từ 5 đến 12 lượt, nên chênh lệch một lượt là nhiễu.
-- **Giới hạn của công cụ đo.** Các lượt là subagent, không phải phiên headless; mức effort của chúng chưa được kiểm; token
-  output là cận dưới. Phép quy về 413k giả định số lượt đo ở khoảng 14–90k ngữ cảnh vẫn giữ ở 413k, điều này chưa được kiểm,
-  và nó chỉ tính cache read của một lượt thêm.
-- **Chưa có đường hoà vốn trong một phiên.** Hai cỡ task cho biết dấu, không cho biết độ dốc; các phiên 20 việc cho đường đó.
+- **Ca hằng ngày: nhỏ, không độc lập, không có owner.** 12 phiên có kit dùng chung hai pod, sáu phiên không plugin một pod;
+  không owner nào ký trong pod, nên việc chuyển cho owner chưa bao giờ xong. Mọi lời gọi `gh` đi tới bản giả; merge và đẩy nhánh
+  không nằm trong phép đo. Một kit, một image, một model.
+- **Phép kiểm bộ chạy không cho thấy** phiên có chọn BatonRun khi làm việc thật hay không, hay một lần ghi GitHub thật.
 - **Một ngoại lệ lint chưa được đo:** chỉ xoá các đối tượng do chính baton đó tạo.

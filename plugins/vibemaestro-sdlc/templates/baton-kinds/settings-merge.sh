@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Purpose: add permission rules (and attribution keys that are absent) to a Claude Code settings file; remove only the rules a `remove` key of the rules file names
+# Purpose: add permission rules (and attribution keys and default keys that are absent) to a Claude Code settings file; remove only the rules a `remove` key of the rules file names
 # Targets: the settings file named by the first argument; a backup and a run record under the baton state directory
 # Blast: that one file; its other keys and rules are kept, a rule removed is one the rules file's `remove` names, character for character (it is rewritten as JSON with two-space indent)
 # Undo: restores the backup the run record names, only when the record is this run's (it holds the sha256 of the signed plan baton hands undo) and the file still has the merged sha256; else it stops, exit 5
-# Pre: both files are JSON: the settings an object, the rules an object of allow, ask and deny string lists, an optional `remove` object of the same lists and an optional attribution object; the settings path is not a symbolic link
+# Pre: both files are JSON: the settings an object, the rules an object of allow, ask and deny string lists, an optional `remove` object of the same lists, an optional attribution object and an optional defaults object; the settings path is not a symbolic link
 # Stops: security-boundary
 # Usage: <settings.json> <rules.json>
 # Expect: backup *
@@ -23,6 +23,10 @@
 # An `attribution` object in the rules file is add-only (the kit's setup turns attribution off): with no
 # `attribution` key in the settings it is added whole; an object there gains only the keys it lacks; any other explicit value
 # (`false`, a value of a key already there) is never changed.
+# A `defaults` object in the rules file is add-only the same way, key by key at the top of the settings: a key the settings lack is
+# added with its value (a string, a number or a boolean); a key already there keeps its value, whatever it is. Only the keys of
+# DEFAULT_KEYS below are taken (the kit's bootstrap defaults, which change what a session prints, not what it may do): any other
+# key is refused, so this object never adds a key that widens what a session may do.
 # The merge changes the file's sha256, so undo cannot find the backup from a read: the run writes a record (backup path and
 # the merged sha256 and the sha256 of the signed plan, BATON_PLAN) under the baton state directory, named after the settings
 # path's sha256 (two settings files, two records). A record stays after a run that held, so undo works from it only when its
@@ -66,13 +70,13 @@ if [ $# -ne 2 ]; then
 fi
 SETTINGS=$1
 RULES=$2
-case "$SETTINGS" in /*) ;; *) SETTINGS="$PWD/$SETTINGS" ;; esac
-case "$RULES" in /*) ;; *) RULES="$PWD/$RULES" ;; esac
+# abs_path <path> — absolute as baton reads a path: /… everywhere, a drive path (C:/…, C:\…) only where baton runs on Windows
+# (BATON_WINDOWS=1, which baton sets for every phase there and removes everywhere else)
+abs_path() { case "$1" in /*) return 0 ;; [A-Za-z]:[\\/]*) [ "${BATON_WINDOWS:-}" = 1 ] ;; *) return 1 ;; esac; }
+abs_path "$SETTINGS" || SETTINGS="$PWD/$SETTINGS"
+abs_path "$RULES" || RULES="$PWD/$RULES"
 # the baton state directory, as baton computes it; the backup and the run record live under it
-case "${XDG_STATE_HOME:-}" in
-  /*) STATE_BASE=$XDG_STATE_HOME ;;
-  *) STATE_BASE="$HOME/.local/state" ;;
-esac
+if abs_path "${XDG_STATE_HOME:-}"; then STATE_BASE=$XDG_STATE_HOME; else STATE_BASE="$HOME/.local/state"; fi
 RECORDS="$STATE_BASE/vibemaestro/baton/records"
 path_key() { printf '%s' "$SETTINGS" | python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:16])'; }
 RECORD="$RECORDS/__NAME__-$(path_key).last"
@@ -80,7 +84,7 @@ RECORD="$RECORDS/__NAME__-$(path_key).last"
 sha_of() { python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 mode_of() { python3 -I -c 'import os,stat,sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode))[2:])' "$1"; }
 # merged <settings> <rules> [counts|total] — the merged settings on stdout (rules named by `remove` taken out, rules added in order), or with `counts`
-# the line "allow +N [the rules], ask +N, deny +N[, remove allow -N [the rules], ask -N, deny -N][, attribution +N [the keys]]", so the plan line (and the owner's card) names
+# the line "allow +N [the rules], ask +N, deny +N[, remove allow -N [the rules], ask -N, deny -N][, attribution +N [the keys]][, defaults +N {the keys and values}]", so the plan line (and the owner's card) names
 # each rule, or with `total` the number of rules and keys added or removed; exit 3 on a file that is not the expected JSON
 merged() {
   python3 -I - "$1" "$2" "${3:-}" <<'PY'
@@ -94,15 +98,20 @@ except (OSError, ValueError) as e:
     sys.exit(3)
 keys = ("allow", "ask", "deny")
 attr = r.pop("attribution", None) if isinstance(r, dict) else None
+dflt = r.pop("defaults", None) if isinstance(r, dict) else None
+DEFAULT_KEYS = ("bashOutputMaxChars",)
 has_rem = isinstance(r, dict) and "remove" in r
 rem = r.pop("remove", None) if isinstance(r, dict) else None
 if not isinstance(s, dict) or not isinstance(s.get("permissions", {}), dict) or not isinstance(r, dict) or set(r) - set(keys) \
         or any(not isinstance(r[k], list) or any(not isinstance(x, str) for x in r[k]) for k in r) \
         or (has_rem and (not isinstance(rem, dict) or set(rem) - set(keys)
                                  or any(not isinstance(v, list) or any(not isinstance(x, str) for x in v) for v in rem.values()))) \
-        or (attr is not None and (not isinstance(attr, dict) or any(not isinstance(v, (str, bool)) for v in attr.values()))):
+        or (attr is not None and (not isinstance(attr, dict) or any(not isinstance(v, (str, bool)) for v in attr.values()))) \
+        or (dflt is not None and (not isinstance(dflt, dict) or any(k not in DEFAULT_KEYS or isinstance(v, (dict, list)) or v is None
+                                                                      for k, v in dflt.items()))):
     sys.stderr.write("REFUSE the settings must be a JSON object, the rules an object of allow/ask/deny string lists, an optional "
-                     "remove object of the same lists and an optional attribution object of strings and booleans\n")
+                     "remove object of the same lists, an optional attribution object of strings and booleans and an optional "
+                     "defaults object of strings, numbers and booleans whose keys are %s\n" % ", ".join(DEFAULT_KEYS))
     sys.exit(3)
 perms = s.get("permissions", {})
 added = {}
@@ -140,6 +149,11 @@ if attr is not None:
         new = []                                    # an explicit value that is not an object: never flipped
     added["attribution"] = len(new)
     parts.append("attribution +%d%s" % (len(new), " " + json.dumps(new) if new else ""))
+if dflt is not None:
+    new = {k: v for k, v in dflt.items() if k not in s}
+    s.update(new)
+    added["defaults"] = len(new)
+    parts.append("defaults +%d%s" % (len(new), " " + json.dumps(new, sort_keys=True) if new else ""))
 if mode == "counts":
     print(", ".join(parts))
 elif mode == "total":

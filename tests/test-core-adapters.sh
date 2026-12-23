@@ -123,6 +123,11 @@ fam_op() {  # open-pr.sh: --closes from the intent record, --crit, --fixes, --dr
   J=$(opd "$PT" --crit "$F/crit.txt" --fixes "98 96"); B=$(pj "$J" body)
   hasline "$B" "- [ ] one" "[A4] --crit: the criteria become open checkboxes"
   hasline "$B" "$TOK_FIXES #98" "[A4] --fixes reaches the body (first number)"; hasline "$B" "$TOK_FIXES #96" "[A4] …and the second"
+  printf 'Rules applied: D10\nRule answers:\nD10: applied — x; evidence: commit abc1234\n' > "$F/tail.txt"
+  B=$(pj "$(opd "$PT" --crit "$F/crit.txt" --tail "$F/tail.txt")" body)
+  eq "$(printf '%s\n' "$B" | tail -n 3)" $'Rules applied: D10\nRule answers:\nD10: applied — x; evidence: commit abc1234' "[A4] --tail: its lines end the body as written"
+  hasline "$B" "- [ ] one" "[A4] …and --crit lines beside it are still checkboxes"
+  op "$PT" --title t --summary "$F/sum.md" --evidence "$F/ev.txt" --tail "$F/none.txt" --dry-run >/dev/null 2>&1; eq "$?" 66 "[A4] --tail of a file that does not exist: rc 66"
   J=$(opd "$PT" --draft); eq "$(pj "$J" draft)" true "[A4] --draft reaches the payload"
   eq "$(pj "$J" head)" feat/x "[A4] the head is the checked-out branch"
   eq "$(pj "$J" title)" "feat: x" "[A4] --title reaches the payload"
@@ -149,6 +154,9 @@ fam_op_run() {  # open-pr.sh without --dry-run, and its own exit codes
   op "$PT" --title "feat: x" --summary "$F/sum.md" --evidence "$F/ev.txt" --crit "$F/crit.txt" --fixes 98 --closes 5 >/dev/null 2>&1
   hasline "$(cat "$F/stdin.md")" "- [ ] one" "[A5] --crit reaches the body gh receives"
   hasline "$(cat "$F/stdin.md")" "$TOK_FIXES #98" "[A5] --fixes reaches the body gh receives"; hasline "$(cat "$F/stdin.md")" "Closes #5" "[A5] --closes reaches the body gh receives"
+  : > "$GL"; printf 'Rules applied: D10\nRule answers:\n' > "$F/tail.txt"
+  op "$PT" --title "feat: x" --summary "$F/sum.md" --evidence "$F/ev.txt" --tail "$F/tail.txt" >/dev/null 2>&1
+  eq "$(tail -n 2 "$F/stdin.md")" $'Rules applied: D10\nRule answers:' "[A5] --tail reaches the end of the body gh receives"
   OPENV=()
   op "$PT" --title t --summary "$F/sum.md" --evidence "$F/ev-empty.txt" >/dev/null 2>&1; eq "$?" 3 "[A5] empty evidence: the core's rc 3 comes through"
   op "$PT" --title t --summary "$F/none.md" --evidence "$F/ev.txt" >/dev/null 2>&1; eq "$?" 66 "[A5] a summary file that does not exist: rc 66 comes through"

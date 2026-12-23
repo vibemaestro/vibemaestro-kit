@@ -248,7 +248,7 @@ def record(out):
             m.pop("dependencies", None)
             json.dump(m, open(man, "w", encoding="utf-8"))
             if name == "right-over-cap":                 # the strings' own cut raised past Claude Code's cap
-                p = os.path.join(brain, "scripts", "brain_store.py")
+                p = os.path.join(brain, "scripts", "brain_store_parts", "domain", "limits.py")
                 src = open(p, encoding="utf-8").read()
                 assert src.count("STRING_MAX = 9500 ") == 1
                 open(p, "w", encoding="utf-8").write(src.replace("STRING_MAX = 9500 ", "STRING_MAX = 20000 "))

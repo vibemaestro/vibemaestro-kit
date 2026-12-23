@@ -71,13 +71,27 @@ def records():
 
 def brain_dir(cwd):
     """The brain's state directory of the project `cwd` stands in: brain_store.state_dir(cwd), the same rule (the git common
-    directory, so every worktree shares one brain; its parent's name, or the directory's own, then the SHA-1 of the path)."""
+    directory, so every worktree shares one brain; its parent's name, or the directory's own, then the SHA-1 of the path; a
+    folder that became a repository keeps the directory it had before while the repository's own holds no log)."""
     try:
         out = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=cwd, capture_output=True, timeout=10)
         common = out.stdout.decode(sys.getfilesystemencoding(), "surrogateescape").rstrip("\n") if out.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         common = ""
     p = os.path.realpath(os.path.join(cwd, common)) if common else os.path.realpath(cwd)
+    d = keyed(p)
+    if os.path.basename(p) == ".git" and not holds_brain(d):
+        old = keyed(os.path.dirname(p))
+        return old if os.path.isfile(os.path.join(old, "hot.jsonl")) else d
+    return d
+
+
+def holds_brain(d):
+    """brain_store.holds_brain: the log or what is left of one (its LOG_FILES)."""
+    return any(os.path.lexists(os.path.join(d, f)) for f in ("hot.jsonl", "head.json", "hot.json", "archive.jsonl", "owner.json", "hot.md"))
+
+
+def keyed(p):
     name = os.path.basename(os.path.dirname(p)) if os.path.basename(p) == ".git" else os.path.basename(p)
     name = re.sub(r"[^A-Za-z0-9._-]", "_", name)[:40] or "project"
     try:

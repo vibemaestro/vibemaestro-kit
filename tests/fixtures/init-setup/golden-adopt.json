@@ -125,7 +125,9 @@
       ".vibemaestro/*",
       ".vibemaestro/gates/**",
       ".vibemaestro/rules/**",
-      "**/*secret*"
+      "**/*secret*",
+      ".claude/**",
+      ".mcp.json"
     ]
   }
 }

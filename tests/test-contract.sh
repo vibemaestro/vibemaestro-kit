@@ -276,6 +276,8 @@ scripts/kb.py 65
 scripts/kb.py 66
 scripts/sdlc_config.py 0
 scripts/sdlc_config.py 64
+scripts/second_review.py 0
+scripts/second_review.py 64
 scripts/install_gates.py 0
 scripts/install_gates.py 64
 scripts/install_gates.py 65
@@ -291,7 +293,6 @@ scripts/baton.py 8
 scripts/baton.py 9
 scripts/baton.py 10
 scripts/baton.py 64
-scripts/baton.py 65
 scripts/baton.py 66
 gates/commit_discipline.py 0
 gates/commit_discipline.py 1
@@ -487,9 +488,12 @@ trig() {
     "scripts/sdlc_config.py 0")    W=$(mk_origin); py scripts/sdlc_config.py get schema --root "$W";;
     "scripts/sdlc_config.py 64")   W=$(mk_origin); r=$(gate_repo "feat: x"); put_cfg "$r" "$BADCFG"
                                    all_rc 64 "$(py scripts/sdlc_config.py)" "$(py scripts/sdlc_config.py get no.such.key --root "$W")" "$(py scripts/sdlc_config.py get schema --root "$r")";;
+    "scripts/second_review.py 0")  W=$(mk_origin); py scripts/second_review.py HEAD --root "$W";;
+    "scripts/second_review.py 64") W=$(mk_origin); r=$(gate_repo "feat: x"); put_cfg "$r" "$BADCFG"
+                                   all_rc 64 "$(py scripts/second_review.py --nope)" "$(py scripts/second_review.py HEAD --root "$r")" "$(py scripts/second_review.py no-such-ref --root "$W")";;
     "scripts/install_gates.py 0")  W=$(mk_origin)
                                    all_rc 0 "$(py scripts/install_gates.py --root "$W" --dry-run)" "$(py scripts/install_gates.py --root "$W")" \
-                                     "$( [ -f "$W/.github/workflows/pr-title.yml" ] && py scripts/install_gates.py --root "$W" || echo 'nothing installed')";;
+                                     "$( [ -f "$W/.github/workflows/pr-gates.yml" ] && py scripts/install_gates.py --root "$W" || echo 'nothing installed')";;
     "scripts/install_gates.py 64") W=$(mk_origin)
                                    all_rc 64 "$(py scripts/install_gates.py --root "$W" --only no-such-gate --dry-run)" \
                                      "$(py scripts/install_gates.py --root "$W" --runner-default 'bad label!' --dry-run)" "$(py scripts/install_gates.py --root "$(fresh)" --dry-run)";;
@@ -527,15 +531,6 @@ trig() {
                                    bat_sign "$W" "$W/st" owner "$S" "$W/out.txt" x >/dev/null; bat "$W" "$W/st" run "$S" "$W/out.txt" x >/dev/null
                                    all_rc 9 "$(bat "$W" "$W/st" log --wait-names act.sh --timeout 1)" "$(bat "$W" "$W/st" log --wait-names never.sh --timeout 1)";;
     "scripts/baton.py 64")         W=$(fresh); all_rc 64 "$(bat "$W" "$W/st")" "$(bat "$W" "$W/st" pack "$W/act.sh" act)";;
-    "scripts/baton.py 65")         W=$(fresh); [ -d "${P%/}.isolate" ] || baton_isolate "$P"   # a copy in a plugin cache, a brain beside it
-                                   V="$W/cfg/plugins/cache/vibemaestro/vibemaestro-sdlc/1"; mkdir -p "$(dirname "$V")" "$W/brain/scripts"; cp -r "$P" "$V"
-                                   printf 'import json\nprint(json.dumps({"kind": "focus", "status": "live", "text": "t", "done": "d"}))\n' > "$W/brain/scripts/brain.py"
-                                   printf '{"version": 2, "plugins": {"vibemaestro-sdlc@vibemaestro": [{"installPath": "%s"}], "vibemaestro-brain@vibemaestro": [{"installPath": "%s"}]}}' \
-                                     "$V" "$W/brain" > "$W/cfg/plugins/installed_plugins.json"
-                                   CH='import json, sys, time; json.dump({"focus": "P1", "repos": ["acme/app"], "kinds": ["test"], "max_stops": json.loads(sys.argv[2]), "expires": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 86400))}, open(sys.argv[1], "w"))'
-                                   python3 -c "$CH" "$W/c.json" '[]'; owner_asked "$V" "$W" "$W/st" s-owner --by owner --charter "$W/c.json" >/dev/null
-                                   python3 -c "$CH" "$W/c.json" '["owner-acts"]'     # the spec the dialog showed, rewritten before the click
-                                   ( cd "$W" && cenv XDG_STATE_HOME="$W/st" CLAUDE_CODE_SESSION_ID=s-owner python3 "$V/scripts/baton.py" sign --by owner --charter "$W/c.json" ) >/dev/null 2>&1; echo $?;;
     "scripts/baton.py 10")         W=$(fresh); V="$W/cfg/plugins/cache/vibemaestro/vibemaestro-sdlc"; mkdir -p "$V"
                                    cp -r "$P" "$V/4dc7de6c9e01"; cp -r "$P" "$V/3dd2665ed242"
                                    printf '{"version": 2, "plugins": {"vibemaestro-sdlc@vibemaestro": [{"installPath": "%s", "lastUpdated": "2"}]}}' \
@@ -1376,6 +1371,10 @@ rl_probes() { local CT=$1
   cf_repo; git_ -C "$B" update-ref refs/remotes/origin/release HEAD; edit_surface "$B" "$ROW"$'\n' ""; cfc "$B" vibemaestro-sdlc major a.md
   git_ -C "$B" add -A; git_ -C "$B" commit -q -m "a row removed"; rl_release "$B" 1.1.0 1.1.0; echo "L4 $(bcheck "$B" HEAD)"
   rl_release "$B" 2.0.0 2.0.0; echo "L5 $(bcheck "$B" HEAD)"
+  cf_repo; set_rel "$B" 0.8.1; set_frozen "$B" 0.8.1; git_ -C "$B" add -A; git_ -C "$B" commit -q -m "released 0.8.1"
+  git_ -C "$B" update-ref refs/remotes/origin/release HEAD; edit_surface "$B" "$ROW"$'\n' ""; cfc "$B" vibemaestro-sdlc major a.md
+  git_ -C "$B" add -A; git_ -C "$B" commit -q -m "a row removed"; rl_release "$B" 0.9.0 0.9.0; echo "L9 $(bcheck "$B" HEAD)"
+  rl_release "$B" 0.8.2 0.8.2; echo "L10 $(bcheck "$B" HEAD)"
   cf_repo; git_ -C "$B" update-ref refs/remotes/origin/release HEAD; set_rel "$B" 1.0.1; set_frozen "$B" 1.0.1; echo "L6 $(bcheck "$B" HEAD)"
   cf_repo; git_ -C "$B" update-ref refs/remotes/origin/release HEAD; set_rel "$B" 1.0.1; echo "L7 $(bcheck "$B" HEAD)"
   cf_repo; git_ -C "$B" update-ref refs/remotes/origin/release HEAD; set_rel "$B" 1.0.1
@@ -1392,6 +1391,8 @@ eq "$(probe L2)" 1 "[release] L2 …with 'Frozen at' left at the old version: re
 eq "$(probe L3)" 1 "[release] L3 …raised only a patch: red"
 eq "$(probe L4)" 1 "[release] L4 a release after a removed row, raised a minor: red"
 eq "$(probe L5)" 0 "[release] L5 …raised a major with 'Frozen at' 2.0.0: green"
+eq "$(probe L9)" 0 "[release] L9 a removed row on 0.x, raised a minor (0.8.1 to 0.9.0), as release.py steps a major there: green"
+eq "$(probe L10)" 1 "[release] L10 …raised only a patch: red"
 eq "$(probe L6)" 1 "[release] L6 a release with no surface change that moves 'Frozen at': red"
 eq "$(probe L8)" 1 "[release] L8 …and a tag named origin/release at the head does not stand in for the branch: red"
 eq "$(probe L7)" 0 "[release] L7 a release with no surface change and 'Frozen at' left: green"

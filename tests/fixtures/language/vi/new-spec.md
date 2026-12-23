@@ -20,6 +20,9 @@ Intent: <ĐIỀN: đường dẫn kb/intent/…>
 
 ## Rủi ro cần test phủ
 
+Tác nhân: <ĐIỀN: ai viết được mỗi đầu vào của thay đổi, bằng công cụ gì (người dùng, agent và rào chắn của nó, repo, pod khác…)>
+Lớp: <ĐIỀN: thường | bảo mật | tin cậy, và vì sao; tệp khớp `merge.deny_globs` thì là bảo mật>
+
 1. <ĐIỀN: rủi ro test phải phủ: đầu vào xấu, lạ, rỗng, quá cỡ, đồng thời, hỏng giữa chừng>
 
 ## Cần làm rõ

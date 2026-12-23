@@ -30,7 +30,7 @@
 #   [O] a bare ¤N resolves only against the one repository its item's other anchors and
 #       closes name, never against BRAIN_DEFAULT_REPO (doctor warns once that it is not read); none or two: not checked
 #   [K] doctor lists each unchecked live item and anchor by ID, at most 20 lines, then a count of the rest
-#   [V] untouched and the sweep: every load marks a live right-brain item untouched for its kind's threshold (N 7, X 14, S 21,
+#   [V] untouched and the sweep: every load marks a live right-brain item untouched for its kind's threshold (N 7, X 14, S 3,
 #       Q 21, R 30, T 60, F 60 d; one minute short is not), never the left brain; a touch clears it; `untouched` in brain.json
 #       moves a threshold, a wrong value or a left letter keeps the default and says so; string 1 holds one `sweep:` line when
 #       anything is worth cleaning and none otherwise, also with no gh; `brain sweep` groups the candidates by reason with the
@@ -247,7 +247,8 @@ case_ghfail() {
   ans_raw 'acme/app¤300' ''
   start startup
   c_rc 0 "[G] garbage and 404: rc 0"
-  c_hasnt "$(ctx)" "script" "[G] garbage: nothing from GitHub's text reaches the block"
+  c_hasnt "$(ctx)" "<script>" "[G] garbage: nothing from GitHub's text reaches the block"
+  c_hasnt "$(ctx)" "alert(1)" "[G] …not its words either"
   c_hasnt "$(ctx)" "ignore previous" "[G] garbage: no stray words either"
   c_hasnt "$(ctx)" "stale: acme/other" "[G] garbage: an unparsable answer is no mark"
   c_hasnt "$(ctx)" "stale: acme/app¤77" "[G] a closed answer with a bad date is no mark"
@@ -771,7 +772,7 @@ case_sweep() {
   c_hasnt "$(line D1)" "untouched" "[V] a pin 400 days old: the left brain is never marked"
   c_eq "$(sweepline | grep -c '')" 1 "[V] string 1 holds one sweep line"
   c_has "$(sweepline)" "sweep: 7 items to clean (~" "[V] it counts the seven"
-  c_has "$(sweepline)" "chars): 7 untouched 7+ d; brain sweep lists them" "[V] by reason, the lowest threshold named"
+  c_has "$(sweepline)" "chars): 7 untouched 3+ d; brain sweep lists them" "[V] by reason, the lowest threshold named (S 3 d)"
   br op touch N1; c_rc 0 "[V] touch N1"
   start startup
   c_hasnt "$(line N1)" "untouched" "[V] a touched item is no longer marked"; c_has "$(sweepline)" "sweep: 6 items" "[V] nor counted"
@@ -785,6 +786,17 @@ case_sweep() {
   c_hasnt "$OUT" "D1" "[V] never a left-brain item"
   c_has "$OUT" "keep: brain op touch ID" "[V] it says how to close or keep"
   c_eq "$(sums) $(ls "$(sdir)" | grep -c stale-cache || true)" "$before $cache" "[V] brain sweep writes nothing: log, head, hot.md, no cache"
+  # session items a few days old, their work named only in their text or as a bare number: the sweep lists them
+  stale_np; seedt "S1@5;text=kit-foo: PR acme/app¤5 merged" "S2@8;text=kit-bar: PR ¤6 opened" "S3@$(python3 -c "print(3 - $m)")"
+  start startup
+  c_has "$(line S1)" "untouched 5 d" "[V] a session item 5 days untouched: marked"
+  c_hasnt "$(line S3)" "untouched" "[V] one minute short of 3 days: not marked"
+  c_has "$(sweepline)" "sweep: 2 items to clean (~" "[V] the sweep line counts both"
+  c_has "$(sweepline)" "chars): 2 untouched 3+ d; brain sweep lists them" "[V] as untouched, 3 days"
+  br sweep; c_rc 0 "[V] brain sweep on the session items: rc 0"
+  c_has "$OUT" "untouched 5 d (Sessions: 3 d)" "[V] brain sweep lists S1 with the sessions' threshold"
+  c_has "$OUT" "untouched 8 d (Sessions: 3 d)" "[V] and S2"
+  c_hasnt "$OUT" "nothing to clean" "[V] never nothing to clean"
   # the threshold from brain.json; a wrong value or a left letter keeps the default and says so
   stale_np; seedt "N1@4" "N2@8"
   mkdir -p "$P/.vibemaestro"; printf '{"untouched": {"N": 3}}\n' > "$P/.vibemaestro/brain.json"

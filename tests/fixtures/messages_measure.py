@@ -24,8 +24,8 @@ VI = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽê
                 r"ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]")
 PARSING = {   # file → the top-level names whose strings read both languages (never printed as a message)
     "current_state.py": {"_W", "_COUNT_AFTER", "_COUNT_BEFORE", "_RANK_BEFORE", "HISTORY", "HEADING_HISTORY", "_OVER_TEXT"},
-    "kb_plan.py": {"COLUMNS", "DECISIONS_RX", "DROPPED_RX", "NONE_CELL"},
-    "kb.py": {"INPUTS_NONE_RX", "NOT_DOING_NONE", "STORY_PARTS", "STORY_LINE_RX", "STORY_REASON", "QUESTION_PARTS", "EXAMPLE_WORDS",
+    "plan_constants.py": {"COLUMNS", "DECISIONS_RX", "DROPPED_RX", "NONE_CELL"},
+    "shapes.py": {"INPUTS_NONE_RX", "NOT_DOING_NONE", "STORY_PARTS", "STORY_LINE_RX", "STORY_REASON", "QUESTION_PARTS", "EXAMPLE_WORDS",
                "WHEN_THEN_RX"},
     "kb_index.py": {"fold"},
     "pr_evidence.py": {"E2E_SKIP"},

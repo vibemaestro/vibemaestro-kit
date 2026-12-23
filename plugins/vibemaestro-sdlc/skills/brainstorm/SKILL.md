@@ -1,6 +1,6 @@
 ---
 name: brainstorm
-description: "Use when: the person gives a request in an app repo that is still vague or needs a direction chosen before the spec is written — \"clarify the request\", \"make a plan\", \"design\", \"redo\", \"add a feature\", a UI change. In an app repo this skill REPLACES the brainstorming skill of the third-party process plugin: the result goes into the \"Brainstorm result\" section of kb/intent/<date>-<slug>.md, no separate spec file is created."
+description: "Use when: the person gives a request in an app repo that is still vague or needs a direction chosen before the spec is written — \"clarify the request\", \"make a plan\", \"design\", \"redo\", \"add a feature\", a UI change. In an app repo this skill REPLACES the brainstorming skill of the third-party process plugin: the result goes into the \"Brainstorm result\" section of kb/intent/YYYY-MM-DD-slug.md, no separate spec file is created."
 ---
 
 # brainstorm — clarify the request before writing the spec

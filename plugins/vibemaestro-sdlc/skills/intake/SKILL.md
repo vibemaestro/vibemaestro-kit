@@ -1,6 +1,6 @@
 ---
 name: intake
-description: "Use when: the person gives a new piece of work in an app repo and it must become an intent in the kb/ of this very repo — write kb/intent/<date>-<slug>.md, create the branch intent/<date>-<slug> and the tracking issue in the app repo through the plugin's scripts/intent-branch.sh."
+description: "Use when: the person gives a new piece of work in an app repo and it must become an intent in the kb/ of this very repo — write kb/intent/YYYY-MM-DD-slug.md, create the branch intent/YYYY-MM-DD-slug and the tracking issue in the app repo through the plugin's scripts/intent-branch.sh."
 ---
 
 # intake — record the intent of an app repo
@@ -37,7 +37,7 @@ Condition: the repo already has `kb/` — if not, do `vibemaestro-sdlc:init-kb` 
    ```
 
    Every intent says its **type** and its **focus**: `story` (a feature the owner asked for), `task` (a small piece of work) or `bug`,
-   and `P<n>`, the open focus of the brain it serves (`brain show P<n>`; ask the person when it is not clear which one). The command writes
+   and `P<n>`, the open focus of the brain it serves (`brain show P<n>`, `brain` being the brain command its session start names, `/bin/sh <brain plugin root>/scripts/brain`; ask the person when it is not clear which one). The command writes
    both into the frontmatter and the card of the type. A story's card is the story the owner approves, in the repository's
    `language` (`sdlc_config.py get language`), and it is the request itself: the As / I want / so that line, context, numbered AC
    that say what the owner sees, each as when … then (no command, file name or code), out of scope, estimation, the words of the

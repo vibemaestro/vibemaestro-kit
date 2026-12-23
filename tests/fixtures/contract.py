@@ -345,9 +345,9 @@ def carried_check(kind, cur, base_t, same):
 
 def release_check(repo, base, cur, cur_text, cur_ver, base_t, base_ver):
     """A release, against the last release (origin/release, else the base): a surface that differs needs the version raised at
-    least a minor above it (a major when it lost an identity) and 'Frozen at' set to the new version; a surface that does not
-    leaves 'Frozen at' as the base has it. The first public release (the base has no released version: the numbering restarted)
-    is compared with nothing before it: it sets 'Frozen at' to its own version."""
+    least a minor above it (a major when it lost an identity, as release.py steps one: on 0.x the next minor) and 'Frozen at' set
+    to the new version; a surface that does not leaves 'Frozen at' as the base has it. The first public release (the base has no
+    released version: the numbering restarted) is compared with nothing before it: it sets 'Frozen at' to its own version."""
     if not base_ver:
         if cur_ver != cur["frozen_at"]:
             print("red: a first release (the base has no released version) sets 'Frozen at' to its version %s; it is %s"
@@ -378,9 +378,10 @@ def release_check(repo, base, cur, cur_text, cur_ver, base_t, base_ver):
             print("ok: a release with the surface of %s" % what)
     else:
         lost = sorted(identities(ref_t) - identities(cur)) if ref_t else []
-        if lost and vtuple(cur_ver)[0] <= vtuple(ref_ver)[0]:
-            bad.append("the surface lost %d row(s) since %s (%s), first: %s; the release needs a major above it, it is %s"
-                       % (len(lost), what, ref_ver, " ".join(lost[0]), cur_ver))
+        major = release_module(repo).bump(ref_ver, "major")
+        if lost and vtuple(cur_ver) < vtuple(major):
+            bad.append("the surface lost %d row(s) since %s (%s), first: %s; the release needs a major above it (%s), it is %s"
+                       % (len(lost), what, ref_ver, " ".join(lost[0]), major, cur_ver))
         elif vtuple(cur_ver)[:2] <= vtuple(ref_ver)[:2]:
             bad.append("the surface changed since %s (%s); the release needs at least a minor above it, it is %s" % (what, ref_ver, cur_ver))
         if cur["frozen_at"] != cur_ver:

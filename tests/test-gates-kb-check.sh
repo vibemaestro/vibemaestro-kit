@@ -5,7 +5,7 @@
 # Run: bash tests/test-gates-kb-check.sh
 #
 #   [T] the template: one job, pull_request only, never a draft, contents: read, no secret, fetch-depth 0, a guarded self-hosted runs-on
-#   [I] the installer: opt-in, the 12 modules and the pin, a repo that already has gates gets only the new files, never an overwrite, --update, en
+#   [I] the installer: opt-in, the 13 modules and the pin, a module's package <module>_parts/ (copied whole, in the pin, --update), a repo that already has gates gets only the new files, never an overwrite, --update, en
 #   [R] the rendered workflow's own `run:` block, run on scratch repos built from nothing (a bare origin, a base with a story, a spec and a plan,
 #       a PR ref): a Title-less story plan, an empty, an 81-character and a backtick Title are red; a valid Title and a PR with no kb file are
 #       green; the bare `kb.py check` is green on the Title-less plan (why the step has `check links`); a base without kb.py warns and passes;
@@ -31,16 +31,28 @@ trap 'rm -rf "$TMP"' EXIT
 clean_env "$TMP"
 export PYTHONDONTWRITEBYTECODE=1
 python3 -c 'import yaml' 2>/dev/null || { bad "PyYAML is missing: the workflow cannot be read"; summary; exit 1; }
-MODULES="current_state everyday hookout init_setup kb kb_index kb_plan messages rule_packs rules sdlc_config vsdlc"
+MODULES="command_reader current_state everyday hookout init_setup kb kb_index kb_plan messages rule_packs rules sdlc_config vsdlc"
 
-pin_ok() {  # pin_ok <repo> — the kit line is 40 hex or -, and the sha256 line is recomputed here from the 12 files on disk
+pkg_files() {  # pkg_files <plugin scripts dir> — the *.py of the 13 modules' packages <module>_parts/ there, a path per line: what --only kb-check copies
   python3 - "$1" <<'PY'
+import os, sys
+for m in "command_reader current_state everyday hookout init_setup kb kb_index kb_plan messages rule_packs rules sdlc_config vsdlc".split():
+    for d, dirs, files in os.walk(os.path.join(sys.argv[1], m + "_parts")):
+        dirs[:] = [x for x in dirs if x != "__pycache__"]
+        for f in files:
+            if f.endswith(".py"):
+                print(os.path.relpath(os.path.join(d, f), sys.argv[1]))
+PY
+}
+pin_ok() {  # pin_ok <repo> [plugin scripts dir] — the kit line is 40 hex or -, and the sha256 line is recomputed here from the 13 files and the package files of that plugin (default: the kit's) as they are on disk in the repo
+  # shellcheck disable=SC2046
+  python3 - "$1" $(pkg_files "${2:-$PLUGIN/scripts}") <<'PY'
 import hashlib, re, sys
-root, names = sys.argv[1], "current_state everyday hookout init_setup kb kb_index kb_plan messages rule_packs rules sdlc_config vsdlc".split()
+root, names = sys.argv[1], "command_reader current_state everyday hookout init_setup kb kb_index kb_plan messages rule_packs rules sdlc_config vsdlc".split()
 pin = open(root + "/.vibemaestro/gates/kb-check.pin").read().split("\n")
 assert re.fullmatch(r"kit: (-|[0-9a-f]{40})", pin[0]), pin[0]
 h = hashlib.sha256()
-for n in sorted(x + ".py" for x in names):
+for n in sorted([x + ".py" for x in names] + sys.argv[2:]):
     h.update(n.encode() + b"\0" + open("%s/.vibemaestro/gates/%s" % (root, n), "rb").read() + b"\0")
 assert pin[1] == "sha256: " + h.hexdigest() and pin[2] == "", pin
 PY
@@ -95,10 +107,11 @@ want 0 "[I] a default install"; has_q "kb-check" && bad "[I] a default install m
 H0=$(tree_hash "$R2")
 install "$R2" --only kb-check
 want 0 "[I] an onboarded repo: --only kb-check" "kb-check.yml"
-eq "$(printf '%s\n' "$OUT" | grep -c '^wrote ')" 12 "[I] …12 files are new: the workflow, kb.py, 9 modules, the pin"
+NPKG=$(pkg_files "$PLUGIN/scripts" | wc -l)
+eq "$(printf '%s\n' "$OUT" | grep -c '^wrote ')" $((13 + NPKG)) "[I] …13 files are new (the workflow, kb.py, 10 modules, the pin), and the $NPKG files of the kit's packages"
 eq "$(printf '%s\n' "$OUT" | grep -c '^kept ')" 3 "[I] …the config loader, the message table and gate_common.py are kept as they were"
-for m in $MODULES; do [ -f "$R2/.vibemaestro/gates/$m.py" ] && cmp -s "$R2/.vibemaestro/gates/$m.py" "$PLUGIN/scripts/$m.py" || bad "[I] .vibemaestro/gates/$m.py is not the kit's copy"; done; ok "[I] …the 12 modules are the plugin's own bytes"
-pin_ok "$R2" && ok "[I] the pin: a kit line (40 hex or -) and the sha256 of the 12 files, recomputed from what is on disk" || bad "[I] the pin is wrong"
+for m in $MODULES; do [ -f "$R2/.vibemaestro/gates/$m.py" ] && cmp -s "$R2/.vibemaestro/gates/$m.py" "$PLUGIN/scripts/$m.py" || bad "[I] .vibemaestro/gates/$m.py is not the kit's copy"; done; ok "[I] …the 13 modules are the plugin's own bytes"
+pin_ok "$R2" && ok "[I] the pin: a kit line (40 hex or -) and the sha256 of the 13 files and the package files, recomputed from what is on disk" || bad "[I] the pin is wrong"
 install "$R2" --only kb-check
 want 0 "[I] a second run"; eq "$(printf '%s\n' "$OUT" | grep -c -E '^(wrote|replaced) ')" 0 "[I] …writes nothing"
 H1=$(tree_hash "$R2"); install "$R2" --only kb-check; eq "$(tree_hash "$R2")" "$H1" "[I] …and changes no byte"
@@ -144,6 +157,34 @@ PY
 RC=0; OUT=$(cd "$R3" && cenv python3 -B -I .vibemaestro/gates/kb.py check 2>&1) || RC=$?
 want 0 "[I] …and the vendored kb.py runs there" "lifecycle ok"
 R4=$(mkrepo); install "$R4" --only nope; want 64 "[I] an unknown gate name is still refused"
+# a module's package <module>_parts/ goes with it: a plugin tree built here, the kit's own plus a package kb.py would import
+cp -r "$PLUGIN" "$TMP/plug"
+mkdir -p "$TMP/plug/scripts/kb_parts/domain" "$TMP/plug/scripts/vsdlc_parts"
+printf '' > "$TMP/plug/scripts/kb_parts/__init__.py"; printf '' > "$TMP/plug/scripts/kb_parts/domain/__init__.py"
+printf 'VALUE = "kb_parts ok"\n' > "$TMP/plug/scripts/kb_parts/domain/probe.py"; printf 'X = 1\n' > "$TMP/plug/scripts/vsdlc_parts/__init__.py"
+R9=$(mkrepo); RC=0; OUT=$(cenv python3 "$TMP/plug/scripts/install_gates.py" --root "$R9" --only kb-check 2>&1) || RC=$?
+want 0 "[I] a plugin with packages: --only kb-check" "wrote            .vibemaestro/gates/kb_parts/domain/probe.py"
+diff -r "$TMP/plug/scripts/kb_parts" "$R9/.vibemaestro/gates/kb_parts" && diff -r "$TMP/plug/scripts/vsdlc_parts" "$R9/.vibemaestro/gates/vsdlc_parts" \
+  && ok "[I] …each package is copied whole, byte for byte (diff -r prints nothing)" || bad "[I] …a package is missing or differs"
+pin_ok "$R9" "$TMP/plug/scripts" && ok "[I] …the pin hashes the package files too" || bad "[I] …the pin leaves the packages out"
+RC=0; OUT=$(cd "$R9" && cenv python3 -B -I -c 'import sys; sys.path.insert(0, ".vibemaestro/gates"); import kb_parts.domain.probe as p; print(p.VALUE)' 2>&1) || RC=$?
+want 0 "[I] …the installed package imports from beside kb.py" "kb_parts ok"
+RC=0; OUT=$(cd "$R9" && cenv python3 -B -I .vibemaestro/gates/kb.py check 2>&1) || RC=$?
+want 0 "[I] …and the vendored kb.py check is green there" "lifecycle ok"
+printf '# stale\n' >> "$R9/.vibemaestro/gates/kb_parts/domain/probe.py"   # not a break: an older kit's copy, an input of the --update case
+RC=0; OUT=$(cenv python3 "$TMP/plug/scripts/install_gates.py" --root "$R9" --only kb-check --update 2>&1) || RC=$?
+want 0 "[I] --update on a stale package file" "replaced         .vibemaestro/gates/kb_parts/domain/probe.py"
+cmp -s "$TMP/plug/scripts/kb_parts/domain/probe.py" "$R9/.vibemaestro/gates/kb_parts/domain/probe.py" && pin_ok "$R9" "$TMP/plug/scripts" \
+  && ok "[I] …the package file is the plugin's again, and the pin follows" || bad "[I] …--update left the package file or the pin behind"
+# the kit line names a commit only when every package file is in it: a git checkout built here, with one package file untracked
+mkdir -p "$TMP/kit/plugins"; cp -r "$TMP/plug" "$TMP/kit/plugins/vibemaestro-sdlc"; G init -q -b main "$TMP/kit"; G -C "$TMP/kit" add -A; G -C "$TMP/kit" commit -q -m kit
+printf 'Y = 1\n' > "$TMP/kit/plugins/vibemaestro-sdlc/scripts/kb_parts/stray.py"
+R10=$(mkrepo); RC=0; OUT=$(cenv python3 "$TMP/kit/plugins/vibemaestro-sdlc/scripts/install_gates.py" --root "$R10" --only kb-check 2>&1) || RC=$?
+want 0 "[I] a clean checkout with an untracked package file" "wrote            .vibemaestro/gates/kb_parts/stray.py"
+eq "$(sed -n 1p "$R10/.vibemaestro/gates/kb-check.pin")" "kit: -" "[I] …the kit line is - (that file is in no commit)"
+G -C "$TMP/kit" add -A; G -C "$TMP/kit" commit -q -m stray
+R11=$(mkrepo); RC=0; OUT=$(cenv python3 "$TMP/kit/plugins/vibemaestro-sdlc/scripts/install_gates.py" --root "$R11" --only kb-check 2>&1) || RC=$?
+eq "$(sed -n 1p "$R11/.vibemaestro/gates/kb-check.pin")" "kit: $(G -C "$TMP/kit" rev-parse HEAD)" "[I] …once it is committed, the kit line is that commit"
 
 echo "== [R] the run block, on scratch repos =="
 python3 - "$WF" "$TMP/run.sh" <<'PY'

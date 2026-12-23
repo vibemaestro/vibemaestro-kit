@@ -18,7 +18,7 @@
 #   [C] issue-close with a closing comment: one op, the comment posted before the close, the plan line binds its text; the undo
 #       retracts the comment (never a deletion) and reopens, both checked before either is written
 #   [W] pr-close: a full head SHA only, a PR at its pinned head and open, one PATCH; undo reopens it, not over a merge
-#   [Y] pr-create, pr-ready, file-pr: pinned heads, base tip and content; refusals (branch shapes, a workflow path, a tag ref);
+#   [Y] pr-create, pr-ready, file-pr: pinned heads, base tip and content; refusals (branch shapes, a workflow or .claude/ path, a tag ref);
 #       each runs with exactly its calls; undo closes or drafts again, leaves a moved head alone, never deletes the branch
 #   [U] undo: an edit put back after a refused create; a create closed (its marker removed) and a comment retracted; a changed
 #       state left alone (rc 5); a write whose outcome is unknown and not listed is left for the owner (rc 5)
@@ -878,6 +878,12 @@ True True" "[Y] tree_drift fails closed on a commit it cannot read; OVERHEAD and
   d=$(mkw "$PRW"); fpr "$d"; spec "$d" "[${FPR/docs\/new.md/.github/workflows/ci.yml}]"; eng "$PL" "$d" --spec spec.json
   eq "$RC:$(nwrites "$d")" "64:0" "[Y] a file-pr of a workflow file: rc 64, no write call"
   has "$OUT" "REFUSE refuse-workflow:" "[Y] …named refuse-workflow"
+  for p in .claude/settings.local.json .Claude/agents/x.md; do
+    d=$(mkw "$PRW"); fpr "$d"; spec "$d" "[${FPR/docs\/new.md/$p}]"; eng "$PL" "$d" --spec spec.json
+    eq "$RC:$(nwrites "$d")" "64:0" "[Y] a file-pr under Claude Code's project directory ($p): rc 64, no write call"
+    has "$OUT" "REFUSE refuse-workflow: op 1: path $p is under" "[Y] …named refuse-workflow ($p)"
+    has "$OUT" " or .claude/: " "[Y] …the refusal names .claude/ among the fenced directories ($p)"
+  done
   d=$(mkw "$PRW"); fpr "$d"; spec "$d" "[${FPR/docs\/new.md/docs\/..\/x.md}]"; eng "$PL" "$d" --spec spec.json
   eq "$RC:$(nwrites "$d")" "64:0" "[Y] a file-pr path with a '..' segment: rc 64, no write call"
   d=$(mkw "$PRW"); fpr "$d"; spec "$d" "[${FPR/\"new.md\"/\"..\/world.json\"}]"; eng "$PL" "$d" --spec spec.json
@@ -935,11 +941,12 @@ one = lambda **k: {"tree": [dict({"path": "a.md", "mode": "100644", "type": "blo
 print(g.allowed("POST", "repos/a/b/pulls", {"title": "t", "body": "b", "head": "evil:topic", "base": "main"}),
       g.allowed("POST", "repos/a/b/git/refs", {"ref": "refs/heads/../tags/v1", "sha": "x"}),
       g.allowed("POST", "repos/a/b/git/trees", one(path=".github/workflows/x.yml")),
+      g.allowed("POST", "repos/a/b/git/trees", one(path=".claude/settings.local.json")),
       g.allowed("POST", "repos/a/b/git/trees", one(mode="120000")),
       g.allowed("POST", "repos/a/b/git/commits", {"message": "m", "tree": "t", "parents": ["p"], "author": {"name": "n", "email": "n"}, "committer": {"name": "n", "email": nr}}),
       g.allowed("POST", "repos/a/b/git/trees", one()),
       g.allowed("POST", "repos/a/b/git/commits", {"message": "m", "tree": "t", "parents": ["p"], "author": {"name": "n", "email": nr}, "committer": {"name": "n", "email": nr}}))' 2>&1)
-  eq "$OUT" "False False False False False True True" "[Y] the call allowlist checks values too: a fork head, a ref with '..', a workflow path, a link mode, an author who is not a noreply address refused; one regular file and a noreply commit allowed"
+  eq "$OUT" "False False False False False False True True" "[Y] the call allowlist checks values too: a fork head, a ref with '..', a workflow path, a .claude/ path, a link mode, an author who is not a noreply address refused; one regular file and a noreply commit allowed"
   OUT=$(cd "$PL/gates" && python3 -B -c 'import gh_write as g
 e = {"path": "a.md", "mode": "100644", "type": "blob", "sha": "ab" * 20}
 print(g.allowed("POST", "repos/a/b/git/trees", {"tree": [e]}),

@@ -2,6 +2,30 @@
 
 Newest first. Each `## <version>` is a public release, written from the change notes it ships; the first public release is 0.1.0.
 
+## 0.7.0
+
+Released together: vibemaestro-sdlc 0.9.0, vibemaestro-brain 0.7.0
+
+- minor: vibemaestro-brain ships no bin/ any more, so the claude.ai organisation plugin store accepts it: the brain command is `/bin/sh "<plugin root>/scripts/brain"`, named at each session start, and nothing is put on PATH.
+- patch: The hooks run when the installed plugin's files have Windows (CRLF) line endings, as Claude Code desktop on Windows syncs them: before, every hook stopped with a shell syntax error and every message was blocked.
+- minor: A running-session item closes by itself once the PRs or issues it names in full (`owner/name#N` or a GitHub URL, in its anchors or its text) are done, with or without `--closes`; a link already done when it first appeared is context and neither closes nor blocks it. A session item untouched for 3 days is now a sweep candidate.
+- major: Focus charters are removed: `sign --by owner --charter` is refused with exit 64 and exit 65 is gone; a charter record left on a machine is listed as never in force and covers no merge or `go --row` run, while `grant revoke <id>` still ends it; the brain closes and supersedes a focus without revoking charters.
+- minor: `brain owner` asks its dialog only for a call alone in the main session's Bash call under Claude Code: a worker session, a call with anything before it (`X=1`, `env`, `command`), a `-p` run and a hook with no Claude Code process above it are denied when asked, and the write is accepted only from the process Claude Code starts after the dialog, so a process started earlier cannot use the dialog and a write refused for a `-p` run or an answerer uses it up.
+- patch: A folder that becomes a Git repository (`git init`, or the kit's quiet save) keeps its brain: the brain reads the store it wrote before while the repository's own store holds nothing; when both hold items, the repository's is used and each session start names the other. kit:soul-line finds the owner's step in the same store.
+- minor: The review card after a compaction prints what needs action first (sections near their caps, closed anchors, the overflow queue, a record or backup due, work with no focus), then the goals, dormant items, SOUL codes and the loss score. A new first line, `memory: 37,412 of 20,000 chars; largest: F12 1,204, X7 911, S4 820`, shows while the hot memory's strings pass `memory_target` (a new key of `.vibemaestro/brain.json`, 20,000 UTF-16 units by default, 2,000 to 133,000), naming the three largest live right-brain items.
+- minor: When the conversation that writes a project's brain ends cleanly, its seat is freed: the next conversation in the same folder writes with no `brain claim --take-over` question, and the log names both sessions. A crashed conversation still keeps the seat (today's refusal), and a worker session is still refused.
+- minor: Most of the brain's code now sits in folders beside its scripts (`<name>_parts/`); no command, hook, output or file it writes changes for that reason.
+- minor: The owner's delegation window (`brain owner add --kind window --lower …`) lowers only a fixed list of words, said in plain words in its dialog, and never a run that always needs your signature, nor the owner merge. In a repository that sets `merge.touch_checks`, a window that names `kit:merge-pr` lets the guarded merge take a pull request whose trust-layer changes a plan row could cover, without a plan row; one that adds a baton or changes who signs stays yours. A subagent gets neither a window nor `go --row`.
+
+### Upgrade notes
+
+- Start a new session (or /reload-plugins) and use the command its start line names, `/bin/sh <plugin root>/scripts/brain`, where you or your own notes typed `brain`; a bare `brain` is now refused with that command, and an allow rule `Bash(brain …)` matches nothing (allow the two rules the brain README gives instead).
+- A session item now closes by itself when every pull request or issue it links in full (`owner/name#N` or a GitHub URL, at most 4) is done, with no `--closes`; a bare `#N` never counts. A session item untouched for 3 days is now marked and counted by the sweep (it was 21); set `untouched.S` in `.vibemaestro/brain.json` to keep another threshold.
+- A focus charter signed with an earlier version is never in force after the update: a plan approval (`sign --by owner --approve`) covers what it covered; nothing to do. `grant revoke --focus <P>` now does nothing, so an older brain can still close a focus.
+- Optional: a folder whose brain seemed empty after it became a Git repository gets its items back at the next session; where the brain already wrote on there, each session start names the earlier store, which is kept as it was.
+- Optional: the review card's lines come in a new order, and a hot memory past 20,000 UTF-16 units adds a `memory` line; set `memory_target` to move that threshold.
+- A window no longer lowers `security-boundary` or `no-way-back`, nor the owner merge (`kit:owner-merge`): you sign those each time, and a window pinned with such a word lowers nothing for it. A window and `go --row` now serve only a baton call the main session writes alone in its Bash call, with literal words; a subagent's call or one behind a `cd`, a variable or a script waits for you.
+
 ## 0.6.1
 
 Released together: vibemaestro-sdlc 0.8.1, vibemaestro-brain 0.6.1

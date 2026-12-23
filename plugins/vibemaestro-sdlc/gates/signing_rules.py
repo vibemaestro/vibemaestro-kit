@@ -6,7 +6,10 @@ older git cannot conclude, rc 2), so a change main made after the branch point i
 Red when the merge changes (`git diff <base tip> <merged tree>`, renames as a delete and an add):
   - changes a baton's Stops as `stops_of` (scripts/baton.py) parses them, in a file under a baton directory (`baton_dirs`);
   - adds a file under a baton directory;
-  - changes a name of `lists` (a list or limit that decides who signs), or a file of `files` (the gate itself, its helper, its job).
+  - changes a name of `lists` (a list, limit or function that decides who signs), or a file of `files` (held whole: the gate itself,
+    its helper and its job, the signer and the merge guard, what registers and runs the hooks, the entry files of the guards and
+    the pre-tool hooks, the merge engines and the batons that merge or install) or of the package `<name>_parts/` beside a `.py`
+    one of them (a file's package is part of it).
   - adds a symlink or a submodule anywhere (one can stand in for a baton directory; the kit tracks none).
 A deleted baton passes, and so does any other line of a baton. Directory names are compared case-folded.
 With `--touches FILE`, once every cause is judged, it writes the findings for the merge guard's `touches` (plan-approved merges):
@@ -20,9 +23,17 @@ read, an alias, an argument of a function that is not a known pure one, a keywor
 every statement of the file that reaches names at run time (`exec`, `eval`, `globals()`, `setattr`, `__dict__`, `sys.modules`), and,
 transitively, the signature of each top-level name those statements read. A name absent in the merged tree only (the PR removes it),
 or a file that does not parse, is red; a listed name or file absent at the base tip is an invalid list (rc 65): it would protect nothing.
+So is a name its file only imports at the base tip (only the import line would be compared, not the body: list it under the file that
+holds its `def`); a PR that turns a listed name into such an import is red.
+The package beside a listed file (every `*.py` under `<name>_parts/`) counts as the file: its code is handed the file's names (a
+handle on its globals), so each statement there that reaches names at run time, and each that uses the name on another object other
+than as a plain read (`B.X = …`, `del B.X`, `B.X.add(…)`, `y = B.X`) or as a string (`getattr(B, "X")`), is in the signature, for the
+name and for each name its value is built from; `if w in B.X` passes. These kinds are compared as a set over the file and its package,
+each marked module level or nested, not in source order: one moved as it is from the file to the package changes nothing.
 
 It is a tripwire for slips, as baton is. A plain read (`if w in STOP_WORDS`, `len(STOP_WORDS)`, `STOP_WORDS[0]`) passes, and so does a
-change to a condition (`allowed()`, `merge_guard.py`), to a baton's body or to code in another file: the review is the gate for code.
+change to a baton's body or to code in a file `files` does not hold, the modules its files import among them: the review is the
+gate for code.
 
 The list is the one at the base: the default below, which CI runs from the base checkout, or `--list FILE`, a JSON file
 `{"baton_dirs": [...], "lists": {"<path>": ["<name>", ...]}, "files": [...]}` read at <base> (never from the working tree); a change to
@@ -49,18 +60,31 @@ except ImportError as e:     # a partial copy must not read as "red" (a tracebac
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BATON = "plugins/vibemaestro-sdlc/scripts/baton.py"
+SDLC, BRAIN = "plugins/vibemaestro-sdlc/", "plugins/vibemaestro-brain/"
 DEFAULT = {
     "baton_dirs": ["batons", "templates/baton-kinds"],
     "lists": {
-        BATON: ["STOP_WORDS", "SIGN_AGAIN_STOPS", "PLAN_SECRETS_KITS", "parse_header", "stops_of", "KIT_ROOT", "KINDS_DIR", "KINDS_REAL",
-                "APPROVAL_LIFE_MAX", "CHARTER_LIFE_MAX", "CHARTER_KINDS", "WINDOW_NEVER", "WINDOW_NEVER_BATONS", "WINDOW_LIFE_MAX",
+        BATON: ["STOP_WORDS", "SIGN_AGAIN_STOPS", "PLAN_SECRETS_KITS", "PLAN_BOUNDARY_KITS", "parse_header", "stops_of", "KIT_ROOT",
+                "KINDS_DIR", "KINDS_REAL",
+                "APPROVAL_LIFE_MAX", "WINDOW_NEVER", "WINDOW_NEVER_BATONS", "WINDOW_LIFE_MAX",
                 "WINDOW_FLOOR_PATHS", "WINDOW_FLOOR_PREFIXES", "WINDOW_FLOOR_BATON_DIRS"],
         "plugins/vibemaestro-sdlc/scripts/sdlc_config.py": ["MERGE_DENY_DEFAULT"],
-        "plugins/vibemaestro-sdlc/scripts/kb_plan.py": ["TOUCH_KINDS", "TOUCH_OBJECT_KINDS", "TOUCH_JUDGES", "TOUCH_JUDGE_DIRS",
-                                                       "parse_touches", "touch_kind", "judges", "is_judge"],
+        "plugins/vibemaestro-sdlc/scripts/kb_plan.py": ["TOUCH_KINDS", "TOUCH_ONCE_KINDS", "secret_touch", "TOUCH_OBJECT_KINDS",
+                                                       "TOUCH_JUDGES", "TOUCH_JUDGE_DIRS", "parse_touches", "touch_kind", "judges", "is_judge"],
+        # the brain's answers to "who is the owner": each name under the file that holds its def
+        BRAIN + "scripts/brain_store.py": ["answerers", "owner_op", "owner_check"],
+        BRAIN + "scripts/brain_store_parts/app/ownersteps.py": ["window_scope_check"],
     },
     "files": ["plugins/vibemaestro-sdlc/gates/signing_rules.py", "plugins/vibemaestro-sdlc/gates/gate_common.py",
-              ".github/workflows/signing-rules.yml", "plugins/vibemaestro-sdlc/gates/baton.py"],   # the last: a copy there would shadow scripts/
+              ".github/workflows/signing-rules.yml", "plugins/vibemaestro-sdlc/gates/baton.py"]    # the last: a copy there would shadow scripts/
+    # the kit's root of trust, held whole (a condition in them decides who signs, and a name is not followed through `B.x`):
+    # the signer and the merge guard with their packages, what registers and runs the hooks, the entry files of the guards and
+    # the pre-tool hooks, the merge engines and the batons that merge or install
+    + [BATON] + [SDLC + p for p in (
+        "gates/merge_guard.py", "hooks/hooks.json", "scripts/pyrun.sh", "scripts/baton-guard.py", "scripts/settings-guard.py",
+        "scripts/pre-bash.py", "scripts/pre-edit.py", "gates/gh_write.py", "gates/plugin_update.py", "batons/merge-pr.sh",
+        "batons/owner-merge.sh", "batons/plugin-update.sh", "templates/baton-kinds/install-file.sh")]
+    + [BRAIN + p for p in ("hooks/hooks.json", "scripts/pyrun.sh", "scripts/brain_hook.py")],
 }
 # a use of a listed name that only reads it: an argument of these, a method of these, an operand, a test, an iteration, a format
 PURE_CALLS = {"len", "sorted", "set", "frozenset", "tuple", "list", "dict", "any", "all", "repr", "str", "print", "enumerate", "min",
@@ -129,8 +153,9 @@ def in_baton_dir(path, dirs):
     return False
 
 
-def top_names(tree):
-    """The names bound at module level (inside `if`/`try`/`with` too, not inside a def, class or lambda)."""
+def top_names(tree, imports=True):
+    """The names bound at module level (inside `if`/`try`/`with` too, not inside a def, class or lambda); `imports=False` leaves
+    out what only an import binds."""
     out = set()
 
     def visit(node):
@@ -138,7 +163,7 @@ def top_names(tree):
             if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 out.add(ch.name)
             elif isinstance(ch, (ast.Import, ast.ImportFrom)):
-                out.update((a.asname or a.name).split(".")[0] for a in ch.names)
+                out.update((a.asname or a.name).split(".")[0] for a in ch.names if imports)
             elif isinstance(ch, ast.Name) and isinstance(ch.ctx, ast.Store):
                 out.add(ch.id)
             elif not isinstance(ch, ast.Lambda):
@@ -155,9 +180,17 @@ class Module:
             for ch in ast.iter_child_nodes(node):
                 self.parent[ch] = node
         self.top = top_names(self.tree)
-        self.dynamic = [n for n in ast.walk(self.tree)
-                        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in DYNAMIC_CALLS
-                        or isinstance(n, ast.Attribute) and n.attr in DYNAMIC_ATTRS]
+        self.imported = self.top - top_names(self.tree, imports=False)   # bound by an import and nothing else: the body is elsewhere
+        self.dynamic = {}       # the statements that reach names at run time
+        self.through = {}       # name -> the statements that use it on another object other than as a plain read, or as a string
+        for n in ast.walk(self.tree):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in DYNAMIC_CALLS \
+                    or isinstance(n, ast.Attribute) and n.attr in DYNAMIC_ATTRS:
+                self.dynamic[id(self.stmt_of(n))] = self.stmt_of(n)
+            if isinstance(n, ast.Attribute) and not (isinstance(n.ctx, ast.Load) and self.read_only(n)):
+                self.through.setdefault(n.attr, {})[id(self.stmt_of(n))] = self.stmt_of(n)     # B.X = …, del B.X, B.X.add(…), y = B.X
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.isidentifier():
+                self.through.setdefault(n.value, {})[id(self.stmt_of(n))] = self.stmt_of(n)    # getattr(B, "X"), B.__setattr__("X", …)
 
     def stmt_of(self, node):
         while not isinstance(node, ast.stmt):
@@ -195,8 +228,16 @@ class Module:
             node = self.parent.get(node)
         return node is not None
 
+    def loose(self, names):
+        """The statements a move between a file and its package keeps as they are: those that reach names at run time, and those that
+        use one of `names` on another object other than as a plain read, or as a string."""
+        out = dict(self.dynamic)
+        for n in names:
+            out.update(self.through.get(n, {}))
+        return list(out.values())
+
     def hits(self, name):
-        """The statements that use `name` other than as a plain read, and those that reach names at run time, in source order."""
+        """The statements that use `name` other than as a plain read, in source order (`loose` has the uses of it on another object)."""
         found = {}
         for node in ast.walk(self.tree):
             if isinstance(node, ast.Name) and node.id == name:
@@ -208,7 +249,7 @@ class Module:
             elif isinstance(node, ast.keyword):
                 hit = node.arg == name                          # globals().update(X=…)
             elif isinstance(node, ast.Attribute):
-                hit = node.attr == name                         # sys.modules[__name__].X = …
+                hit = node.attr == name and id(self.stmt_of(node)) not in self.through.get(name, {})    # a read of it on another object
             elif isinstance(node, ast.Constant):
                 hit = node.value == name and isinstance(node.value, str)
             else:
@@ -216,22 +257,29 @@ class Module:
             if hit:
                 found[id(node)] = node
         stmts = {}
-        for node in list(found.values()) + (self.dynamic if found else []):
+        for node in found.values():
             st = node if isinstance(node, ast.stmt) else self.stmt_of(node)
             stmts[id(st)] = st
         return sorted(stmts.values(), key=lambda st: (st.lineno, st.col_offset))
 
-    def signature(self, name, seen=None):
-        seen = set() if seen is None else seen
+    def signature(self, name, parts=(), seen=None):
+        """`name`'s signature in this file and the modules `parts` of its package; [] when the file does not use the name."""
+        outer = seen is None
+        seen = set() if outer else seen
         seen.add(name)
         stmts = self.hits(name)
+        if not stmts and name not in self.through:
+            return []
         sig = [ast.dump(s) for s in stmts]
         # what its value is built from: the names its top-level statements read (not every use elsewhere, which would pull in the module)
-        deps = sorted({n.id for s in stmts if self.top_level(s) for n in ast.walk(s)
+        deps = sorted({n.id for s in stmts + self.loose({name}) if self.top_level(s) for n in ast.walk(s)
                        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in self.top and n.id not in seen})
         for d in deps:
             if d not in seen:
-                sig += ["<%s>" % d] + self.signature(d, seen)
+                sig += ["<%s>" % d] + self.signature(d, seen=seen)
+        if outer:   # `seen`: the name and every name its value is built from; the scope word: moved into or out of a def, it is another statement
+            sig += ["<anywhere>"] + sorted(("module " if m.top_level(s) else "nested ") + ast.dump(s)
+                                           for m in (self,) + tuple(parts) for s in m.loose(seen))
         return sig
 
 
@@ -269,6 +317,16 @@ def parse_at(text, path, side, red):
         return None
 
 
+def package(cwd, rev, path, side, red):
+    """The parsed `*.py` under `<path minus .py>_parts/` at `rev`, the package beside a listed file; None when one does not parse."""
+    if not path.endswith(".py"):
+        return []
+    names = gc.must(["--literal-pathspecs", "ls-tree", "-r", "-z", "--name-only", "--full-tree", rev, "--", path[:-3] + "_parts/"],
+                    cwd).split("\0")
+    mods = [parse_at(show(cwd, rev, p), p, side, red) for p in names if p.endswith(".py")]
+    return None if None in mods else mods
+
+
 def judge(base, head, list_file, cwd):
     """(red causes, each (text, finding), names compared, baton files compared)."""
     for ref in (base, head):
@@ -287,8 +345,9 @@ def judge(base, head, list_file, cwd):
     tree = merged_tree(base, head, cwd)
     red, stops_of, batons = [], None, 0
     trip = set(rules["files"]) | ({list_file} if list_file else set())
+    packs = tuple(t[:-3] + "_parts/" for t in trip if t.endswith(".py"))     # a file's package beside it is part of it
     for status, mode, path in changes(base, tree, cwd):
-        if path in trip:
+        if path in trip or path.startswith(packs):
             red.append(("%s: the gate or its list changed" % path, other(path)))
         if status != "D" and mode in LINKS:
             red.append(("%s: a %s added: it can stand in for a baton directory" % (path, "symlink" if mode == LINKS[0] else "submodule"),
@@ -313,14 +372,21 @@ def judge(base, head, list_file, cwd):
         if text is None:
             raise gc.ConfigError("the list names %s, which is not at the base tip %s: an invalid list" % (path, base))
         a, b = parse_at(text, path, "base tip", red), parse_at(show(cwd, tree, path), path, "merged tree", red)
-        if a is None or b is None:
+        pa, pb = package(cwd, base, path, "base tip", red), package(cwd, tree, path, "merged tree", red)
+        if None in (a, b, pa, pb):
             continue
         absent = [n for n in wanted if not a.signature(n)]
         if absent:
             raise gc.ConfigError("the list names %s in %s, not found at the base tip %s: an invalid list" % (", ".join(absent), path, base))
+        shells = [n for n in wanted if n in a.imported]
+        if shells:
+            raise gc.ConfigError("the list names %s in %s, which only imports %s at the base tip %s: list a name under the file that "
+                                 "holds its def (an invalid list)" % (", ".join(shells), path, "it" if len(shells) == 1 else "them", base))
         for n in wanted:
             names += 1
-            if a.signature(n) != b.signature(n):
+            if n in b.imported:
+                red.append(("%s: %s becomes only an import (list it under the file that holds its def)" % (path, n), other(path, n)))
+            elif a.signature(n, pa) != b.signature(n, pb):
                 red.append(("%s: %s changed (it decides who signs)" % (path, n), other(path, n)))
     return red, names, batons
 

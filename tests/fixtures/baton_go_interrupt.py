@@ -20,7 +20,7 @@ def need_bash():
             with open(rec[1], "a", encoding="utf-8") as f:
                 f.write(" ")
         raise baton.Interrupted()
-    real_need_bash()
+    return real_need_bash()
 
 
 baton.need_bash = need_bash

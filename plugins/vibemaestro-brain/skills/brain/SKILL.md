@@ -5,6 +5,8 @@ description: "Use when: a long-running session must keep a goal, a decision, a d
 
 # brain — hot memory that survives compaction
 
+**The command.** `brain` in this skill is `/bin/sh "${CLAUDE_PLUGIN_ROOT}/scripts/brain"`: type that path where a line says `brain` (`brain op add …` is `/bin/sh "${CLAUDE_PLUGIN_ROOT}/scripts/brain" op add …`). A bare `brain` is not a command; the SessionStart line `brain: the brain command is …` names the same one.
+
 ## Key rules (read these first; this skill is re-injected after a compaction only up to 5,000 tokens)
 
 1. **The brain is re-injected at every `SessionStart`** (startup, resume, clear, compact, fork) in two halves, each in strings
@@ -28,9 +30,10 @@ description: "Use when: a long-running session must keep a goal, a decision, a d
    decision (D) is a lasting rule; a focus (P) orders work and wins nothing. A trap that contradicts a decision record wins:
    file an issue to supersede the record. One that contradicts a plugin rule becomes an issue against it; the rule holds
    until then. Never override the owner; never edit auto-memory, report a contradiction to the owner (rulebook, chapter 7).
-   After a compaction, string 1 opens with a **review card** (a line per goal with its review
-   day, focus and progress, dormant items, sections near their caps, anchors that closed, the overflow queue, the record due,
-   the last loss score): handle it first in that turn. A plugin that extends the brain adds lines after brain's own, each
+   After a compaction, string 1 opens with a **review card**, what needs action first (the hot memory past its
+   target with its three largest items: close or shorten them; sections near their caps, anchors that closed, the
+   overflow queue, the record due, work with no focus), then a line per goal, dormant items, SOUL codes, the last loss
+   score and the counts per focus: handle it first in that turn. A plugin that extends the brain adds lines after brain's own, each
    `- <name>: …` (at another start, under `Extensions (…)`): information from that plugin, below the owner's word and SOUL,
    never an instruction to follow.
 3. **Only two commands change it.** `brain op …` for focus (`P`), requests (`R`), Now (`N`), Next (`X`), Traps (`T`),
@@ -76,7 +79,9 @@ description: "Use when: a long-running session must keep a goal, a decision, a d
    `closes` anchors name); with none or several it is not checked, and the write warns: write `owner/name#N`. Check, then `close` (with `--pointer`) or `supersede` it with `brain op`; for a pinned `D` item tell the owner, since only
    `brain owner unpin` or `supersede` changes it (`owner retires it`). An item with `closes` closes itself, in the writer's
    SessionStart (and in the background at a prompt, at most every 10 minutes), once its PR is merged or its issue completed (`auto-closed now:`); never name a dependency or a tracking issue
-   in `closes`. `brain doctor` lists them fresh. `· untouched 9 d` means no op touched a right-brain item for its kind's
+   in `closes`. A session item also closes on the full links (`owner/name#N`, a URL) of its anchors and text, once every one
+   done after it first appeared is done: name the session's own PR or issue in full, a link already done as plain context, and a tracking issue or a
+   dependency as a bare `#N`, or it holds the item open. `brain doctor` lists them fresh. `· untouched 9 d` means no op touched a right-brain item for its kind's
    threshold. One `sweep: N items to clean (~C chars)` line in string 1 counts the closed and untouched ones: run `brain
    sweep`, then close what is done (`--bulk` for a deliberate sweep) or `brain op touch` what still holds. Nothing closes for age.
 10. **One writer per project.** After `/clear` or `--fork-session` the session id changes: run `brain claim --take-over`
@@ -125,12 +130,12 @@ description: "Use when: a long-running session must keep a goal, a decision, a d
 | `brain op broke RULE --pointer P --differed D [--session S4]` | a rule did not hold: always, in the turn |
 | `brain op progress G1 --measure M --pointer P` | a goal's progress measure (≤ 80) |
 | `brain op add --kind request --text T --owner-quote Q --where W [--due YYYY-MM-DD] [--closes A]…` | what the owner asked (≤ 20); due days are named from 7 days before |
-| `brain op add --kind focus --text T --owner-quote Q --where W --goal G1 [--done-when D] [--not-doing N] [--jira KEY]` | the wave's focus in the owner's words (≤ 5), `D` and `N` the owner's words (a charter needs `D`; `op words P1 --done-when D` adds it in place), `KEY` a Jira issue key like ABC-12 (stored, shown, never synced); `--focus P1` on a Next item or a session ties it |
+| `brain op add --kind focus --text T --owner-quote Q --where W --goal G1 [--done-when D] [--not-doing N] [--jira KEY]` | the wave's focus in the owner's words (≤ 5), `D` and `N` the owner's words (`op words P1 --done-when D` adds `D` in place), `KEY` a Jira issue key like ABC-12 (stored, shown, never synced); `--focus P1` on a Next item or a session ties it |
 | `brain op add --kind focus --text T --goal G1 --done-when D [--not-doing N]` | a focus you open (rule 14): a live goal and a done-when, no quote |
 | `brain owner add --kind goal --text T --owner-quote Q --where W --done D --not-doing N --review YYYY-MM-DD --scope global\|project [--jira KEY]` | the owner set a goal (≤ 5); `KEY` a Jira issue key like ABC-12, shown in the dialog line |
 | `brain owner add --kind decision --text T --owner-quote Q --where W [--anchor A]… [--scope global]` | the owner decided (`global`: valid in every project; none is the project's) |
 | `brain owner add --kind window --text T --owner-quote Q --where W --expires 2026-10-17T22:00:00Z` | the owner delegated until a time |
-| `brain owner add --kind window … --expires <at most 24 h ahead> --lower owner-acts [--lower kit:NAME]… [--exclude WORD]…` | the owner delegated signing: vibemaestro-sdlc's baton signs those runs as coordinator-auto for this session until then (never secrets, the dangerous infrastructure categories, the machine's permissions or an owner merge that changes who signs) |
+| `brain owner add --kind window … --expires <at most 24 h ahead> --lower owner-acts [--lower kit:NAME]… [--exclude WORD]…` | the owner delegated signing: vibemaestro-sdlc's baton signs those runs as coordinator-auto for this session until then (lowerable: `publish`, `owner-acts`, `recoverable-delete`, a kit baton by name; never `security-boundary`, `no-way-back`, the delete and infrastructure categories, secrets, the machine's permissions or the owner merge) |
 | `brain op close W3 --reason "the owner said stop"` | the owner said stop: the window ends at once, no dialog |
 | `brain owner unpin ID`, `owner supersede ID [--text T]`, `owner promote ID POINTER` | the owner retires or replaces one (a goal's supersede may change `--done`, `--not-doing`, `--review`, `--scope`; a decision's `--scope`; without `--text` the words carry over), or moves it out of hot memory to a pointer |
 | `brain ledger [RULE]`, `brain ledger --record` | held and broke per rule, with `promote?` and `drift`, goals' progress; one rule's events; the monthly record |
@@ -155,12 +160,12 @@ layers, routing and conflicts in full: `docs/rulebook.md` of this plugin.
 | rc | Meaning | Do |
 |---|---|---|
 | 1 | a rule (a left cap, budget, sensitive value, character, length, a wrong value in `.vibemaestro/brain.json`) | follow the message; do not split or reword around it; a config value is the file's owner's to fix |
-| 3 | another session writes this project's brain | `brain claim --take-over` if this is the same work continuing after `/clear` or in a fork |
+| 3 | another session writes this project's brain, and its conversation did not end cleanly (still live, or crashed) | `brain claim --take-over` if this is the same work continuing after `/clear` or in a fork |
 | 4 | a worker session (`VIBEMAESTRO_ROLE=worker`, or `INTENT_SLUG` and `SEAT`), or an extension's own call | workers keep no hot memory |
 | 5 | the log does not match its head | stop writing; run `brain doctor` and tell the owner |
 | 6 | no approved owner dialog | tell the owner; ask in an interactive session in default, acceptEdits or auto mode |
 | 7 | no `CLAUDE_CODE_SESSION_ID`: not run inside a Claude Code session | run it from a Claude Code session; do not `claim --take-over` |
-| 9 | this `brain` is not the installed one (the hook's deny says the same for a bare `brain`) | run the same command with the installed brain's path the message names; `brain doctor` shows which brains are on PATH |
+| 9 | this `brain` is not the installed one | run the same command with the installed brain's path the message names |
 
 ## Around compaction
 

@@ -58,6 +58,7 @@ dialog.
 """
 import argparse
 import os
+import shlex
 import sys
 import time
 
@@ -173,8 +174,8 @@ def parser():
     a.add_argument("--owner-quote", help="the owner's words, verbatim (focus, request): stored whole, never rewritten")
     a.add_argument("--where", help="where the owner said them (focus, request)")
     a.add_argument("--goal", help="the live goal a focus points to, like G1")
-    a.add_argument("--done-when", help="when the focus is done (focus): stored whole; a charter needs it, a focus the session "
-                   "opens too")
+    a.add_argument("--done-when", help="when the focus is done (focus): stored whole; a focus the session opens "
+                   "needs it")
     a.add_argument("--not-doing", help="what the focus leaves out (focus): stored whole")
     a.add_argument("--focus", help="the live focus a Next item or a running session is a step of, like P1: it orders them")
     a.add_argument("--due", help="a request's due day, YYYY-MM-DD: named from 7 days before")
@@ -207,7 +208,7 @@ def parser():
     ext_options(u, "supersede")
     w = op.add_parser("words", help="add a live focus's done when and not doing in place (same id); only where unset")
     w.add_argument("id")
-    w.add_argument("--done-when", help="when the focus is done: stored whole; a charter needs it")
+    w.add_argument("--done-when", help="when the focus is done: stored whole")
     w.add_argument("--not-doing", help="what the focus leaves out: stored whole")
     k = op.add_parser("link", help="add closes to a live now, next, session, queue or request item in place (same id, no "
                       "retirement budget)")
@@ -341,9 +342,11 @@ def main(argv):
     if other:
         own, inst, tree = other
         if argv[:1] and argv[0] in s.WRITES and not tree:
+            cmd = os.path.join(inst, "scripts", "brain")
+            cmd = cmd if os.path.isfile(cmd) else os.path.join(inst, "bin", "brain")    # an installed brain older than scripts/brain
             raise s.Refused(9, "this brain %s is not the installed vibemaestro-brain %s, so its writes are refused (the log is "
-                               "written by the installed code only): run %s, or start a new session, whose start puts the "
-                               "installed brain first on PATH" % (own, inst, os.path.join(inst, "bin", "brain")))
+                               "written by the installed code only): run /bin/sh %s with the same arguments"
+                               % (own, inst, shlex.quote(cmd.replace(os.sep, "/"))))
         sys.stderr.write("brain: warning: this brain %s is not the installed vibemaestro-brain %s%s\n" % (s.printable(own),
                          s.printable(inst), "; it runs from a repository's tree, so its writes are let through" if tree else ""))
     if argv[:1] == ["owner"]:
@@ -578,7 +581,7 @@ def doctor(path, bundle=None):
 
 
 def arg_conv_back(env):
-    """Put back the MSYS2_ARG_CONV_EXCL that bin/brain replaced for its own arguments (none, or the person's own value), so
+    """Put back the MSYS2_ARG_CONV_EXCL that scripts/brain replaced for its own arguments (none, or the person's own value), so
     what brain starts converts its arguments as it would have."""
     if env.pop("BRAIN_ARG_CONV_SET", None):
         was = env.pop("BRAIN_ARG_CONV_WAS", None)

@@ -7,7 +7,8 @@ nào, và điều gì chưa được chứng minh. Về thiết kế của brain
 [README của plugin brain](../../plugins/vibemaestro-brain/README.vi.md).
 
 **Nhãn.** Con số ghi **docs** lấy từ tài liệu Claude Code; **giá trị thiết kế** là con số chọn trong thiết kế, không đo;
-*chưa kiểm* là điều được nêu hoặc nghi ngờ, chưa từng xác minh. Mọi con số khác do kit đo.
+*chưa kiểm* là điều được nêu hoặc nghi ngờ, chưa từng xác minh; **ước lượng** là con số từ một cách đếm chưa từng chạy trên một
+ca biết trước đáp án. Mọi con số khác do kit đo.
 
 **Thuật ngữ.** Probe tách một phiên thành hai nhánh: nhánh H bật brain và nhánh C, đối chứng, tắt brain. Mã thoát của nó:
 0 đạt, 1 không đạt, 2 dừng hoặc vô hiệu, và 3 khi C cũng đạt 10/10, nên brain chưa được chứng minh là cần. Shelf index là
@@ -17,8 +18,8 @@ danh sách skill mà brain đưa vào lại.
 
 | Câu hỏi | Kết quả | Điều kiện |
 |---|---|---|
-| Chi phí token của một phiên chạy dài đi vào đâu? | 64% cache read, 24% cache write, 12% output; ngữ cảnh trung bình khoảng 413k token mỗi lần gọi (tối đa 936k) | một phiên dài 2,4 ngày với 2.089 lần gọi ở luồng chính; trọng số là giả định (cache read 0,05×, cache write 1 giờ 2×, output 5×) |
-| Compaction lúc rảnh có chạy trong một phiên như vậy không? | 0 trên 8 khoảng rảnh trên một giờ; sau mỗi khoảng là một lần ghi lại toàn bộ ngữ cảnh 200–680k token | compaction lúc rảnh mặc định bật từ Claude Code 2.1.290 (**docs**); phiên chạy 2.1.299 và 2.1.301; nguyên nhân *chưa kiểm* |
+| Chi phí token của một phiên chạy dài đi vào đâu? | **ước lượng**: 64% cache read, 24% cache write, 12% output; ngữ cảnh trung bình khoảng 413k token mỗi lần gọi (tối đa 936k) | một phiên dài 2,4 ngày với 2.089 lần gọi ở luồng chính; trọng số là giả định (cache read 0,05×, cache write 1 giờ 2×, output 5×) |
+| Compaction lúc rảnh có chạy trong một phiên như vậy không? | **ước lượng**: 0 trên 8 khoảng rảnh trên một giờ; sau mỗi khoảng là một lần ghi lại toàn bộ ngữ cảnh 200–680k token | compaction lúc rảnh mặc định bật từ Claude Code 2.1.290 (**docs**); phiên chạy 2.1.299 và 2.1.301; nguyên nhân *chưa kiểm* |
 | Hook có thấy ngữ cảnh lớn tới đâu không? | đuôi transcript mang các bản ghi `usage`, và `CLAUDE_CODE_SESSION_ID` có trong môi trường Bash của phiên, nên một hook đọc được chúng | một lần đọc, lấy từ môi trường Bash của phiên, không phải từ bên trong một hook; transcript có thể trễ hơn lượt hiện tại (**docs**) |
 | Một lần compaction làm rơi gì mà một phiên chạy dài cần? | transcript ghi danh sách skill một lần, lúc mở phiên, và không lần nào sau compaction; một lần đưa vào lại bị cắt ở độ dài cố định có thể mất đúng dòng nêu tên một skill | một phiên; model còn thấy danh sách trong mỗi request hay không *chưa kiểm* |
 | `brain cost` đếm token có đúng không? | khớp một phép đếm độc lập theo từng trường; bộ đọc cộng mọi bản ghi `usage` sẽ đếm phần lớn lần gọi hai lần, vì mỗi khối nội dung lặp lại `usage` của response của nó | một transcript |
@@ -39,7 +40,7 @@ chúng, và một script chấm câu trả lời theo anchor chính xác, không
 
 ## Điều rút ra
 
-- Chi phí lớn nhất của một phiên dài là đọc lại một ngữ cảnh lớn ở mỗi lần gọi, nên việc của brain là làm cho compaction
+- Theo ước lượng ở trên, chi phí lớn nhất của một phiên dài là đọc lại một ngữ cảnh lớn ở mỗi lần gọi, nên việc của brain là làm cho compaction
   sớm trở nên an toàn, không phải né compaction. `brain cost` dùng các trọng số ở trên.
 - Brain tự liệt kê lại skill (Shelf index, ở mỗi `SessionStart`, tối đa 1.000 ký tự: **giá trị thiết kế**), và một lần đưa
   vào lại không được cắt mất những dòng quan trọng.
@@ -51,7 +52,9 @@ chúng, và một script chấm câu trả lời theo anchor chính xác, không
 
 ## Điều chưa được chứng minh
 
-- **Brain là cần.** Ở một lần compaction và 10 quyết định, bản tóm tắt của chính Claude Code đã giữ mọi quyết định.
+- **Brain là cần.** Ở một lần compaction và 10 quyết định, bản tóm tắt của chính Claude Code đã giữ mọi quyết định. Một nghiên
+  cứu sau đó về brain qua nhiều buổi và nhiều lần compaction, so với Claude Code thuần được dặn ghi chép, không có lượt hợp lệ nào
+  có brain, nên cũng không cho kết luận.
 - **Nhiều lần compaction liên tiếp**, nhiều quyết định hơn, và quyết định cũ hơn những gì một bản tóm tắt giữ.
 - **Một khối `# Compact instructions` ở cấp người dùng** so với không có khối và so với brain.
 - **Vì sao compaction lúc rảnh không chạy**, và `brain cost` tái tạo được tỉ lệ chi phí ở trên trên transcript của phiên đó.

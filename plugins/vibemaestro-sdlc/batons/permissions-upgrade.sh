@@ -14,7 +14,8 @@
 # gates/permissions_upgrade.py: the plan (one line naming every rule removed and added, the file's sha256 before and after),
 # the write checked against the signed plan (BATON_PLAN), the post-check and the undo. A file that holds none of the old patterns
 # is refused at rehearse with `REFUSE nothing to do` and exit 3. A kit signature binds this file only, so every plan line
-# carries the sha256 of the code that writes (the engine and baton.py, which prints the anchored rules); the write hashes them
+# carries the sha256 of the code that writes (the engine, baton.py, which prints the anchored rules, and every *.py of its
+# package baton_parts when there is one); the write hashes them
 # again and refuses a line whose sha256 is not the one it computes.
 # This script is plugin code: baton lets a kit baton, and nothing else, run a plugin gate as python3 -I -B "$BATON_PLUGIN_ROOT/gates/…".
 # bash 3.2 (macOS) runs this file: no associative arrays, no ${var,,}, no mapfile.
@@ -52,13 +53,17 @@ if [ $# -ne 0 ]; then
   exit 64
 fi
 
-# engine_sha — one sha256 over the code the write runs, read here so the signature binds it (the write checks it again)
+# engine_sha — one sha256 over the code the write runs, read here so the signature binds it (the write checks it again): the
+# files named, then every *.py of the package baton_parts beside baton.py, in path order (no package: the files alone)
 engine_sha() {
-  python3 -I -c 'import hashlib, sys
+  python3 -I -c 'import hashlib, os, sys
 h = hashlib.sha256()
-for name in sys.argv[1:]:
+parts = sorted((os.path.join(d, n) for d, _, ns in os.walk(sys.argv[1]) for n in ns if n.endswith(".py")),
+               key=lambda p: p.replace(os.sep, "/"))
+for name in sys.argv[2:] + parts:
     h.update(hashlib.sha256(open(name, "rb").read()).hexdigest().encode() + b"\n")
-print(h.hexdigest())' "$BATON_PLUGIN_ROOT/gates/permissions_upgrade.py" "$BATON_PLUGIN_ROOT/scripts/baton.py"
+print(h.hexdigest())' "$BATON_PLUGIN_ROOT/scripts/baton_parts" \
+    "$BATON_PLUGIN_ROOT/gates/permissions_upgrade.py" "$BATON_PLUGIN_ROOT/scripts/baton.py"
 }
 engine() { python3 -I -B "$BATON_PLUGIN_ROOT/gates/permissions_upgrade.py" "$@" < /dev/null; }
 engine_do() { python3 -I -B "$BATON_PLUGIN_ROOT/gates/permissions_upgrade.py" do --expect-plan "${BATON_PLAN:?no signed plan}" < /dev/null; }

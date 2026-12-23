@@ -523,8 +523,20 @@ fam_keypr() {
   printf 'raise SystemExit("a repository json.py ran")\n' > "$wk/json.py"
   o=$( (cd "$wk" && cenv PATH="$PATH" bash "$PLUGIN/scripts/open-pr.sh" --title "feat(x): s" --summary "$TMP/ksum.md" --evidence "$TMP/kev.txt" --base main --dry-run 2>&1) ); rc=$?
   eq "$rc" 0 "[key-branch-pr] open-pr.sh --dry-run on the key branch: rc 0"
-  has "$o" "open-pr: --closes 7 read from $wk/kb/intent/2026-11-08-s.md (branch intent/ACM-7-s)" "[key-branch-pr] …--closes 7 guessed from the intent its key: names"
-  has "$o" 'Closes #7' "[key-branch-pr] …and the body closes #7"
+  has "$o" "open-pr: Part of #7 read from $wk/kb/intent/2026-11-08-s.md (branch intent/ACM-7-s): a story's PR does not close it" "[key-branch-pr] …issue 7 read from the intent its key: names"
+  has "$o" '"body": "Part of #7\n' "[key-branch-pr] …the body starts with Part of #7: a story, one PR or many, closes by hand, not by its PR"
+  hasnt "$o" 'Closes #7' "[key-branch-pr] …and carries no closing keyword"
+  o=$(capped bash -c 'cd "$1" && bash "$2/scripts/open-pr.sh" --title "feat(x): s" --summary "$3" --evidence "$4" --base main --closes 7 --dry-run 2>&1' _ "$wk" "$PLUGIN" "$TMP/ksum.md" "$TMP/kev.txt"); rc=$?
+  eq "$rc" 2 "[key-branch-pr] --closes 7 asked by flag for the story's issue: rc 2, no PR"
+  has "$o" "would close #7, a story (kb/intent/2026-11-08-s.md says \`type: story\`): write \`Part of #7\`" "[key-branch-pr] …the refusal names Part of #7"
+  hasnt "$o" '"body"' "[key-branch-pr] …and prints no payload"
+  # a row of the story: a task intent that carries the story's issue gets Part of #7 too (the issue's intent decides, not the branch's)
+  local wr="$TMP/kpr-row"; git_ -C "$r" worktree add -q -b intent/2026-11-09-r "$wr"
+  printf -- '---\ntype: task\nissue: 7\nfocus: P1\ndescription: "row"\n---\n\n# row\n' > "$wr/kb/intent/2026-11-09-r.md"
+  o=$( (cd "$wr" && cenv PATH="$PATH" bash "$PLUGIN/scripts/open-pr.sh" --title "feat(x): r" --summary "$TMP/ksum.md" --evidence "$TMP/kev.txt" --base main --dry-run 2>&1) ); rc=$?
+  eq "$rc" 0 "[key-branch-pr] a task intent with the story's issue 7 (a row): open-pr.sh --dry-run rc 0"
+  has "$o" '"body": "Part of #7\n' "[key-branch-pr] …its body starts with Part of #7"
+  hasnt "$o" 'Closes #7' "[key-branch-pr] …and carries no closing keyword"
   local snb="$TMP/kpr-sn"; mkdir -p "$snb"
   printf '#!/bin/sh\n[ "$1" = --help ] && { echo "usage: session-notify [--intent <stem> --stage <s>]"; exit 0; }\nprintf "%%s\\n" "$*" >> "$SN_LOG"\n' > "$snb/session-notify"; chmod +x "$snb/session-notify"
   : > "$TMP/kpr-sn.log"
@@ -772,7 +784,10 @@ $2
 
 ## Rủi ro cần test phủ
 
-${SP_RISKS-1. Story bị đỏ nhầm.}
+${SP_RISKS-Tác nhân: anh viết story bằng tay.
+Lớp: thường.
+
+1. Story bị đỏ nhầm.}
 
 ## Cần làm rõ
 
@@ -998,6 +1013,21 @@ fam_spec_v2() {
   has "$o" 'criterion 3 names no AC (`→ AC<n>`)' "[spec-v2] …the criterion with no AC warns"
   has "$o" 'criterion 4 is not written as when … then' "[spec-v2] …the one with no when … then warns"
 
+  SP_RISKS='1. Story bị đỏ nhầm.' mk_spec2 "$r" "$CRIT_V2"; o=$(schk "$r" --strict); rc=$?
+  eq "$rc" 0 "[spec-v2] a new spec whose risks have no actors line: rc 0 even under --strict"
+  has "$o" 'section `## Rủi ro cần test phủ` has no actors line (`Actors:` / `Tác nhân:`)' "[spec-v2] …it warns, naming the line"
+  SP_RISKS=$'**Actors:** the owner, by hand.\n\n1. Story bị đỏ nhầm.' mk_spec2 "$r" "$CRIT_V2"; o=$(schk "$r"); rc=$?
+  hasnt "$o" 'no actors line' "[spec-v2] …an English label in bold is an actors line"
+  SP_RISKS=$'1. Tác nhân: anh.\n2. Story bị đỏ nhầm.' mk_spec2 "$r" "$CRIT_V2"; o=$(schk "$r"); rc=$?
+  hasnt "$o" 'no actors line' "[spec-v2] …so is one opening a list item"
+  SP_RISKS=$'1. Story bị đỏ nhầm, như tác nhân: anh.' mk_spec2 "$r" "$CRIT_V2"; o=$(schk "$r"); rc=$?
+  has "$o" 'no actors line' "[spec-v2] …a label inside a sentence is not one"
+  local wa; wa=$(mk_origin); mk_story "$wa"; SP_RISKS='1. Story bị đỏ nhầm.' mk_spec2 "$wa" "$CRIT_V2"
+  git_ -C "$wa" add -A; git_ -C "$wa" commit -q -m base; git_ -C "$wa" push -q origin main
+  o=$(schk "$wa" --strict); rc=$?
+  eq "$rc" 0 "[spec-v2] the same spec on the merge base: rc 0"
+  hasnt "$o" 'no actors line' "[spec-v2] …and no actors warning: an older spec is not asked again"
+
   SP_RISKS='' mk_spec2 "$r" "$CRIT_V2"; o=$(schkr "$r"); rc=$?
   eq "$rc" 65 "[spec-v2] an empty risks section: rc 65"
   has "$o" '- section `## Rủi ro cần test phủ` is empty' "[spec-v2] …named"
@@ -1045,7 +1075,7 @@ eq "$rc" 65 "[spec-v2] a spec of 33749 bytes (over 32768), new in the change: rc
   local e="$TMP/spv2en"
   git_ init -q -b main "$e"; mkdir -p "$e/.vibemaestro" "$e/kb/specs"
   printf '{"schema": 1, "language": "en"}\n' > "$e/.vibemaestro/sdlc.json"
-  printf -- '---\ndescription: "fixture"\n---\n\n# s\n\n## Goal\n\ng\n\n## Constraints\n\nc\n\n## Acceptance criteria\n\n1. When x, then y.\n\n## Risks to cover\n\n1. r\n\n## To clarify\n\nnone\n' > "$e/kb/specs/2026-11-12-v.md"
+  printf -- '---\ndescription: "fixture"\n---\n\n# s\n\n## Goal\n\ng\n\n## Constraints\n\nc\n\n## Acceptance criteria\n\n1. When x, then y.\n\n## Risks to cover\n\nActors: the owner.\nLayer: normal.\n\n1. r\n\n## To clarify\n\nnone\n' > "$e/kb/specs/2026-11-12-v.md"
   o=$(schk "$e"); rc=$?
   eq "$rc" 0 "[spec-v2] an en repository: the English names of the five sections, rc 0"
   hasnt "$o" 'WARNING' "[spec-v2] …when … then needs no warning"
@@ -1466,9 +1496,54 @@ fam_replay310() {
 }
 fam_replay310
 
+fam_story_pr() {
+  echo "== [story-pr] open_pr.py on a story's branch writes its ACs as the criteria section, with no --crit; a task's body is as before =="
+  local r="$TMP/spr" w="$TMP/spr-wt" wt="$TMP/spr-task" o b rc
+  git_ init -q -b main "$r"; mk_story "$r"; mk_spec2 "$r" "$CRIT_V2"
+  printf -- '---\ntype: task\nfocus: P1\n---\n\n# t\n' > "$r/kb/intent/2026-11-12-t.md"
+  git_ -C "$r" add -A && git_ -C "$r" commit -qm base
+  git_ -C "$r" worktree add -q -b intent/2026-11-12-v "$w"; git_ -C "$r" worktree add -q -b intent/2026-11-12-t "$wt"
+  printf 'the summary\n' > "$TMP/ssum.md"; printf 'ok\n' > "$TMP/sev.txt"; printf -- '- an extra line\n' > "$TMP/scrit.txt"
+  sop() { (cd "$1" && python3 "$OPENPR" --title "feat(x): s" --summary-file "$TMP/ssum.md" --evidence-file "$TMP/sev.txt" --dry-run "${@:2}" 2>/dev/null); }
+  o=$(sop "$w"); rc=$?
+  eq "$rc" 0 "[story-pr] open_pr.py on the story's branch, no --crit: rc 0"
+  b=$(pj "$o" body)
+  hasline "$b" "## Tiêu chí chấp nhận" "[story-pr] …the body has the criteria section"
+  eq "$(printf '%s\n' "$b" | grep -F -e '- [' | tr '\n' '|')" "- [ ] AC1 Khi có việc, thì anh nhận một story ngắn.|- [ ] AC2 Khi viết mới, thì nội dung kb/ là tiếng Việt.|- [ ] AC3 Khi có AC, thì nó có tiêu chí trỏ về nó.|" "[story-pr] …one open line per AC of the story, in its order, with its text"
+  b=$(pj "$(sop "$w" --crit-file "$TMP/scrit.txt")" body)
+  eq "$(printf '%s\n' "$b" | grep -F -e '- [' | tr '\n' '|')" "- [ ] AC1 Khi có việc, thì anh nhận một story ngắn.|- [ ] AC2 Khi viết mới, thì nội dung kb/ là tiếng Việt.|- [ ] AC3 Khi có AC, thì nó có tiêu chí trỏ về nó.|- [ ] an extra line|" "[story-pr] with --crit: the story's lines, then the --crit lines"
+  o=$(sop "$wt"); rc=$?
+  eq "$rc" 0 "[story-pr] open_pr.py on a task's branch: rc 0"
+  eq "$(nline "$(pj "$o" body)" "## Tiêu chí chấp nhận")" 0 "[story-pr] …and a task's body has no criteria section, as before"
+  # ACs whose text alone fills pr.body.max_chars: the lines carry their ids, and the PR still opens
+  local rl="$TMP/spr-long" wl="$TMP/spr-long-wt" long e
+  long=$(python3 -c 'print("x" * 1100, end="")')
+  git_ init -q -b main "$rl"
+  SV_AC="**Tiêu chí chấp nhận (AC)**
+
+1. Khi có việc $long, thì anh nhận một story.
+2. Khi viết mới $long, thì nội dung là tiếng Việt.
+3. Khi có AC $long, thì nó có tiêu chí." mk_story "$rl"; mk_spec2 "$rl" "$CRIT_V2"
+  git_ -C "$rl" add -A && git_ -C "$rl" commit -qm base && git_ -C "$rl" worktree add -q -b intent/2026-11-12-v "$wl"
+  o=$(sop "$wl"); rc=$?
+  eq "$rc" 0 "[story-pr] ACs of 1100 characters each (over the 3000 cap together): rc 0, the PR opens"
+  eq "$(pj "$o" body | grep -F -e '- [' | tr '\n' '|')" "- [ ] AC1|- [ ] AC2|- [ ] AC3|" "[story-pr] …each criteria line carries its AC id only"
+  e=$(cd "$wl" && python3 "$OPENPR" --title "feat(x): s" --summary-file "$TMP/ssum.md" --evidence-file "$TMP/sev.txt" --dry-run 2>&1 >/dev/null)
+  has "$e" "the criteria lines carry their ids only" "[story-pr] …and says so"
+  # the intent prefix is the config's branch.intent_prefix
+  local rp="$TMP/spr-pfx" wp="$TMP/spr-pfx-wt"
+  git_ init -q -b main "$rp"; mk_story "$rp"; mk_spec2 "$rp" "$CRIT_V2"
+  mkdir -p "$rp/.vibemaestro"; printf '{"branch": {"intent_prefix": "work/"}}' > "$rp/.vibemaestro/sdlc.json"
+  git_ -C "$rp" add -A && git_ -C "$rp" commit -qm base && git_ -C "$rp" worktree add -q -b work/2026-11-12-v "$wp"
+  o=$(sop "$wp"); rc=$?
+  eq "$rc" 0 "[story-pr] branch.intent_prefix work/: open_pr.py on work/2026-11-12-v: rc 0"
+  eq "$(pj "$o" body | grep -cF -e '- [ ] AC')" 3 "[story-pr] …the story is found under that prefix: three AC lines"
+}
+fam_story_pr
+
 # ── the installed copy, its brain, the fake gh ───────────────────────────────────────────────────────────────────────
 C="$TMP/claude"; S="$C/plugins/cache/vibemaestro/vibemaestro-sdlc/1.0.0"; B="$C/plugins/cache/vibemaestro/vibemaestro-brain/1.0.0"
-mkdir -p "$(dirname "$S")" "$B/scripts"; mk_plugin_copy "$S"
+mkdir -p "$(dirname "$S")" "$B/scripts"; mk_plugin_copy "$S"; : > "$B/scripts/brain"   # the brain command a message names
 cat > "$B/scripts/brain.py" <<'PY'
 import json, os, sys
 items = {"P1": {"kind": "focus", "status": "live", "text": "ship the story process"},
@@ -1635,7 +1710,7 @@ eq "$(grep -c 'request' "$TMP/err")" 0 "[request-link] …and no request line"
 git_ -C "$W" checkout -q main; rm -f "$B/scripts/links.log"; intent "$W" 2026-11-18-r8 "type: story" "focus: P1" "request: R8"
 rc=$(ib "$S" "$W" -- create-intent --slug 2026-11-18-r8 --base main)
 eq "$rc" 0 "[request-link] the brain refuses the link: rc 0 (the branch and issue stand)"
-hasline "$(cat "$TMP/err")" "intent_branch: request R8 not linked to issue ${H}42: brain: R8 is queued: link it once it is live; run brain op link R8 --closes https://github.com/acme/app/issues/42" "[request-link] …one line with the brain's reason and the command"
+hasline "$(cat "$TMP/err")" "intent_branch: request R8 not linked to issue ${H}42: brain: R8 is queued: link it once it is live; run /bin/sh $(cd "$B" && pwd -P)/scripts/brain op link R8 --closes https://github.com/acme/app/issues/42" "[request-link] …one line with the brain's reason and the command, by the brain's path (main: a bare brain)"
 git_ -C "$W" checkout -q main; rm -f "$B/scripts/links.log"; intent "$W" 2026-11-18-x3 "type: story" "focus: P1" "request: X3"
 rc=$(ib "$S" "$W" -- create-intent --slug 2026-11-18-x3 --base main)
 eq "$rc $(links)" "0 " "[request-link] request: X3: rc 0, no link"

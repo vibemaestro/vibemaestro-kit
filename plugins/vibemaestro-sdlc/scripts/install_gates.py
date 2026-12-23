@@ -10,11 +10,18 @@ Skills ask, scripts do: the `install-gates` skill collects the answers, this scr
   not (the repo changed it on purpose, or the plugin has moved on: a person decides). A second run is a no-op.
 - `--update` replaces the plugin's own copies under `.vibemaestro/gates/` that differ (a link there too), each printed `replaced`;
   a file the repo owns (a workflow, the allowlist, the signing-rules list) is still never overwritten.
+- `pr-title`, `pr-body` and `commit-discipline` are the steps of one job, `.github/workflows/pr-gates.yml` (MOVED). A workflow of one of their
+  names that runs that gate's script is the layout before it: `--update` removes it (`removed`) and, in the repo's `merge.required_checks`,
+  puts one `pr-gates` where the first of their names stood (`rewrote`; never through a link); without `--update` pr-gates.yml is not
+  written beside it (the gate would run twice) and a WARNING names `--update`.
 - With no `--only` the six gates above are installed. `signing-rules` is opt-in: `--only signing-rules` writes its workflow, vendors
-  the gate with `baton.py` (from which it reads Stops) and writes the repo's list `.vibemaestro/signing-rules.json` when absent.
-- `kb-check` is opt-in too: `--only kb-check` writes its workflow and copies `kb.py` and the modules it imports (`KB_CHECK_MODULES`, 12 with the
-  config loader and the message table every gate already has) to `.vibemaestro/gates/`, plus `kb-check.pin`: `kit: <commit of this plugin, `-` when
-  it is not a git checkout>` and `sha256: <hash of the set as the repo holds it: sha256 over each name, a NUL, the bytes and a NUL, in name order>`. The workflow runs `kb.py check` and `kb.py check links` from the BASE branch
+  the gate with `baton.py` (from which it reads Stops) and the `*.py` of its package `baton_parts/` when the plugin has one, and writes
+  the repo's list `.vibemaestro/signing-rules.json` when absent (the gate reads a listed file's package as part of the file).
+- `kb-check` is opt-in too: `--only kb-check` writes its workflow and copies `kb.py` and the modules it imports (`KB_CHECK_MODULES`, 13 with the
+  config loader and the message table every gate already has) to `.vibemaestro/gates/`, each with the `*.py` of its package `<module>_parts/` when
+  the plugin has one (same tree), plus `kb-check.pin`: `kit: <commit of this plugin, `-` when
+  it is not a git checkout>` and `sha256: <hash of the set as the repo holds it: sha256 over each name (a package file's path under
+  `.vibemaestro/gates/`), a NUL, the bytes and a NUL, in name order>`. The workflow runs `kb.py check` and `kb.py check links` from the BASE branch
   on the PR's tree. The copies are never overwritten, `--update` replaces them and the pin. They are the kit's code, which reads documents in either
   language, so the `language` `en` rewrite and its Vietnamese-letter refusal apply only to the config loader and the message table.
 - A gate of a dependent plugin is opt-in too. Every installed plugin that declares a dependency on vibemaestro-sdlc and ships
@@ -41,7 +48,7 @@ Skills ask, scripts do: the `install-gates` skill collects the answers, this scr
   a letter is named in a WARNING (delete the file and install again for a clean one). With `vi` (or no key) the copies are the
   plugin's own, byte for byte.
 - The allowlist of the sensitive-info gate is written as a header-only file at `sensitive.allowlist` (default `.pr-sensitive-allow`).
-- It does not write `.vibemaestro/sdlc.json`; it prints which keys the gates read.
+- It writes nothing else in `.vibemaestro/sdlc.json`; it prints which keys the gates read.
 - After that it asks GitHub, read-only (`gh api -X GET`, never a write, never a prompt), whether the runner variable is set on the repo or
   on its organization. Unset (or empty) prints one WARNING (the workflows would run on the fallback label, and on a hosted runner whose minutes are
   locked the gates never start and read as failed). When `gh` cannot answer it prints one "check skipped" line. Neither changes the rc.
@@ -73,26 +80,29 @@ GATES_DIR = os.path.join(PLUGIN, "gates")
 TEMPLATES = os.path.join(GATES_DIR, "workflows")
 # gate name -> (workflow template, the script it runs)
 GATES = {
-    "commit-discipline": ("commit-discipline.yml", "commit_discipline.py"),
+    "commit-discipline": ("pr-gates.yml", "commit_discipline.py"),
     "pr-sensitive": ("pr-sensitive.yml", "pr_sensitive.py"),
-    "pr-title": ("pr-title.yml", "pr_title.py"),
-    "pr-body": ("pr-body.yml", "pr_body.py"),
+    "pr-title": ("pr-gates.yml", "pr_title.py"),
+    "pr-body": ("pr-gates.yml", "pr_body.py"),
     "pr-evidence": ("pr-evidence.yml", "pr_evidence.py"),
     "dead-branches": ("dead-branches.yml", "dead_branches.sh"),
     "signing-rules": ("signing-rules.yml", "signing_rules.py"),
     "kb-check": ("kb-check.yml", "kb.py"),      # kb.py is in scripts/, not gates/: see KB_CHECK_MODULES
 }
 OPT_IN = {"signing-rules", "kb-check"}          # installed only when --only names it
+# the gates pr-gates.yml runs as its steps, one runner for the three; each had a workflow and a check of its own name before
+MOVED = ("commit-discipline", "pr-title", "pr-body")
 # kb.py and the modules it imports at the top of each file (sdlc_config and messages are copied for every gate, so a repo that has the others
-# gets 10 more files). `import intent_branch` inside kb.py's `focus` command pulls in more; check and check links never reach it.
-KB_CHECK_MODULES = ("kb", "current_state", "everyday", "hookout", "init_setup", "kb_index", "kb_plan", "rule_packs", "rules", "vsdlc")
+# gets 11 more files). `import intent_branch` inside kb.py's `focus` command pulls in more; check and check links never reach it.
+KB_CHECK_MODULES = ("kb", "command_reader", "current_state", "everyday", "hookout", "init_setup", "kb_index", "kb_plan", "rule_packs", "rules",
+                    "vsdlc")
 KB_CHECK_PIN = "kb-check.pin"
 SIGNING_LIST = ".vibemaestro/signing-rules.json"
 KEYS = {
     "commit-discipline": "commits.max_per_pr, commits.max_touches, commits.round_pattern, tokens.commit_exception",
     "pr-sensitive": "sensitive.scan, sensitive.allowlist",
     "pr-title": "pr.title.pattern, pr.title.max_len, pr.title.intent_form, branch.pattern, branch.intent_prefix",
-    "pr-body": "pr.body.max_chars, pr.body.summary_max_lines, pr.body.evidence_max_lines, tokens.summary_heading, tokens.evidence_heading",
+    "pr-body": "pr.body.max_chars, pr.body.summary_max_lines, pr.body.evidence_max_lines, pr.body.tail_max_chars, tokens.summary_heading, tokens.evidence_heading",
     "pr-evidence": "evidence.ui_paths, tokens.round_comment_prefix, commits.round_pattern",
     "dead-branches": "dead_branches.max_merged_on_remote, branch.protected, branch.intent_prefix",
     "signing-rules": "none; its list is %s, read at the base (add the names that decide who signs here)" % SIGNING_LIST,
@@ -437,9 +447,20 @@ def shadows(stem):
         return True
 
 
+def package_files(module):
+    """[(path under scripts/, bytes)] of the `*.py` of `<module>_parts/`: a module's package goes where the module goes, same tree."""
+    out = []
+    for d, dirs, files in os.walk(os.path.join(HERE, module + "_parts")):
+        dirs[:] = sorted(x for x in dirs if x != "__pycache__")
+        for fn in sorted(x for x in files if x.endswith(".py")):
+            with open(os.path.join(d, fn), "rb") as f:
+                out.append(("/".join(os.path.relpath(os.path.join(d, fn), HERE).split(os.sep)), f.read()))
+    return out
+
+
 def kb_pin(files, mixed=False):
     """The text of kb-check.pin for `files` ({file name: bytes} as the repo will hold them): the commit of this plugin when its directory is
-    the plugin directory of a clean git checkout (`-` otherwise: an installed copy has no .git, a changed one is no commit, and a set
+    the plugin directory of a clean git checkout (`-` otherwise: an installed copy has no .git, a changed one, or one with an untracked package file, is no commit, and a set
     with a kept file that differs (`mixed`) no longer comes from one), and a hash
     of the whole set: sha256 over `<name>\\0<bytes>\\0` for the names in sorted order, which is always there."""
     kit = "-"
@@ -448,7 +469,10 @@ def kb_pin(files, mixed=False):
         top, _nl, sha = r.stdout.strip().partition("\n")
         dirty = subprocess.run(["git", "-C", PLUGIN, "status", "--porcelain", "--untracked-files=no", "--", "."], capture_output=True,
                                text=True, timeout=20)
+        pkg = sorted("scripts/" + n for n in files if "/" in n)     # a package file is read from disk: an untracked one is in no commit
+        tracked = pkg and subprocess.run(["git", "-C", PLUGIN, "ls-files", "-z", "--"] + pkg, capture_output=True, text=True, timeout=20)
         if not mixed and r.returncode == 0 and dirty.returncode == 0 and not dirty.stdout.strip() \
+                and (not pkg or tracked.returncode == 0 and sorted(filter(None, tracked.stdout.split("\0"))) == pkg) \
                 and os.path.realpath(os.path.join(top, "plugins", "vibemaestro-sdlc")) == os.path.realpath(PLUGIN) \
                 and re.fullmatch(r"[0-9a-f]{40}", sha):
             kit = sha
@@ -458,6 +482,36 @@ def kb_pin(files, mixed=False):
     for name in sorted(files):
         h.update(name.encode("utf-8") + b"\0" + files[name] + b"\0")
     return "kit: %s\nsha256: %s\n" % (kit, h.hexdigest())
+
+
+def required_moved(root, moved, dry):
+    """--update after the move to pr-gates.yml: in the repo's merge.required_checks every name of `moved` becomes one `pr-gates`, where the
+    first of them stood, the other names and their order kept; the file is written only when the list changes, never through a link.
+    Returns what was done ('rewrote', 'would rewrite') or None."""
+    rel = sdlc_config.CONFIG_REL
+    path = os.path.join(root, *rel.split("/"))
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        raw = json.load(f)       # sdlc_config.load read it already: it is a JSON object
+    have = (raw.get("merge") or {}).get("required_checks") if isinstance(raw.get("merge"), dict) else None
+    if not isinstance(have, list) or not moved & set(have):
+        return None
+    want = []
+    for c in have:
+        c = "pr-gates" if c in moved else c
+        if c != "pr-gates" or c not in want:
+            want.append(c)
+    if os.path.islink(path) or any(os.path.islink(os.path.join(root, *rel.split("/")[:i])) for i in range(1, len(rel.split("/")))):
+        print("WARNING %s is a link and is not written: in merge.required_checks put pr-gates in the place of %s" % (
+            rel, ", ".join(c for c in have if c in moved)))
+        return None
+    raw["merge"]["required_checks"] = want
+    res = "would rewrite" if dry else replace(path, (json.dumps(raw, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
+                                                   os.stat(path).st_mode & 0o7777, False)
+    res = "rewrote" if res == "replaced" else res
+    print("%-16s %s (merge.required_checks: %s)" % (res, rel, ", ".join(want)))
+    return res
 
 
 def dependent_gates():
@@ -513,8 +567,9 @@ def main(argv):
     # no declared target may be a path this plugin can write, or another declaration's (case folded: a case-insensitive checkout)
     taken = {posixpath.normpath(p).casefold(): "a path of this plugin" for p in
              [".github/workflows/" + w for w, _s in GATES.values()] + [".vibemaestro/gates/" + s for _w, s in GATES.values()]
-             + [".vibemaestro/gates/" + f for f in ("gate_common.py", "sdlc_config.py", "messages.py", "baton.py", KB_CHECK_PIN)]
-             + [".vibemaestro/gates/%s.py" % m for m in KB_CHECK_MODULES]
+             + [".github/workflows/%s.yml" % n for n in MOVED]
+             + [".vibemaestro/gates/" + f for f in ("gate_common.py", "sdlc_config.py", "messages.py", "baton.py", "baton_parts", KB_CHECK_PIN)]
+             + [".vibemaestro/gates/%s%s" % (m, x) for m in KB_CHECK_MODULES for x in (".py", "_parts")]
              + [cfg["sensitive"]["allowlist"], SIGNING_LIST]}
     for g, (plugin, _v, _k, pairs) in dep_gate.items():
         for _src, to in pairs:
@@ -534,6 +589,8 @@ def main(argv):
     owned = []  # (label, bytes) the plugin writes as its own text: what language en must find free of Vietnamese letters
     vendored_rels = set()
     for n in kit_names:
+        if any(rel == ".github/workflows/" + GATES[n][0] for rel, _d, _m in plan):
+            continue        # pr-gates.yml: one file for its three gates
         with open(os.path.join(TEMPLATES, GATES[n][0]), encoding="utf-8") as f:
             tmpl = f.read()
             owned.append(("gates/workflows/" + GATES[n][0] + " (the template)", tmpl.encode("utf-8")))
@@ -549,6 +606,10 @@ def main(argv):
         with open(src, "rb") as f:
             plan.append((".vibemaestro/gates/" + os.path.basename(src), f.read(), 0o755))
             vendored_rels.add(".vibemaestro/gates/" + os.path.basename(src))
+    if "signing-rules" in kit_names:
+        for rel, data in package_files("baton"):
+            plan.append((".vibemaestro/gates/" + rel, data, 0o644))
+            vendored_rels.add(".vibemaestro/gates/" + rel)
     kb_rels = set()      # the kb-check copies: the plugin's own like the vendored ones, but kept out of the en check (see the docstring)
     if "kb-check" in kit_names:
         kb_data = {}
@@ -557,6 +618,10 @@ def main(argv):
                 kb_data[m + ".py"] = f.read()
             plan.append((".vibemaestro/gates/%s.py" % m, kb_data[m + ".py"], 0o755 if m == "kb" else 0o644))
             kb_rels.add(".vibemaestro/gates/%s.py" % m)
+            for rel, data in package_files(m):
+                kb_data[rel] = data
+                plan.append((".vibemaestro/gates/" + rel, data, 0o644))
+                kb_rels.add(".vibemaestro/gates/" + rel)
     english = {"sdlc_config.py": english_config, "messages.py": english_messages}
     for fn in ("sdlc_config.py", "messages.py"):        # the config loader, and the message table a gate prints from
         with open(os.path.join(HERE, fn), "rb") as f:
@@ -573,7 +638,7 @@ def main(argv):
     if "kb-check" in kit_names:
         mixed = False
         for fn in kb_data:      # the pin describes the set the repo will hold: a file that is kept (no --update) counts as it is on disk
-            path = os.path.join(root, ".vibemaestro", "gates", fn)
+            path = os.path.join(root, ".vibemaestro", "gates", *fn.split("/"))
             if not a.update and os.path.lexists(path):
                 try:
                     with open(path, "rb") as f:
@@ -584,6 +649,39 @@ def main(argv):
                 kb_data[fn] = disk
         plan.append((".vibemaestro/gates/" + KB_CHECK_PIN, kb_pin(kb_data, mixed).encode("utf-8"), 0o644))
         kb_rels.add(".vibemaestro/gates/" + KB_CHECK_PIN)
+    # a moved gate's own workflow (a line of its code runs the gate's script) beside pr-gates.yml would run that gate twice: --update removes
+    # it, and without --update pr-gates.yml is not written; a file of that name that runs something else, a link or a directory is left
+    # alone, and nothing is moved while a pr-gates.yml the plugin did not write is there (it would run none of the three)
+    old, stay, theirs = [], set(), False
+    new = [d for rel, d, _m in plan if rel == ".github/workflows/pr-gates.yml"]
+    if new:
+        gp = os.path.join(root, ".github", "workflows", "pr-gates.yml")
+        if os.path.lexists(gp):
+            try:
+                with open(gp, "rb") as f:
+                    theirs = os.path.islink(gp) or f.read() != new[0]
+            except OSError:
+                theirs = True
+        for n in MOVED:
+            rel = ".github/workflows/%s.yml" % n
+            path = os.path.join(root, *rel.split("/"))
+            if not os.path.lexists(path):
+                continue
+            mine = False
+            if os.path.isfile(path) and not os.path.islink(path):
+                with open(path, encoding="utf-8", errors="replace") as f:     # every template names its script in a comment too
+                    mine = any(".vibemaestro/gates/" + GATES[n][1] in re.sub(r"(^|\s)#.*$", "", ln) for ln in f)
+            if mine:
+                old.append(rel)
+            else:
+                stay.add(n)
+        if old and not os.path.lexists(gp):
+            if not a.update:
+                plan = [x for x in plan if x[0] != ".github/workflows/pr-gates.yml"]
+        elif old and theirs:
+            print("WARNING %s is not the one this plugin writes, so %s are kept and nothing is moved: rename or delete it, then run "
+                  "again with --update" % (".github/workflows/pr-gates.yml", ", ".join(old)))
+            old, stay = [], set(MOVED)
     if "pr-sensitive" in names:
         owned.append(("the allowlist header", ALLOWLIST_HEADER.encode("utf-8")))
         plan.append((cfg["sensitive"]["allowlist"], ALLOWLIST_HEADER.encode("utf-8"), 0o644))
@@ -620,6 +718,10 @@ def main(argv):
     # every target is checked BEFORE anything is written: it must stay inside the repo once symlinks are resolved, and no parent of it may
     # be a file (a symlinked .github pointing outside the repo would otherwise make the installer write there)
     real_root = os.path.realpath(root)
+    for rel in old if a.update else []:
+        parents = rel.split("/")[:-1]
+        if any(os.path.islink(os.path.join(root, *parents[:i])) for i in range(1, len(parents) + 1)):
+            return die(64, "%s: a parent directory is a link, so the file to remove is elsewhere: nothing was written" % rel)
     for rel, _data, _mode in plan:
         path = os.path.join(root, *rel.split("/"))
         anc = os.path.dirname(path)
@@ -666,14 +768,21 @@ def main(argv):
             if left:
                 print("WARNING %s is kept and still holds Vietnamese text (%d line(s)) although language is en: delete the file and install "
                       "again to write the English copy." % (rel, len(left)))
-        if res == "kept (differs)" and rel.endswith("/commit-discipline.yml"):
-            with open(os.path.join(root, *rel.split("/")), "rb") as f:
-                have = f.read()
-            want = [ln for ln in data.splitlines() if ln.strip().startswith(b"if:")]
-            if want and want[0] not in have.splitlines():
-                print("WARNING %s has another job condition than this plugin writes (an older template, or another "
-                      "exemption token than tokens.commit_exception): an edit that adds the configured token may not run "
-                      "the gate. Delete the file and install again to write the current one." % rel)
+    if a.update and new and not theirs:
+        for rel in old:
+            if not a.dry_run:
+                os.unlink(os.path.join(root, *rel.split("/")))
+            res = "would remove" if a.dry_run else "removed"
+            counts[res] = counts.get(res, 0) + 1
+            print("%-16s %s" % (res, rel))
+        res = required_moved(root, {c for n in MOVED if n not in stay for c in (n, "%s/%s" % (n, n))}, a.dry_run)
+        if res:
+            counts[res] = counts.get(res, 0) + 1
+    elif old:
+        print("WARNING %s run(s) a gate in a job of its own, so .github/workflows/pr-gates.yml (the three gates in one job) %s: run again "
+              "with --update to move them into it (it renames their checks in merge.required_checks too)" % (", ".join(old), (
+                  "runs each of them a second time" if new and os.path.lexists(os.path.join(root, ".github", "workflows", "pr-gates.yml"))
+                  else "is not written")))
     if kb_kept:
         print("WARNING kb-check: %d file(s) of its set are kept and differ from this plugin's (%s): the set mixes versions and the pin describes "
               "what is on disk. Run again with --update to replace the plugin's own copies." % (len(kb_kept), ", ".join(os.path.basename(r) for r in kb_kept)))

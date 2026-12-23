@@ -166,3 +166,65 @@ parent-outside-bundle	on	$H/disclaimer $d/launch.sh $CC	deny
   done <<< "$rows"
   owner_fold "$code" restore; HOST=(); HOST_ENV=()
 }
+
+# One table of the cases where the asking process decides (W14), run by both suites with their copy's LINEAGE on. A row: id,
+# the stand-in's program name (- : a plain script, no CLAUDE_PID: no Claude Code above), its flags (- none), the scenario, the
+# outcome: the hook's decision, then ok or no for each owner call the scenario makes (rc 0 or not), joined by /, and a part of the
+# reason a deny gives (- not checked: the two plugins word it differently).
+# The stand-in plays Claude Code: its own pid is CLAUDE_PID and its forks are the Bash calls, the hook's and the owner call's.
+# The suite exports ASK (the hook, reading the payload on stdin), CALL (the owner call as the dialog runs it), PAYLOAD and
+# PREFIXED (the hook inputs for CALL alone and for CALL after `X=1`), and SHIFT (moves the start the record names for its
+# Claude Code process 5 seconds on: a pid the same, a start not).
+OWNER_LINEAGE='
+normal	claude	-	normal	ask/ok	-
+worker	claude	-	worker	deny/no	-
+prefix	claude	-	prefix	deny/no	-
+print-near	claude	-p	normal	deny/no	a -p run
+print-long	claude	--print	normal	deny/no	a -p run
+print-far	claude	-p	nest	deny/no	a -p run
+print-after-dashes	claude	-- -p	normal	ask/ok	-
+pid-print	host	-p	normal	deny/no	a -p run
+no-claude	-	-	normal	deny/no	no Claude Code process above the hook
+poller	claude	-	poller	ask/no/ok	-
+pid-reuse	claude	-	reuse	ask/no	-
+spent	claude	-	spent	ask/no/no	-'
+OWNER_STANDIN='#!/bin/bash
+while [ $# -gt 0 ] && [ "$1" != :: ]; do shift; done; shift
+[ -n "${NOPID:-}" ] || export CLAUDE_PID=$$
+dec() { grep -o "\"permissionDecision\": *\"[a-z]*\"" "$OL_DIR/ask.out" | grep -o "[a-z]*\"$" | tr -d "\""; }
+ask() { printf "%s" "${1:-$PAYLOAD}" | eval "$ASK" > "$OL_DIR/ask.out" 2> /dev/null; }
+call() { ( eval "$CALL" > "$OL_DIR/call.out" 2>&1 ) && echo ok || echo no; }
+case $1 in
+  normal) ask; echo "$(dec)/$(call)";;
+  worker) ( export VIBEMAESTRO_ROLE=worker; ask ); echo "$(dec)/$(call)";;
+  prefix) ask "$PREFIXED"; echo "$(dec)/$(call)";;
+  nest) bash "$0" :: normal;;
+  poller) ( until [ -e "$OL_DIR/go" ]; do sleep 0.05; done; call > "$OL_DIR/poll" ) &
+          sleep 2; ask; : > "$OL_DIR/go"; wait; echo "$(dec)/$(cat "$OL_DIR/poll")/$(call)";;   # 2 s: macOS reads whole seconds
+  reuse) ask; eval "$SHIFT"; echo "$(dec)/$(call)";;
+  spent) ask; r=$(bash "$0" -p :: once); echo "$(dec)/$r/$(call)";;
+  once) call;;
+esac'
+
+# owner_lineage <dir> <eq> <has> <setup> — every row of OWNER_LINEAGE under its stand-in, in a fresh <dir>/<id>, after `<setup> <id>`
+# (in this shell: it sets the exports above for that row)
+owner_lineage() {
+  local dir=$1 ceq=$2 chas=$3 setup=$4 id prog flags scen want why d name got fl
+  if [ "${OS:-}" = Windows_NT ]; then
+    printf '  SKIP [LIN] the lineage rows: Windows Python reads no Git Bash stand-in as a process of its own\n'; return 0
+  fi
+  while IFS=$'\t' read -r id prog flags scen want why; do
+    [ -n "$id" ] || continue
+    "$setup" "$id" || return 1
+    d="$dir/$id"; mkdir -p "$d"; name=$prog; [ "$prog" = - ] && name=run
+    printf '%s\n' "$OWNER_STANDIN" > "$d/$name"
+    fl=(); [ "$flags" = - ] || read -r -a fl <<< "$flags"
+    if [ "$prog" = - ]; then
+      got=$(env -u CLAUDE_PID NOPID=1 OL_DIR="$d" bash "$d/$name" ${fl[@]+"${fl[@]}"} :: "$scen")
+    else
+      got=$(env -u CLAUDE_PID OL_DIR="$d" bash "$d/$name" ${fl[@]+"${fl[@]}"} :: "$scen")
+    fi
+    "$ceq" "$got" "$want" "[LIN] $id: $want"
+    [ "$why" = - ] || "$chas" "$(cat "$d/ask.out")" "$why" "[LIN] $id: the reason says '$why'"
+  done <<< "$OWNER_LINEAGE"
+}

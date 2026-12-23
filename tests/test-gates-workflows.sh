@@ -5,7 +5,8 @@
 # Run: bash tests/test-gates-workflows.sh
 #
 # The gate scripts have their own suites; this file checks the WIRING that they cannot see. A wiring fault leaves every script right and the
-# gate useless. The families of the hub's commit-discipline and sensitive-info workflow tests, for all five templates:
+# gate useless. The families of the hub's commit-discipline and sensitive-info workflow tests, for every template (pr-gates.yml holds three
+# gates, pr-title, pr-body and commit-discipline, one step each, and each is checked as its own kind):
 #   1. trigger: the types that make the gate run again (a body edit for the exemption line, a new comment for a leak, ready_for_review
 #      for a draft that becomes ready) are present
 #   2. source: the PR is read through gh at run time, never from the event payload; the head is only fetched as data
@@ -17,6 +18,8 @@
 #      findings with actions/upload-artifact, at one pin)
 #   7. runner: `runs-on: ${{ vars.CI_GATE_RUNNER || vars.<ci.runner_var> || '<ci.runner_default>' }}`, from flags, from config, or the defaults;
 #      with ci.runner_default `self-hosted only` the last operand is a failing fromJSON instead of a label, in every job, and a kept old file is warned about
+#   9. runners: the jobs one event of a ready PR starts in a default install (3 on a push), and in pr-gates.yml every gate is a step of
+#      its own name that runs whatever the steps before it concluded
 #   8. the kit's OWN workflows (not the templates): each job's `runs-on` is evaluated, and in a private repository with the runner variables
 #      unset it fails instead of answering a hosted label (tests/fixtures/runs_on_check.py)
 # The checker is tests/fixtures/workflow_check.py; it reads YAML with a parser, not grep. No network, no sleep.
@@ -42,38 +45,40 @@ export PYTHONDONTWRITEBYTECODE=1
 python3 -c 'import yaml' 2>/dev/null || { bad "PyYAML is missing: the workflows cannot be read"; summary; exit 1; }
 TPL="$PLUGIN/gates/workflows"
 KINDS="commit-discipline pr-title pr-body pr-sensitive dead-branches"
+TPLS="pr-gates pr-sensitive dead-branches"     # the templates of the default kinds
+wf_of() { case $1 in commit-discipline|pr-title|pr-body) echo pr-gates;; *) echo "$1";; esac; }
 
 echo "== templates and pins =="
-for k in $KINDS signing-rules; do [ -f "$TPL/$k.yml" ] && ok "template $k.yml exists" || bad "template $k.yml is missing"; done
-for k in $KINDS signing-rules; do
+for k in $TPLS signing-rules; do [ -f "$TPL/$k.yml" ] && ok "template $k.yml exists" || bad "template $k.yml is missing"; done
+for k in $TPLS signing-rules; do
   n=$(grep -c -F '@@RUNNER_VAR@@' "$TPL/$k.yml"); m=$(grep -c -F '@@RUNNER_DEFAULT@@' "$TPL/$k.yml")
   [ "$n" = 1 ] && [ "$m" = 1 ] && ok "$k.yml carries the two runner markers once" || bad "$k.yml markers: var $n, default $m"
 done
 UNPINNED=$(cd "$SRC_ROOT" && grep -r -n 'uses:' plugins/vibemaestro-sdlc/gates | grep -v -E -e 'uses: \./' -e '@[0-9a-f]{40}' || true)
 empty "$UNPINNED" "every 'uses:' under gates/ is local or pinned by a full 40-character SHA (the kit's rule)"
-mkdir -p "$TMP/ctl"; sed 's/@[0-9a-f]\{40\} # v4.2.2/@v4/' "$TPL/commit-discipline.yml" > "$TMP/ctl/c.yml"
+mkdir -p "$TMP/ctl"; sed 's/@[0-9a-f]\{40\} # v4.2.2/@v4/' "$TPL/pr-gates.yml" > "$TMP/ctl/c.yml"
 CTL=$(grep -n 'uses:' "$TMP/ctl/c.yml" | grep -v -E -e 'uses: \./' -e '@[0-9a-f]{40}' || true)
 nonempty "$CTL" "control: the same grep flags a template whose pin was replaced by a tag"
-[ "$(grep -c -E 'uses: actions/checkout@[0-9a-f]{40} # v' "$TPL"/*.yml | awk -F: '{s+=$2} END{print s}')" = 8 ] && ok "each of the eight templates has one pinned checkout with its tag in a comment" || bad "checkout pins are not one per template"
+[ "$(grep -c -E 'uses: actions/checkout@[0-9a-f]{40} # v' "$TPL"/*.yml | awk -F: '{s+=$2} END{print s}')" = 6 ] && ok "each of the six templates has one pinned checkout with its tag in a comment" || bad "checkout pins are not one per template"
 
 echo "== rendering (install_gates.py) =="
 R="$TMP/repo"; mkdir -p "$R"; git_ -C "$R" init -q -b main
 O=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$R" 2>&1); eq "$?" 0 "the installer renders the templates into a repo"
-for k in $KINDS; do
+for k in $TPLS; do
   f="$R/.github/workflows/$k.yml"
   grep -q '@@' "$f" && bad "$k.yml still has a marker" || ok "$k.yml has no marker left"
   grep -qxF "    runs-on: \${{ vars.CI_GATE_RUNNER || vars.CI_RUNNER || 'ubuntu-latest' }}" "$f" && ok "$k.yml: runs-on is the runner variable with its fallback (defaults)" || bad "$k.yml: runs-on is not the default expression"
 done
 R2="$TMP/repo2"; mkdir -p "$R2"; git_ -C "$R2" init -q -b main
 cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$R2" --runner-var MY_RUNNER --runner-default team-runners >/dev/null 2>&1
-grep -qxF "    runs-on: \${{ vars.CI_GATE_RUNNER || vars.MY_RUNNER || 'team-runners' }}" "$R2/.github/workflows/pr-title.yml" && ok "flags: runs-on takes the given variable and label" || bad "flags did not reach runs-on"
+grep -qxF "    runs-on: \${{ vars.CI_GATE_RUNNER || vars.MY_RUNNER || 'team-runners' }}" "$R2/.github/workflows/pr-gates.yml" && ok "flags: runs-on takes the given variable and label" || bad "flags did not reach runs-on"
 R3="$TMP/repo3"; mkdir -p "$R3"; git_ -C "$R3" init -q -b main; put_cfg "$R3" '{"ci": {"runner_var": "CFG_RUNNER", "runner_default": "cfg-label"}}'
 cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$R3" >/dev/null 2>&1
 grep -qxF "    runs-on: \${{ vars.CI_GATE_RUNNER || vars.CFG_RUNNER || 'cfg-label' }}" "$R3/.github/workflows/dead-branches.yml" && ok "config: ci.runner_var and ci.runner_default reach runs-on" || bad "the config did not reach runs-on"
 
 echo "== self-hosted only (ci.runner_default: \"self-hosted only\"): no hosted fallback, an unset variable fails the run =="
 # The form is opt-in: the generated runs-on has no label at all, so a repo whose organisation has no hosted runners never queues a job for ever.
-SH="self-hosted only"; ALL6="$KINDS pr-evidence"
+SH="self-hosted only"; ALL6="$TPLS pr-evidence"
 RS1="$TMP/repo-sho1"; mkdir -p "$RS1"; git_ -C "$RS1" init -q -b main; put_cfg "$RS1" '{"ci": {"runner_var": "TEAM_RUNNER", "runner_default": "self-hosted only"}}'
 O=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$RS1" 2>&1); eq "$?" 0 "the form in the config: the installer accepts it"
 RS2="$TMP/repo-sho2"; mkdir -p "$RS2"; git_ -C "$RS2" init -q -b main
@@ -86,13 +91,13 @@ for k in $ALL6; do
   grep -i -E "ubuntu|windows|macos|hosted-label" "$f" >/dev/null && bad "$k.yml names a hosted runner" || ok "$k.yml: no hosted runner is named anywhere"
   grep -q '@@' "$f" && bad "$k.yml still has a marker (self-hosted only)" || ok "$k.yml: no marker left (self-hosted only)"
 done
-grep -qxF "    runs-on: \${{ vars.CI_GATE_RUNNER || vars.CI_RUNNER || fromJSON('CI_RUNNER is not set and this repo runs on self-hosted runners only; set the repository variable CI_RUNNER to the label of one') }}" "$RS2/.github/workflows/pr-title.yml" && ok "flag: --runner-default \"self-hosted only\" writes the guard with the default variable" || bad "the flag did not write the guard"
+grep -qxF "    runs-on: \${{ vars.CI_GATE_RUNNER || vars.CI_RUNNER || fromJSON('CI_RUNNER is not set and this repo runs on self-hosted runners only; set the repository variable CI_RUNNER to the label of one') }}" "$RS2/.github/workflows/pr-gates.yml" && ok "flag: --runner-default \"self-hosted only\" writes the guard with the default variable" || bad "the flag did not write the guard"
 # an earlier install keeps its hosted fallback (install-gates never overwrites): switching to the form must say so, once per kept file
 RS3="$TMP/repo-sho3"; mkdir -p "$RS3"; git_ -C "$RS3" init -q -b main
 cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$RS3" >/dev/null 2>&1
 O3=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$RS3" --runner-default "$SH" 2>&1); eq "$?" 0 "…the warnings do not change the exit code"
-eq "$(printf '%s\n' "$O3" | grep -c '^WARNING .github/workflows/.*is kept, and its runs-on still has a fallback')" 6 "a repo installed with the hosted default, then asked for self-hosted only: one WARNING per kept workflow (6)"
-printf '%s\n' "$O3" | grep -F "WARNING .github/workflows/pr-title.yml" | grep -q "ubuntu-latest" && ok "…the warning names the fallback it found" || bad "…the warning does not name the fallback"
+eq "$(printf '%s\n' "$O3" | grep -c '^WARNING .github/workflows/.*is kept, and its runs-on still has a fallback')" 4 "a repo installed with the hosted default, then asked for self-hosted only: one WARNING per kept workflow (4)"
+printf '%s\n' "$O3" | grep -F "WARNING .github/workflows/pr-gates.yml" | grep -q "ubuntu-latest" && ok "…the warning names the fallback it found" || bad "…the warning does not name the fallback"
 eq "$(printf '%s\n' "$O" | grep -c 'is kept, and its runs-on still has a fallback')" 0 "control: a fresh self-hosted-only install warns about no kept file"
 O3=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$RS3" 2>&1)
 eq "$(printf '%s\n' "$O3" | grep -c 'still has a fallback')" 0 "control: the hosted default asked again (files kept as they are) prints no such warning"
@@ -100,9 +105,9 @@ eq "$(printf '%s\n' "$O3" | grep -c 'still has a fallback')" 0 "control: the hos
 RS4="$TMP/repo-sho4"; mkdir -p "$RS4"; git_ -C "$RS4" init -q -b main; cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$RS4" --only pr-title >/dev/null 2>&1
 GOOD="runs-on: \${{ vars.CI_GATE_RUNNER || vars.CI_RUNNER || fromJSON('CI_RUNNER is not set and this repo runs on self-hosted runners only; set the repository variable CI_RUNNER to the label of one') }}"
 kept_case() {  # kept_case <label> <want warnings> <the runs-on text, one or more lines>
-  printf 'name: x\njobs:\n  a:\n%s\n' "$3" > "$RS4/.github/workflows/pr-title.yml"
+  printf 'name: x\njobs:\n  a:\n%s\n' "$3" > "$RS4/.github/workflows/pr-gates.yml"
   local o rc; o=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$RS4" --only pr-title --runner-default "$SH" 2>&1); rc=$?
-  eq "$(printf '%s\n' "$o" | grep -c '^WARNING .github/workflows/pr-title.yml')" "$2" "kept file, $1: $2 warning(s)"; eq "$rc" 0 "…rc 0"
+  eq "$(printf '%s\n' "$o" | grep -c '^WARNING .github/workflows/pr-gates.yml')" "$2" "kept file, $1: $2 warning(s)"; eq "$rc" 0 "…rc 0"
 }
 kept_case "the guard on every runs-on line" 0 "    $GOOD"
 kept_case "a hosted label" 1 "    runs-on: \${{ vars.CI_GATE_RUNNER || vars.CI_RUNNER || 'ubuntu-latest' }}"
@@ -114,13 +119,13 @@ kept_case "a quoted key" 1 "    \"runs-on\": ubuntu-latest"
 kept_case "a list item" 1 "  - runs-on: ubuntu-latest"
 kept_case "a space before the colon" 1 "    runs-on : ubuntu-latest"
 kept_case "a fromJSON that is not the guard" 1 "    runs-on: \${{ vars.A || fromJSON('\"ubuntu-latest\"') }}"
-rm -f "$RS4/.github/workflows/pr-title.yml"; ln -s /nonexistent-target "$RS4/.github/workflows/pr-title.yml"
+rm -f "$RS4/.github/workflows/pr-gates.yml"; ln -s /nonexistent-target "$RS4/.github/workflows/pr-gates.yml"
 O4=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$RS4" --only pr-title --runner-default "$SH" 2>&1); eq "$?" 0 "kept file that is a dangling link: rc 0, no crash"
-has "$O4" "pr-title.yml is kept and could not be read" "…the warning says it could not be read"
-rm -f "$RS4/.github/workflows/pr-title.yml"; mkdir "$RS4/.github/workflows/pr-title.yml"
+has "$O4" "pr-gates.yml is kept and could not be read" "…the warning says it could not be read"
+rm -f "$RS4/.github/workflows/pr-gates.yml"; mkdir "$RS4/.github/workflows/pr-gates.yml"
 O4=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$RS4" --only pr-title --runner-default "$SH" 2>&1); eq "$?" 0 "kept file that is a directory: rc 0, no crash"
-has "$O4" "pr-title.yml is kept and could not be read" "…the warning says it could not be read"
-rmdir "$RS4/.github/workflows/pr-title.yml"
+has "$O4" "pr-gates.yml is kept and could not be read" "…the warning says it could not be read"
+rmdir "$RS4/.github/workflows/pr-gates.yml"
 # the hosted default and a label are not changed by the existence of the form
 for k in $ALL6; do grep -F 'runs-on:' "$R/.github/workflows/$k.yml" | grep -q -F "fromJSON" && bad "$k.yml (hosted default) carries the guard" || ok "$k.yml (hosted default) has no guard: the default form is as before"; done
 # evaluate every generated runs-on, as Actions does: neither variable set (or empty) fails; the first one set answers
@@ -155,7 +160,7 @@ echo "== build the scratch repos, then check the real rendered workflows =="
 W="$TMP/work"; mkdir -p "$W"
 O=$(python3 "$CHECK" build "$W" "$PLUGIN" 2>&1); eq "$?" 0 "the scratch repos and fixtures are built ($O)"
 for k in $KINDS; do
-  O=$(python3 "$CHECK" check "$W" "$PLUGIN" "$k" "$R/.github/workflows/$k.yml" 2>&1); eq "$?" 0 "$k: structure and run pass on the real rendered template ${O:+($O)}"
+  O=$(python3 "$CHECK" check "$W" "$PLUGIN" "$k" "$R/.github/workflows/$(wf_of "$k").yml" 2>&1); eq "$?" 0 "$k: structure and run pass on the real rendered template ${O:+($O)}"
 done
 # signing-rules is opt-in: rendered by --only, run from the vendored gate at the base, its findings uploaded at one pinned action
 RSR="$TMP/repo-sr"; mkdir -p "$RSR"; git_ -C "$RSR" init -q -b main
@@ -194,31 +199,38 @@ ifmat() {
   for kv in "$@"; do eq "$(ifv "$f" "${kv%%=*}")" "${kv#*=}" "$lab on ${kv%%=*}: runs=${kv#*=}"; done
 }
 RW="$R/.github/workflows"
-ifmat "$RW/pr-body.yml" pr-body edit-title=false edit-body=true edit-base=true draft-private=false draft-public=false ready=true
+ifmat "$RW/pr-gates.yml" pr-gates edit-title=true edit-body=true edit-base=true edit-label=false draft-private=false draft-public=false \
+  ready=true push=true
 ifmat "$SRW" signing-rules edit-title=false edit-body=false edit-base=true draft-private=false ready=true
-ifmat "$RW/pr-title.yml" pr-title edit-title=true edit-body=false edit-base=true draft-private=false ready=true
-ifmat "$RW/commit-discipline.yml" commit-discipline edit-title=false edit-title-token=false edit-body=false edit-base=true \
-  edit-body-token-before=true edit-body-token-after=true draft-private=false ready=true
 ifmat "$RW/pr-sensitive.yml" pr-sensitive edit-title=false edit-body=true edit-base=true draft-private=false draft-public=true \
   comment-draft-private=false comment-draft-public=true comment-ready=true comment-edited-ready=true comment-nodraft-private=false ready=true
-R4="$TMP/repo4"; mkdir -p "$R4"; git_ -C "$R4" init -q -b main; put_cfg "$R4" '{"tokens": {"commit_exception": "SKIP'"'"'S \"RULE\":"}}'
-cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$R4" >/dev/null 2>&1
-python3 - "$R4/.github/workflows/commit-discipline.yml" <<'PY' && ok "commit-discipline: a token with quotes and a backslash renders to valid YAML and a valid expression" || bad "commit-discipline: the rendered token breaks the workflow"
-import sys, yaml
-sys.path.insert(0, sys.argv[0].rsplit("/", 1)[0])
-d = yaml.safe_load(open(sys.argv[1]))
-assert "SKIP''S \"RULE\":" in d["jobs"]["commit-discipline"]["if"], d["jobs"]["commit-discipline"]["if"]
-PY
+# pr-gates runs on any body edit, so the exemption token sits in no expression: a token holding ${{ installs
 R5="$TMP/repo5"; mkdir -p "$R5"; git_ -C "$R5" init -q -b main; put_cfg "$R5" '{"tokens": {"commit_exception": "SKIP ${{ x }}:"}}'
-O=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$R5" 2>&1); eq "$?" 65 "a token holding \${{ is refused at install (it cannot sit in an expression)"
-[ -e "$R5/.github/workflows/commit-discipline.yml" ] && bad "…and nothing is written" || ok "…and nothing is written"
-put_cfg "$R4" '{"tokens": {"commit_exception": "NEW EXEMPTION:"}}'
-O=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$R4" 2>&1)
-has "$O" "has another job condition than this plugin writes" "a kept commit-discipline workflow with an old token: install warns, naming the fix"
-put_cfg "$R4" '{"tokens": {"commit_exception": "NEW"}}'
-O=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$R4" 2>&1)
-has "$O" "has another job condition than this plugin writes" "…also when the kept token merely contains the new one"
-O=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$R5" --only pr-title --dry-run 2>&1); eq "$?" 0 "a token holding \${{ does not stop installing a gate that does not use it"
+O=$(cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$R5" 2>&1); eq "$?" 0 "a token holding \${{ installs (no template puts it in an expression)"
+
+echo "== runners: the jobs one event of a ready PR starts (concurrency_check.py --count) =="
+jobs_of() { python3 "$CONC" --count "$@" | sed -n 's/^jobs=//p'; }
+eq "$(jobs_of push "$RW"/*.yml)" 3 "a push to a ready PR of a default install starts 3 jobs (it was 5: one per gate)"
+eq "$(python3 "$CONC" --count push "$RW"/*.yml | grep -c -x -e pr-gates.yml/pr-gates -e pr-sensitive.yml/pr-sensitive -e pr-evidence.yml/evidence)" 3 \
+  "…pr-gates, pr-sensitive and evidence"
+eq "$(jobs_of edit-title "$RW"/*.yml)" 1 "a title edit: 1 job (pr-gates)"
+eq "$(jobs_of edit-body "$RW"/*.yml)" 2 "a body edit: 2 jobs (pr-gates, pr-sensitive)"
+eq "$(jobs_of edit-label "$RW"/*.yml)" 0 "control: an edit of nothing the gates read starts none"
+RO="$TMP/repo-optin"; mkdir -p "$RO"; git_ -C "$RO" init -q -b main
+cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$RO" >/dev/null 2>&1; cenv python3 "$PLUGIN/scripts/install_gates.py" --root "$RO" --only signing-rules,kb-check >/dev/null 2>&1
+eq "$(jobs_of push "$RO"/.github/workflows/*.yml)" 5 "with signing-rules and kb-check too: 5 jobs per push (it was 7)"
+O=$(python3 - "$RW/pr-gates.yml" <<'PY'
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["pr-gates"]["steps"]
+for g, script in (("pr-title", "pr_title.py"), ("pr-body", "pr_body.py"), ("commit-discipline", "commit_discipline.py")):
+    mine = [s for s in steps if s.get("name") == g]
+    runs = [s for s in steps if ".vibemaestro/gates/" + script in str(s.get("run", ""))]
+    print(g, len(mine), len(runs), mine == runs, " ".join(str(mine[0].get("if")).split()) if mine else "-")
+PY
+)
+for g in pr-title pr-body commit-discipline; do
+  eq "$(printf '%s\n' "$O" | grep "^$g ")" "$g 1 1 True \${{ !cancelled() }}" "pr-gates: $g is one step named $g, the only one that runs its script, run whatever came before"
+done
 # small workflows: a pull_request_target gate and an edit-only job are judged on the commit too; a commit job passes
 mini() {  # mini <label> <trigger> <job if> <expect: red|green>
   cat > "$TMP/mini.yml" <<EOT

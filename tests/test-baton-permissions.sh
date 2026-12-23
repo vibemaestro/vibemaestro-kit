@@ -351,8 +351,8 @@ fam_launcher() {
 
 # ── the SessionStart line ──────────────────────────────────────────────────────────────────────────────────────────────────────
 # ss <plugin> <loi|boi-canh> — the hook's JSON, run as Claude Code runs it, from the project with a new session id
-ss() {
-  ( cd "$PJ" && p_start "$(sid)" | cenv HOME="$H" XDG_STATE_HOME="$ST" CLAUDE_PROJECT_DIR="$PJ" CLAUDE_PLUGIN_ROOT="$1" \
+ss() {  # ss <plugin> <command> [source] — the SessionStart command's output (source startup by default)
+  ( cd "$PJ" && p_start "$(sid)" | sed "s/\"startup\"/\"${3:-startup}\"/" | cenv HOME="$H" XDG_STATE_HOME="$ST" CLAUDE_PROJECT_DIR="$PJ" CLAUDE_PLUGIN_ROOT="$1" \
       python3 "$1/scripts/session-start.py" "$2" ) 2>/dev/null
 }
 # lines <json> — how many times the baton line appears in the system message, and in the context
@@ -385,6 +385,9 @@ session_cases() {
   hasnt "$(sysm "$out"; ctx "$out")" "baton.py" "$g auto, no rules: no baton.py command anywhere"
   eq "$(sysm "$out")" "" "$g auto, no rules: the person's message holds nothing"
   nonempty "$(ctx "$out" | grep -v 'baton permissions')" "$g auto, no rules: the process core is still delivered"
+  out=$(ss "$P" loi compact)
+  eq "$(lines "$out")" "0/0" "$g auto, no rules, after a compaction: no line again (the session was told at the start)"
+  nonempty "$(ctx "$out")" "$g …the process core is still delivered after a compaction"
   good_settings "$P"; cp "$PJ/good.json" "$H/.claude/settings.json"
   eq "$(lines "$(ss "$P" loi)")" "0/0" "$g auto, the printed rules and the launcher: no line"
   baton_set_mode "$ST" manual
@@ -610,7 +613,35 @@ fam_anchor() {
   eq "$v" '^/h/\.claude/plugins/.*/scripts/baton\.py\ mode\ .*$' "[anchor] the star of the cache rule follows the literal plugins directory"
 }
 
-FAMILIES="fam_print fam_check fam_space fam_attribution fam_scopes fam_launcher fam_session fam_tilde fam_documented fam_mode_question fam_anchor"
+# ── a second profile: CLAUDE_CONFIG_DIR=~/.claude-two whose plugins and settings.json link to ~/.claude's ─────────────────────────
+# p2 <plugin> <baton args...> — pb as the second profile
+p2() {
+  local p=$1; shift
+  ( cd "$PJ" && cenv HOME="$H" XDG_STATE_HOME="$ST" CLAUDE_PROJECT_DIR="$PJ" CLAUDE_CONFIG_DIR="$H/.claude-two" python3 "$p/scripts/baton.py" "$@" ) >"$PB_OUT" 2>"$PB_ERR"
+  echo $?
+}
+fam_linked() {
+  local P=$1 C2 l X
+  fresh_env; C2="$H/.claude-two"; mkdir -p "$H/.claude/plugins" "$C2"
+  good_settings "$P"; cp "$PJ/good.json" "$H/.claude/settings.json"; l=$(sha "$L")
+  ln -s "$H/.claude/plugins" "$C2/plugins"; ln -s "$H/.claude/settings.json" "$C2/settings.json"
+  eq "$(p2 "$P" permissions --check)" 0 "[linked] the second profile, rules for the first's real plugins path: --check rc 0"
+  hasnt "$(cat "$PB_OUT")" "NOTE" "[linked] …no registry path through the link: no note"
+  p2 "$P" permissions --print >/dev/null
+  eq "$(cat "$PB_OUT")" "$(cat "$PJ/good.json")" "[linked] …--print prints the first profile's block, byte for byte (no second copy)"
+  eq "$(p2 "$P" permissions --install-launcher)/$(sha "$L")" "0/$l" "[linked] …--install-launcher writes the first profile's launcher, byte for byte"
+  mkdir -p "$H/.claude/plugins/cache/vibemaestro/vibemaestro-sdlc/0.1.0"
+  printf '{"version": 2, "plugins": {"vibemaestro-sdlc@vibemaestro": [{"scope": "user", "installPath": "%s"}]}}' \
+    "$C2/plugins/cache/vibemaestro/vibemaestro-sdlc/0.1.0" > "$H/.claude/plugins/installed_plugins.json"
+  eq "$(p2 "$P" permissions --check)" 0 "[linked] the registry names an install through the link: --check still rc 0"
+  hasline "$(grep '^NOTE' "$PB_OUT")" "NOTE       the plugin registry names $C2/plugins/cache/vibemaestro/vibemaestro-sdlc/0.1.0 (1 in all) through the plugins link to $H/.claude/plugins: the rules name the real path, so a call typed this way meets no ask rule by its text (it does not change the exit code)" \
+    "[linked] …one NOTE line names it"
+  rm "$C2/plugins"; X="$(fresh)/x/.claude/plugins"; mkdir -p "$X"; ln -s "$X" "$C2/plugins"
+  p2 "$P" permissions --print >/dev/null
+  has "$(cat "$PB_OUT")" "Edit(/$C2/plugins/**)" "[linked] a refused link (outside every ~/.claude*): the rules name the second profile's own path, as before"
+}
+
+FAMILIES="fam_print fam_check fam_space fam_attribution fam_scopes fam_launcher fam_session fam_tilde fam_documented fam_mode_question fam_anchor fam_linked"
 
 echo "== the real plugin =="
 for f in $FAMILIES; do

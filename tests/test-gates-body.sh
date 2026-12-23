@@ -10,8 +10,18 @@
 #   [K] the config: each limit at 0 is off, a custom limit, an invalid value is rc 65 naming the key
 #   [G] --pr through a fake gh (red, green, a null body, gh failing, --repo), --body-file, usage
 #   [B] the base-ref rule: a PR that raises its own limit is judged by the base; a bad ref; the standard library only
+#   [A] a story's PR: no criteria section, an AC with no line, a tick the evidence does not name, the key branch, the head decides,
+#       a type changed at the head, --branch and --pr (a head that cannot be read is rc 2); task and other PRs as before; an
+#       installed copy without the parser warns, one with kb-check checks; the intent deleted or renamed at the head, a story
+#       with no AC, --branch read at that branch, a fetch on a full clone, branch.intent_prefix and the en heading
+#   [C] a closing keyword (every form GitHub links, also in an HTML comment) aimed at an issue whose intent says `type: story` at the
+#       base or the head is red, naming `Part of #N`; a task, a bug, no intent, another repository, a fence or a code span: as before
+#   [D] the ship skill, the before-ready rule and the reviewer brief say when to tick an AC and that the round checks the ticks
+#   [T] the reviewer brief maps each changed hunk to what it serves; an untraced one is resolved in the PR and opens no round
 #   [X] what GitHub does not show or reads alike: headings in HTML comments and list fences, look-alike headings (spaces, invisible
 #       characters, emoji, numbers, links, NFD), `<h2>`, the not-run note, a hostile long line, characters outside the BMP
+#   [R] the tail section (`<!-- pr-body:tail -->` to the next heading of the body shape): out of max_chars and every line count,
+#       capped by pr.body.tail_max_chars (4000); a real-size block of 22 rule answers; the marker in a fence or a comment, twice
 # The workflow template is tested by tests/test-gates-workflows.sh; open_pr.py's refusal by tests/test-core-pr.sh ([P12]).
 # Real git, a fake gh, no network, no sleep.
 # =============================================================================
@@ -54,6 +64,12 @@ gb() {
   local r=$1 t=$2; shift 2
   printf '%s' "$t" > "$TMP/body.md"
   RC=0; OUT=$(cenv python3 "$PB_P" --cwd "$r" --body-file "$TMP/body.md" "$@" 2>&1) || RC=$?
+}
+# gbr — gb for a red-expected run: through capped
+gbr() {
+  local r=$1 t=$2; shift 2
+  printf '%s' "$t" > "$TMP/body.md"
+  RC=0; OUT=$(capped cenv python3 "$PB_P" --cwd "$r" --body-file "$TMP/body.md" "$@" 2>&1) || RC=$?
 }
 # the gate of the copy under test: families set PB_P
 fam_total() {
@@ -418,10 +434,10 @@ fam_base() {
   gb "$r" "$(python3 -c 'print("x" * 3001, end="")')" --config-ref base; want 1 "[B] …and 3001 is red under the defaults of the base" "max_chars (3000)"
   local rb; rb=$(mk_repo badbase); commit_cfg "$rb" '{"pr": {"body": {"max_chars": "x"}}}' "base: invalid"; G -C "$rb" branch base
   gb "$rb" "$long" --config-ref base; want 65 "[B] an invalid config AT THE BASE REF is rc 65 and names the key" pr.body.max_chars
-  python3 - "$p/gates/pr_body.py" <<'PY' && ok "[B] the gate parses as Python 3.8 and imports only the standard library" || bad "[B] the gate is not Python 3.8 or imports something else"
+  python3 - "$p/gates/pr_body.py" <<'PY' && ok "[B] the gate parses as Python 3.8 and imports only the standard library and the kit's story modules" || bad "[B] the gate is not Python 3.8 or imports something else"
 import ast, sys
 tree = ast.parse(open(sys.argv[1], encoding="utf-8").read(), feature_version=(3, 8))
-allowed = {"json", "re", "subprocess", "sys", "unicodedata", "gate_common"}
+allowed = {"json", "os", "re", "subprocess", "sys", "tempfile", "unicodedata", "gate_common", "kb_index", "kb_plan", "kb_parts"}
 imports = set()
 for n in ast.walk(tree):
     if isinstance(n, ast.Import):
@@ -432,7 +448,282 @@ sys.exit(1 if imports - allowed else 0)
 PY
 }
 
-FAMILIES="fam_total fam_sections fam_headings fam_hidden fam_config fam_gh fam_base"
+# story <file> <type> [extra frontmatter line] [AC lines…] — an intent in the story card's shape, its AC part as given (default AC1, AC2)
+story() {
+  local f=$1 t=$2 x=${3:-}; shift; shift; [ $# -gt 0 ] && shift
+  mkdir -p "$(dirname "$f")"
+  {
+    printf -- '---\ntype: %s\nfocus: P1\n' "$t"; [ -z "$x" ] || printf '%s\n' "$x"
+    printf -- '---\n\n# s\n\n**Tiêu chí chấp nhận (AC)**\n\n'
+    if [ $# -gt 0 ]; then printf '%s\n' "$@"; else printf '1. Khi a, thì b.\n2. Khi c, thì d.\n'; fi
+    printf '\n**Không làm**\n\n- x\n'
+  } > "$f"
+}
+# acbody <criteria lines> <evidence lines> [summary] — a body of the shape open_pr.py builds; criteria "-" leaves the section out
+acbody() {
+  printf '## Tóm tắt\n\n%s\n\n' "${3:-s}"
+  [ "$1" = - ] || printf '## Tiêu chí chấp nhận\n\n%s\n\n' "$1"
+  printf '## Bằng chứng chạy\n\n```\n%s\n```\n' "$2"
+}
+
+fam_story() {
+  local p=$1 r d sha; PB_P=$(PB "$p")
+  r=$(mk_repo story)
+  story "$r/kb/intent/2026-01-01-s.md" story
+  story "$r/kb/intent/2026-01-02-k.md" story "key: ABC-7"
+  story "$r/kb/intent/2026-01-03-t.md" task
+  story "$r/kb/intent/2026-01-04-n.md" story "" '- no numbered AC here'
+  G -C "$r" add -A; G -C "$r" commit -qm intents; G -C "$r" branch base
+  for b in intent/2026-01-03-t intent/ABC-7-k intent/2026-01-04-n intent/2026-01-09-none; do G -C "$r" branch "$b"; done
+  G -C "$r" checkout -qb intent/2026-01-01-s
+  gbr "$r" "$(acbody - 'ok')" --branch intent/2026-01-01-s
+  want 1 "[A] a story's PR with no criteria section: red" "no \`Tiêu chí chấp nhận\` section"
+  has "$OUT" "      - [ ] AC2 <its text>" "[A] …naming the lines to add"
+  gbr "$r" "$(acbody '- [ ] AC1 Khi a, thì b.' 'ok')" --branch intent/2026-01-01-s
+  want 1 "[A] an AC of the story with no line: red" "AC2 of the story has no line"
+  hasnt "$OUT" "AC1 of the story" "[A] …and only that AC"
+  gbr "$r" "$(acbody $'- [ ] AC1 Khi a, thì b.\n- [x] AC2 Khi c, thì d.' 'bash tests/x.sh; echo rc=0')" --branch intent/2026-01-01-s
+  want 1 "[A] a ticked AC the evidence does not name: red" "AC2 is ticked and the \`Bằng chứng chạy\` section names neither AC2"
+  gbr "$r" "$(acbody $'- [x] AC1 Khi a, thì b.\n- [ ] AC2 Khi c, thì d.' 'AC12 ok')" --branch intent/2026-01-01-s
+  want 1 "[A] AC12 in the evidence does not name AC1: red" "AC1 is ticked"
+  gbr "$r" "$(acbody $'- [x] AC1 Khi a, thì b.\n- [ ] AC2 Khi c, thì d.' 'ok' 'AC1 is proved')" --branch intent/2026-01-01-s
+  want 1 "[A] AC1 named in the summary, not the evidence: red" "AC1 is ticked"
+  gbr "$r" "$(printf '## Tóm tắt\n\ns\n\n```\n## Tiêu chí chấp nhận\n- [ ] AC1\n- [ ] AC2\n```\n\n## Bằng chứng chạy\n\n```\nok\n```\n')" --branch intent/2026-01-01-s
+  want 1 "[A] a criteria heading inside a code fence is no section: red" "no \`Tiêu chí chấp nhận\` section"
+  gb "$r" "$(acbody $'- [x] AC1 Khi a, thì b.\n- [x] AC2 Khi c, thì d. `tests/t-two.sh`' $'$ bash tests/x.sh # test_ac1\nok\n$ bash tests/t-two.sh\nok')" --branch intent/2026-01-01-s
+  want 0 "[A] every AC has a line, each tick named in the evidence (test_ac1, a code span of the line): green" "the story's 2 ACs each have a line"
+  gb "$r" "$(acbody - 'ok')"
+  want 0 "[A] --body-file without --branch: the ACs are not checked, as before"
+  gb "$r" "$(acbody - 'ok')" --branch intent/2026-01-03-t
+  want 0 "[A] a task's PR with no criteria section: green, as before"
+  gb "$r" "$(acbody - 'ok')" --branch feat/x
+  want 0 "[A] a branch that is not an intent's: green, as before"
+  gbr "$r" "$(acbody - 'ok')" --branch intent/ABC-7-k
+  want 1 "[A] the key branch intent/ABC-7-k finds its story by key: red" "AC1 <its text>"
+  gb "$r" "$(acbody - 'ok')" --branch intent/2026-01-04-n
+  want 0 "[A] a story with no numbered AC: nothing to check, green (no false red on a body open-pr built without a section)"
+  gb "$r" "$(acbody - 'ok')" --branch intent/2026-01-09-none
+  want 0 "[A] an intent branch with no intent file: green, as before"
+  gbr "$r" "$(acbody - 'ok')" --branch intent/no-such-branch
+  want 2 "[A] --branch naming no branch here: rc 2, never green" "is not a branch here"
+  gbr "$r" "$(printf '## Tóm tắt\n\ns\n\n<!--\n## Tiêu chí chấp nhận\n- [ ] AC1\n- [ ] AC2\n-->\n\n## Bằng chứng chạy\n\n```\nok\n```\n')" --branch intent/2026-01-01-s
+  want 1 "[A] a criteria heading inside an HTML comment is no section: red" "no \`Tiêu chí chấp nhận\` section"
+  # the story at the PR head decides: an AC the PR adds needs its line
+  story "$r/kb/intent/2026-01-01-s.md" story "" '1. Khi a, thì b.' '2. Khi c, thì d.' '3. Khi e, thì f.'
+  G -C "$r" commit -qam "head: AC3"
+  gbr "$r" "$(acbody $'- [ ] AC1 a\n- [ ] AC2 c' 'ok')" --branch intent/2026-01-01-s
+  want 1 "[A] an AC added at the PR head with no line: red" "AC3 of the story has no line"
+  gbr "$r" "$(acbody $'- [ ] AC1 a\n- [ ] AC2 c' 'ok')" --branch intent/2026-01-01-s --config-ref base
+  want 1 "[A] with the base ref as CI passes it, the head's AC3 is asked for, not only the base's two" "AC3 of the story has no line"
+  # --branch reads the story at that branch, wherever HEAD is (the base checked out has no AC3)
+  G -C "$r" checkout -q base
+  gbr "$r" "$(acbody $'- [ ] AC1 a\n- [ ] AC2 c' 'ok')" --branch intent/2026-01-01-s
+  want 1 "[A] --branch is read at that branch, not at HEAD (the base): the head's AC3 is asked for" "AC3 of the story has no line"
+  G -C "$r" checkout -q intent/2026-01-01-s
+  # a story on the base whose type the head changes is still a story's PR, judged against the base
+  story "$r/kb/intent/2026-01-01-s.md" task
+  G -C "$r" commit -qam "head: type task"
+  gbr "$r" "$(acbody - 'ok')" --branch intent/2026-01-01-s --config-ref base
+  want 1 "[A] the head turns the base's story into a task: still a story's PR, red" "no \`Tiêu chí chấp nhận\` section"
+  gb "$r" "$(acbody - 'ok')" --branch intent/2026-01-01-s
+  want 0 "[A] control: without the base ref only the head is read, a task: green"
+  # nor by deleting or renaming the intent at the head (a repository of its own: each branch is named after its story)
+  local q; q=$(mk_repo evade)
+  story "$q/kb/intent/2026-01-05-d.md" story; story "$q/kb/intent/2026-01-06-m.md" story "key: ABC-9"
+  story "$q/kb/intent/2026-01-10-e.md" story "key: ABC-8"; story "$q/kb/intent/2026-01-11-q.md" story
+  G -C "$q" add -A; G -C "$q" commit -qm intents; G -C "$q" branch base
+  G -C "$q" checkout -qb intent/2026-01-05-d; G -C "$q" rm -q kb/intent/2026-01-05-d.md; G -C "$q" commit -qm "head: rm"
+  gbr "$q" "$(acbody - 'ok')" --branch intent/2026-01-05-d --config-ref base
+  want 1 "[A] the head deletes the base's story: still a story's PR, judged against the base, red" "      - [ ] AC2 <its text>"
+  gb "$q" "$(acbody - 'ok')" --branch intent/2026-01-05-d
+  want 0 "[A] control: without the base ref a deleted intent is no story: green"
+  G -C "$q" checkout -q base; G -C "$q" checkout -qb intent/ABC-9-m
+  G -C "$q" mv kb/intent/2026-01-06-m.md kb/intent/2026-01-06-other.md; G -C "$q" commit -qm "head: mv"
+  gbr "$q" "$(acbody - 'ok')" --branch intent/ABC-9-m --config-ref base
+  want 1 "[A] the head renames the base's story away from its key branch: still a story's PR, red" "no \`Tiêu chí chấp nhận\` section"
+  # nor by adding a file that wins the lookup of the key branch, nor by emptying the story's ACs
+  G -C "$q" checkout -q base; G -C "$q" checkout -qb intent/ABC-8-e
+  story "$q/kb/intent/ABC-8-e.md" task; G -C "$q" add -A; G -C "$q" commit -qm "head: a direct file"
+  gbr "$q" "$(acbody - 'ok')" --branch intent/ABC-8-e --config-ref base
+  want 1 "[A] the head adds kb/intent/ABC-8-e.md (a task) beside the base's key story: still its story, red" "      - [ ] AC2 <its text>"
+  G -C "$q" checkout -q base; G -C "$q" checkout -qB intent/ABC-8-e
+  story "$q/kb/intent/2026-01-01-e.md" task "key: ABC-8"; G -C "$q" add -A; G -C "$q" commit -qm "head: an earlier keyed file"
+  gbr "$q" "$(acbody - 'ok')" --branch intent/ABC-8-e --config-ref base
+  want 1 "[A] the head adds an earlier file with the same key (a task): still the base's story, red" "      - [ ] AC2 <its text>"
+  G -C "$q" checkout -q base; G -C "$q" checkout -qb intent/2026-01-11-q
+  printf -- '---\ntype: story\nfocus: P1\n---\n\n# s\n\nno AC part any more\n' > "$q/kb/intent/2026-01-11-q.md"; G -C "$q" commit -qam "head: ACs gone"
+  gbr "$q" "$(acbody - 'ok')" --branch intent/2026-01-11-q --config-ref base
+  want 1 "[A] the head empties the story's ACs: the base's ACs are asked for, red" "      - [ ] AC2 <its text>"
+  # --pr: the head branch and commit come from gh, the base checked out; a head that cannot be read is never green
+  sha=$(G -C "$r" rev-parse intent/2026-01-01-s~2); G -C "$r" checkout -q base
+  d=$(mktemp -d "$TMP/ghs.XXXXXX"); install_gate_gh "$d/bin" >/dev/null
+  sprun() {  # sprun <body> <head branch> <head sha> [red]
+    python3 -c 'import json, sys; json.dump({"pr view": {"body": sys.argv[2], "headRefName": sys.argv[3], "headRefOid": sys.argv[4]}}, open(sys.argv[1], "w"))' "$d/fx.json" "$1" "$2" "$3"
+    : > "$d/gh.log"
+    local cap=(); [ "${4:-}" = red ] && cap=(capped)     # a red-expected run goes through capped
+    RC=0; OUT=$("${cap[@]}" cenv PATH="$d/bin:$PATH" FAKE_GH_LOG="$d/gh.log" FAKE_GH_FX="$d/fx.json" python3 "$PB_P" --cwd "$r" --pr 7 --config-ref base 2>&1) || RC=$?
+  }
+  sprun "$(acbody - 'ok')" intent/2026-01-01-s "$sha" red
+  want 1 "[A] --pr: the story read at the head gh names (the base checked out): red" "no \`Tiêu chí chấp nhận\` section"
+  grep -qF -- '--json body,headRefName,headRefOid' "$d/gh.log" && ok "[A] …gh is asked for the head branch and commit" || bad "[A] unexpected gh call: $(cat "$d/gh.log")"
+  sprun "$(acbody $'- [ ] AC1 a\n- [ ] AC2 c' 'ok')" intent/2026-01-01-s "$sha"
+  want 0 "[A] --pr: the same PR with a line per AC: green"
+  sprun "$(acbody - 'ok')" intent/2026-01-01-s 0123456789abcdef0123456789abcdef01234567 red
+  want 2 "[A] --pr: a head commit that is not here and cannot be fetched: rc 2, never green" "cannot be read"
+  sprun "$(acbody - 'ok')" feat/x 0123456789abcdef0123456789abcdef01234567
+  want 0 "[A] --pr: a branch that is not an intent's needs no head: green, as before"
+  # --pr on a full clone whose head is only on origin's refs/pull/<N>/head (N is the --pr number sprun passes): fetched, judged, and
+  # the clone stays full
+  local o w; o=$(mktemp -d "$TMP/origin.XXXXXX"); G init -q --bare "$o"; G -C "$r" push -q "$o" base:refs/heads/main
+  w=$(mktemp -d "$TMP/pusher.XXXXXX"); G clone -q "$o" "$w"
+  story "$w/kb/intent/2026-01-07-f.md" story; G -C "$w" add -A; G -C "$w" commit -qm "head: story f"
+  local n=7; G -C "$w" push -q origin "HEAD:refs/pull/$n/head"; sha=$(G -C "$w" rev-parse HEAD)
+  G -C "$r" remote add origin "$o"
+  G -C "$r" cat-file -e "$sha" 2>/dev/null && bad "[A] instrument: the head is already in the clone" || ok "[A] instrument: the head is not in the clone before the run"
+  sprun "$(acbody - 'ok')" intent/2026-01-07-f "$sha" red
+  want 1 "[A] --pr: a head only on the PR's pull ref is fetched and its story judged: red" "no \`Tiêu chí chấp nhận\` section"
+  eq "$(G -C "$r" rev-parse --is-shallow-repository)" false "[A] …and the full clone is not made shallow by the fetch"
+  # the intent prefix is the config's (branch.intent_prefix), and the en heading is the en token
+  local c; c=$(mk_repo prefix); commit_cfg "$c" '{"language": "en", "branch": {"intent_prefix": "work/"}}' "base: config"
+  story "$c/kb/intent/2026-01-08-p.md" story; G -C "$c" add -A; G -C "$c" commit -qm intent; G -C "$c" branch work/2026-01-08-p
+  gbr "$c" "$(printf '## Summary\n\ns\n\n## Run evidence\n\n```\nok\n```\n')" --branch work/2026-01-08-p
+  want 1 "[A] branch.intent_prefix work/: the story of work/2026-01-08-p is checked, red" "no \`Acceptance criteria\` section"
+  gb "$c" "$(printf '## Summary\n\ns\n\n## Acceptance criteria\n\n- [ ] AC1 a\n- [ ] AC2 b\n\n## Run evidence\n\n```\nok\n```\n')" --branch work/2026-01-08-p
+  want 0 "[A] …the en heading Acceptance criteria with a line per AC: green"
+  # an installed copy: the default install carries no story parser, so it says the ACs were not checked; kb-check's copy checks them
+  local v k
+  for v in default kb; do
+    k=$(mk_repo "inst-$v"); story "$k/kb/intent/2026-01-01-s.md" story; G -C "$k" add -A; G -C "$k" commit -qm intent
+    G -C "$k" checkout -qb intent/2026-01-01-s
+    if [ "$v" = default ]; then cenv python3 "$p/scripts/install_gates.py" --root "$k" --only pr-body >/dev/null 2>&1
+    else cenv python3 "$p/scripts/install_gates.py" --root "$k" --only pr-body,kb-check >/dev/null 2>&1; fi
+    acbody - 'ok' > "$TMP/inst.md"
+    ig() { (cd "$k" && env -i PATH="$PATH" HOME="$HOME" python3 .vibemaestro/gates/pr_body.py --body-file "$TMP/inst.md" --branch intent/2026-01-01-s); }
+    RC=0; if [ "$v" = default ]; then OUT=$(ig 2>&1) || RC=$?; else OUT=$(capped ig 2>&1) || RC=$?; fi
+    if [ "$v" = default ]; then
+      want 0 "[A] a default install (no story parser) on a story's branch: rc as before (0)" "WARNING $TMP/inst.md: the story's ACs of intent/2026-01-01-s were not checked"
+      has "$OUT" "install the kb-check gate (install_gates.py --only kb-check)" "[A] …the WARNING says how to get the check"
+    else
+      want 1 "[A] an install with kb-check (the parser vendored): the story's ACs are checked, red" "no \`Tiêu chí chấp nhận\` section"
+    fi
+  done
+}
+
+# a closing keyword for a story's issue: red at the base or the head, in every form GitHub links; anything else as before
+fam_closing() {
+  local p=$1 r k d sha; PB_P=$(PB "$p")
+  r=$(mk_repo closing)
+  story "$r/kb/intent/2026-01-01-s.md" story "issue: 7"
+  story "$r/kb/intent/2026-01-02-t.md" task "issue: 8"
+  story "$r/kb/intent/2026-01-03-b.md" bug "issue: 9"
+  story "$r/kb/intent/2026-01-04-c.md" story "issue: 12"
+  story "$r/kb/intent/2026-01-06-q.md" '"story"' 'issue: "13"'
+  G -C "$r" add -A; G -C "$r" commit -qm intents; G -C "$r" branch base
+  for k in 'Closes #7' 'closes #7' 'CLOSED #7' 'fix #7' 'Fixes: #7' 'fixed #7' 'resolve #7' 'RESOLVES #7' 'Resolved #7' 'Closes GH-7' 'see it. Fixes #7, thanks' '<!-- Closes #7 -->'; do
+    gbr "$r" "$k"$'\n\nx' --config-ref base
+    want 1 "[C] '$k' for the story #7: red" "would close #7, a story (kb/intent/2026-01-01-s.md says \`type: story\`): write \`Part of #7\`"
+  done
+  for k in 'Closes #8' 'Fixes #9' 'Closes #5' 'Closes #70' 'Closes #12345' 'prefixes #7' 'Part of #7' $'```\nCloses #7\n```' 'run `Closes #7` here' 'Closes acme/svc#7' 'Fixes https://github.com/acme/svc/issues/7'; do
+    gb "$r" "$k"$'\n\nx' --config-ref base
+    want 0 "[C] '${k//$'\n'/ }': green (a task, a bug, no intent, another number, not a keyword, a fence or code span, no --repo to place owner/repo)"
+  done
+  gbr "$r" $'Closes #13\n\nx' --config-ref base
+  want 1 "[C] a quoted frontmatter (type: \"story\", issue: \"13\"): still a story, red" "would close #13"
+  gb "$r" $'## Tóm tắt\n\ns\n\n## Bằng chứng chạy\n\n```\nCloses #7\n```\n' --config-ref base
+  want 0 "[C] 'Closes #7' printed in the evidence fence: green"
+  # the head cannot turn the story into a task to pass, and a story new at the head counts
+  G -C "$r" checkout -qb intent/2026-01-01-s; story "$r/kb/intent/2026-01-01-s.md" task "issue: 7"
+  story "$r/kb/intent/2026-01-05-n.md" story "issue: 11"; G -C "$r" add -A; G -C "$r" commit -qm "head: s is a task, n is new"
+  gbr "$r" $'Closes #7\n\nx' --config-ref base --branch intent/2026-01-01-s
+  want 1 "[C] the head says task, the base story: red" "would close #7"
+  gbr "$r" $'Fixes #11\n\nx' --config-ref base --branch intent/2026-01-01-s
+  want 1 "[C] a story new at the head (--branch): red" "would close #11, a story (kb/intent/2026-01-05-n.md"
+  gb "$r" $'Fixes #11\n\nx' --config-ref base
+  want 0 "[C] control: the same body against the base alone, where #11 has no intent: green"
+  # --pr, a PR already open: the repository gh names places owner/repo#N and the URL; a clear refusal, no traceback
+  G -C "$r" checkout -q base; sha=$(G -C "$r" rev-parse intent/2026-01-01-s)
+  d=$(mktemp -d "$TMP/ghc.XXXXXX"); install_gate_gh "$d/bin" >/dev/null
+  cprun() {  # cprun <body> [gate args...]
+    python3 -c 'import json, sys; json.dump({"pr view": {"body": sys.argv[2], "headRefName": "feat/x", "headRefOid": sys.argv[3]}}, open(sys.argv[1], "w"))' "$d/fx.json" "$1" "$sha"
+    RC=0; OUT=$(capped cenv PATH="$d/bin:$PATH" FAKE_GH_LOG="$d/gh.log" FAKE_GH_FX="$d/fx.json" python3 "$PB_P" --cwd "$r" --pr 7 --config-ref base "${@:2}" 2>&1) || RC=$?
+  }
+  cprun $'Closes #7\n\nx'
+  want 1 "[C] --pr: an open PR whose body closes the story: red" "FAIL #7: a closing keyword names a story"
+  hasnt "$OUT" Traceback "[C] …a refusal, not a crash"
+  for k in 'Closes acme/svc#7' 'Fixes https://github.com/acme/svc/issues/7' 'closes Acme/Svc#7'; do
+    cprun "$k"$'\n\nx' --repo acme/svc; want 1 "[C] --pr --repo acme/svc: '$k': red" "write \`Part of #7\`"
+  done
+  cprun $'Closes other/repo#7\n\nFixes https://github.com/other/repo/issues/7' --repo acme/svc
+  want 0 "[C] --pr --repo acme/svc: the same number in another repository: green"
+  cprun $'Fixes #11\n\nx'
+  want 1 "[C] --pr: a story new at the head gh names: red" "would close #11"
+}
+
+# the texts the worker and the reviewer follow are the product here: they say when to tick an AC and that the round checks the ticks
+fam_texts() {
+  local p=$1
+  has "$(cat "$p/skills/ship/reviewer-brief.md")" "A ticked AC with no such command is a **defect**" "[D] the reviewer brief makes a tick with no evidence command a defect"
+  has "$(cat "$p/skills/ship/reviewer-brief.md")" "On a story's PR, then each AC line: ticked or not, and the evidence" "[D] …and asks the round to return a verdict per AC line"
+  # each changed hunk traces to a requirement; an untraced one is resolved in the PR and opens no round
+  has "$(cat "$p/skills/ship/reviewer-brief.md")" "Then map each changed hunk to what it serves: an AC, criterion, goal, constraint, risk, plan row, brief item" "[T] the reviewer brief asks the round to map each changed hunk to what it serves"
+  has "$(cat "$p/skills/ship/reviewer-brief.md")" "serves none is a finding, one line each: \`untraced: <file>:<lines> — <what it changes>\`" "[T] …a hunk that serves none is one untraced line"
+  has "$(cat "$p/skills/ship/reviewer-brief.md")" "The worker resolves it in this PR: removes it, or names the requirement it serves; a new PR for it needs the owner's" "[T] …the worker resolves it in the same PR, a new PR needs the owner"
+  has "$(cat "$p/skills/ship/reviewer-brief.md")" "Being untraced is never a correctness defect (a hunk that also breaks something is one, on its own reach)" "[T] …being untraced is no defect, a hunk that breaks something still is one"
+  has "$(cat "$p/skills/ship/reviewer-brief.md")" "round, does not count toward the round cap, and does not turn pr-evidence red." "[T] …no round, outside the cap, never red in pr-evidence"
+  has "$(cat "$p/skills/ship/reviewer-brief.md")" "The request and the brief, verbatim: <kb/intent/<date>-<slug>.md>; the plan row, when the intent names one" "[T] …the brief gives the reviewer the request, the brief and the plan row to map hunks to"
+  has "$(cat "$p/rules/before-ready.instructions.md")" "An \`untraced:\` line (a changed hunk the reviewer maps to no requirement) is not a hardening note: resolve it in the round's commit" "[T] the before-ready rule tells the worker to resolve an untraced line in the round's commit"
+  has "$(cat "$p/rules/before-ready.instructions.md")" "a new PR for it needs the owner's yes; it opens no round and does not count toward the cap" "[T] …a new PR needs the owner, no round, outside the cap"
+  has "$(cat "$p/skills/ship/SKILL.md")" "Tick an AC only once its command is in the evidence" "[D] the ship skill says when to tick an AC"
+  has "$(cat "$p/rules/before-ready.instructions.md")" "ticked only when the command that proves it is in the evidence" "[D] the before-ready rule asks it before ready"
+  has "$(cat "$p/skills/ship/SKILL.md")" "A story's PR never closes its story:** it names it with \`Part of #<n>\`" "[D] the ship skill: a story's PR writes Part of #<n>"
+  has "$(cat "$p/skills/ship/SKILL.md")" "you close the story's issue by hand once its last PR has" "[D] …and the story closes by hand, after its last PR, with no coordinator"
+}
+
+# tbody <summary lines> <evidence lines> <tail text> — open_pr.py's shape with a tail: 10 summary lines of 70 characters and 12 of
+# evidence are about 1800 characters; the tail follows the evidence fence under the marker
+tbody() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import sys
+s, e, tail = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+b = ("## Tóm tắt\n\n" + "\n".join("summary line %02d " % i + "s" * 54 for i in range(s)) + "\n\n## Bằng chứng chạy\n\n```\n"
+     + "\n".join("$ check %02d -> ok " % i + "e" * 60 for i in range(e)) + "\n```\n")
+sys.stdout.write(b + ("\n<!-- pr-body:tail -->\n" + tail + "\n" if tail else ""))
+PY
+}
+fam_tail() {
+  local p=$1 r blk b; PB_P=$(PB "$p"); r=$(cfgrepo '{}'); blk=$(cat "$HERE/fixtures/rules-block-22.txt")
+  b=$(tbody 10 12 ""); gb "$r" "$b"; want 0 "[R] control: the body without its block is green"
+  [ "$(printf '%s' "$b" | python3 -c 'import sys; n=len(sys.stdin.read().strip()); print(1500 < n < 3000)')" = True ] && ok "[R] …control: 1500 to 3000 characters" || bad "[R] the fixture body is not 1500 to 3000 characters"
+  gb "$r" "$(tbody 10 12 "$blk")"; want 0 "[R] the same body with a real-size block of 22 rule answers (24 lines, 2506 characters) under the marker: green"
+  has_q "and a tail section of 2529" && ok "[R] …the ok line gives the rest and the tail apart" || bad "[R] the ok line does not give the tail apart: $OUT"
+  [ "$(tbody 10 12 "$blk" | python3 -c 'import sys; print(len(sys.stdin.read().strip()) > 4000)')" = True ] && ok "[R] …control: the whole body is over 4000 characters" || bad "[R] the body with its block is not over 4000"
+  gb "$r" "$(tbody 10 19 "$blk")"; want 0 "[R] 19 evidence lines and the 24-line block: the block is not in the evidence count"
+  gbr "$r" "$(tbody 10 31 "$blk")"; want 1 "[R] 31 evidence lines with a block: red as without it" "pr.body.evidence_max_lines (30)"
+  gbr "$r" "$(tbody 11 12 "$blk")"; want 1 "[R] 11 summary lines with a block: red as without it" "pr.body.summary_max_lines (10)"
+  gbr "$r" "$(tbody 10 12 "$blk")$(python3 -c 'print("\n## Luồng\n\n" + "y" * 1400, end="")')"; want 1 "[R] a heading of the body shape ends the tail: what follows counts in the total" "over pr.body.max_chars (3000)"
+  # the tail counts its non-empty lines, each stripped, plus one per line: the marker (21) and one line of 3977 are 4000
+  gb "$r" "$(tbody 1 1 "$(python3 -c 'print("t" * 3977, end="")')")"; want 0 "[R] a tail section of exactly 4000 characters: green"
+  gbr "$r" "$(tbody 1 1 "$(python3 -c 'print("t" * 3978, end="")')")"; want 1 "[R] …4001: red, naming its own cap" "the tail section has 4001 characters, over pr.body.tail_max_chars (4000)"
+  has_q "over pr.body.max_chars" && bad "[R] …the total is not named for a tail" || ok "[R] …the total is not named: the rest is 64 characters"
+  gbr "$r" "$(tbody 1 1 "$(python3 -c 'print("t" * 2000, end="")')")"$'\n## Luồng\n\nx\n<!-- pr-body:tail -->\n'"$(python3 -c 'print("u" * 2000, end="")')"
+  want 1 "[R] the marker twice, a heading between: the two parts (2023 + 2023) are summed against one cap" "the tail section has 4046 characters"
+  gbr "$r" "$(python3 -c 'print("## Tóm tắt\nx\n<!-- pr-body:tail -->\nRules applied: D10\n## Bằng chứng chạy\n" + "e\n" * 31, end="")')"
+  want 1 "[R] the marker before the evidence heading: the heading ends the tail, 31 evidence lines red" "pr.body.evidence_max_lines (30)"
+  gbr "$r" "$(python3 -c 'print("## Tóm tắt\nx\n## Bằng chứng chạy\n```\n<!-- pr-body:tail -->\n" + "e\n" * 31 + "```\n", end="")')"
+  want 1 "[R] the marker inside the evidence fence is evidence: 31 lines red" "pr.body.evidence_max_lines (30)"
+  gbr "$r" "$(python3 -c 'print("## Tóm tắt\nx\n## Bằng chứng chạy\n<!--\n<!-- pr-body:tail -->\n-->\n" + "e\n" * 29, end="")')"
+  want 1 "[R] the marker inside an HTML comment block is not a marker: 32 evidence lines red" "pr.body.evidence_max_lines (30)"
+  gbr "$r" "$(python3 -c 'print("x" * 3001 + "\n<!-- pr-body:tail -->\nRules applied: D10", end="")')"; want 1 "[R] 3001 characters before a small tail: red" "over pr.body.max_chars (3000)"
+  gb "$r" "$(tbody 1 1 "$(python3 -c 'print("t" * 3977, end="")')" | sed 's/$/\r/')"; want 0 "[R] a tail section of exactly 4000 characters with CRLF line ends: green (a CRLF is one character)"
+  gbr "$r" "$(tbody 1 1 "$(python3 -c 'print("t" * 3978, end="")')" | sed 's/$/\r/')"; want 1 "[R] …4001 with CRLF: red" "the tail section has 4001 characters"
+  r=$(cfgrepo '{"pr": {"body": {"tail_max_chars": 0}}}')
+  gb "$r" "$(tbody 1 1 "$(python3 -c 'print("t" * 20000, end="")')")"; want 0 "[R] tail_max_chars 0: the tail is not limited"
+  r=$(cfgrepo '{"pr": {"body": {"tail_max_chars": 100}}}')
+  gbr "$r" "$(tbody 1 1 "$blk")"; want 1 "[R] a custom tail_max_chars 100" "pr.body.tail_max_chars (100)"
+  r=$(cfgrepo '{"pr": {"body": {"tail_max_chars": "4000"}}}'); gbr "$r" "x"; want 65 "[R] a wrong-typed tail_max_chars is rc 65 and names the key" pr.body.tail_max_chars
+}
+
+FAMILIES="fam_total fam_sections fam_headings fam_hidden fam_config fam_gh fam_base fam_story fam_closing fam_tail fam_texts"
 for f in $FAMILIES; do "$f" "$PLUGIN"; done
 
 echo; summary

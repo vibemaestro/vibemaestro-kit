@@ -14,7 +14,7 @@
 What it reuses instead of a second copy: baton.py of this plugin, imported (the launcher text and its install, the printed block,
 the settings sources and the findings of `permissions --check`, the mode), and the bytes of the kind settings-merge
 (templates/baton-kinds/settings-merge.sh), run as baton runs a kind (its __NAME__ read as `coordinator-bootstrap`, so its
-backup and run record are this run's) in the phase this gate is in. The kind adds rules and absent attribution keys and removes
+backup and run record are this run's) in the phase this gate is in. The kind adds rules, absent attribution keys and absent defaults and removes
 only what the rules file's `remove` names: the allow Bash rules of the user settings that name baton and an sdlc version other
 than the installed one (baton.py `stale_allows`, the rule of the STALE finding), each named in the plan line; its record names the signed plan, so its undo acts only on this run's merge, and only while the file has the merged
 sha256. Its writes stay out of the kit baton's own write list (BATON_WRITES is the null device for it): the kit baton's plan line
@@ -22,7 +22,8 @@ carries the kind's merge line, rules named, so the signature binds every rule.
 
 The rules come from baton.py's `snippet()` only: the whole permission block when `permissions --check` finds something besides
 the launcher, else none (rules in force from any scope are not added again), plus attribution off, which the kind adds only
-where a key is absent. A settings file that does not exist is created as `{}` first; undo removes it again only while it holds
+where a key is absent, plus the DEFAULTS no settings scope, `env` block or environment sets (and only for a Claude Code that knows
+the key), which the kind adds the same way. A settings file that does not exist is created as `{}` first; undo removes it again only while it holds
 exactly those bytes and the record names this plan. The launcher is installed by baton.py's own `--install-launcher`; the old
 launcher's bytes are kept, and undo puts them back (or removes the launcher when there was none) while the launcher is the one
 the run installed. The mode is read, never written.
@@ -35,8 +36,8 @@ the file, not a link) is run with `python3 -I -B`, no stdin and a 10 s limit, an
 the steps they lead to. Its file is not code the signature binds, so in the run phase (BATON_PHASE=run) the report does not run it:
 the owner saw those lines at rehearse.
 
-The kit baton puts the sha256 of this file, the kind, baton.py and the launcher template into every plan line (`engine
-sha256 …`), so the owner's signature binds the code that writes: a change after signing changes the run's plan, and baton refuses
+The kit baton puts the sha256 of this file, the kind, baton.py, the launcher template and every *.py of baton.py's package
+baton_parts into every plan line (`engine sha256 …`), so the owner's signature binds the code that writes: a change after signing changes the run's plan, and baton refuses
 the run. A `do` step hashes the same files again itself and accepts its line only with that exact sha256 in the signed plan,
 and the kind's bytes it hashed are the bytes it runs, so a change between the kit baton's hash and the write is refused too.
 The plan of the run phase and the undo hash them the same way: a kind that changed since the signature is never run there
@@ -60,6 +61,9 @@ KIND = os.path.join(PLUGIN_ROOT, "templates", "baton-kinds", "settings-merge.sh"
 # the files the kit baton hashes into every plan line (`engine sha256 …`), in its order
 ENGINE_FILES = (os.path.join(PLUGIN_ROOT, "gates", "bootstrap.py"), KIND,
                 os.path.join(PLUGIN_ROOT, "scripts", "baton.py"), os.path.join(PLUGIN_ROOT, "scripts", "baton-launcher.py"))
+# then every *.py of the package baton_parts beside baton.py, in path order (no package: the four files alone)
+ENGINE_FILES += tuple(sorted((os.path.join(d, n) for d, _, ns in os.walk(os.path.join(PLUGIN_ROOT, "scripts", "baton_parts"))
+                              for n in ns if n.endswith(".py")), key=lambda p: p.replace(os.sep, "/")))
 KIND_DATA = None  # the kind's bytes a `do` step hashed: the bytes it runs
 NAME = "coordinator-bootstrap"   # the prefix of the record files: kept, so an undo finds the records an older version wrote
 SDLC, MARKETPLACE = "vibemaestro-sdlc", "vibemaestro"
@@ -73,6 +77,16 @@ HOOK_LINES, HOOK_WIDTH = 20, 200
 INSTALL_DIR = re.compile(r"^(?:(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9a-f]{12})?|[0-9a-f]{12}(?:-[0-9a-f]{8})?|unknown)\Z")
 MERGE_LINE = re.compile(r"^(?:PLAN|DO) merge (.*) \(rules sha256 ([0-9a-f]{64})\)$")
 EMPTY = b"{}\n"
+# The conventions that need no judgement, added to the user settings only where no settings scope, no `env` block of one and not
+# the environment sets them. bashOutputMaxChars: how many characters of a successful Bash command's output Claude receives inline
+# (Claude Code's default 30000; the rest is saved to a file and Claude gets a preview); BASH_MAX_OUTPUT_LENGTH is its older variable.
+DEFAULTS = {"bashOutputMaxChars": 10000}
+DEFAULT_ENV = {"bashOutputMaxChars": "BASH_MAX_OUTPUT_LENGTH"}
+# shortcut: the oldest Claude Code seen with the key, not the first that had it; lower it when an older version is measured
+DEFAULT_SINCE = (2, 1, 290)
+DEFAULT_SAVING = "not measured yet"      # the expected saving the card names, from the kit's before-measurement
+CLAUDE_TIMEOUT = 10
+CLAUDE_VERSION = re.compile(r"(?<![0-9.])([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,6})(?![0-9])")
 OK, FAIL, REFUSE, USAGE = 0, 1, 3, 64
 
 
@@ -102,7 +116,9 @@ def refuse(msg):
 
 
 def user_settings():
-    return os.path.join(B.claude_config_dir(), "settings.json")
+    """The user settings: through an accepted link (B.linked_home) the file it leads to, which the merge names itself."""
+    cfg = B.claude_config_dir()
+    return os.path.join(B.linked_home(cfg, "settings.json")[0] or cfg, "settings.json")
 
 
 def named(text):
@@ -145,12 +161,53 @@ def read_json(path):
         return None
 
 
+def claude_version():
+    """(major, minor, patch) of the `claude` on PATH, from `claude --version`, or None when it does not run or prints no version."""
+    exe = shutil.which("claude")
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           timeout=CLAUDE_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = CLAUDE_VERSION.search(r.stdout.decode("utf-8", "replace")) if r.returncode == 0 else None
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def defaults_state(sources):
+    """({key: value} this run adds, [(key, status, detail)] for the report): a default is added only when Claude Code knows its key
+    and no settings source, no `env` block of one and not the environment sets it."""
+    add, rows, ver = {}, [], claude_version()
+    data = [(lab, read_json(path)) for lab, path in sources]
+    unread = next((lab for (lab, d), (_l, path) in zip(data, sources) if d is None and os.path.exists(path)), None)
+    for key, value in DEFAULTS.items():
+        var = DEFAULT_ENV.get(key)
+        where = next(("in the %s settings" % lab for lab, d in data if isinstance(d, dict) and key in d), None)
+        where = where or next(("%s in the env of the %s settings" % (var, lab) for lab, d in data if var and isinstance(d, dict)
+                               and isinstance(d.get("env"), dict) and var in d["env"]), None)
+        where = where or ("%s in the environment" % var if var and var in os.environ else None)
+        if where:
+            rows.append((key, "set", "(%s: kept)" % where))
+        elif unread:
+            rows.append((key, "not added", "(the %s settings cannot be read)" % unread))
+        elif ver is None:
+            rows.append((key, "not added", "(no Claude Code answers --version)"))
+        elif ver < DEFAULT_SINCE:
+            rows.append((key, "not added", "(Claude Code %s does not know the key)" % ".".join(map(str, ver))))
+        else:
+            add[key] = value
+            rows.append((key, "absent", "(this run adds %s: only a successful command's output is cut, the rest goes to a file; "
+                                        "expected saving: %s)" % (value, DEFAULT_SAVING)))
+    return add, rows
+
+
 # ── installed plugins: the registry and the cache, as the launcher reads them ──
 def installed(name):
     """[(version, real install path)] of a vibemaestro plugin whose installPath is <cache>/<name>/<version directory>, the entry the
     registry updated last first (its `lastUpdated`; numbers are not compared: a SHA has no order, the public numbering restarted).
     The version is the registry's `version`, else the directory's name."""
-    plugins = os.path.join(os.path.realpath(B.claude_config_dir()), "plugins")
+    plugins = os.path.join(os.path.realpath(B.plugins_home()), "plugins")
     base = os.path.join(plugins, "cache", MARKETPLACE, name)
     data = read_json(os.path.join(plugins, "installed_plugins.json"))
     entries = (data.get("plugins") or {}).get("%s@%s" % (name, MARKETPLACE)) if isinstance(data, dict) else None
@@ -278,6 +335,8 @@ def cmd_report(hooks=True):
     check("mode", B.read_mode(), "(read only: auto is the owner's word)")
     warns = B.attribution_warnings(sources)
     check("attribution", "off" if not warns else "on", "" if not warns else "(this run adds the keys that are absent, flips none)")
+    for key, status, detail in defaults_state(sources)[1]:
+        check("default %s" % key, status, detail)
     gh = shutil.which("gh")
     if not gh:
         check("gh", "MISSING", "(gh is not on PATH)")
@@ -310,6 +369,9 @@ def kind(phase, settings, rules, state=None, signed=True):
             f.write(data)
         env = {k: v for k, v in os.environ.items() if k not in B.SHELL_HOOKS and not k.startswith("BASH_FUNC_")}
         env.update(BATON_PHASE=phase, BATON_WRITES=os.devnull)
+        env.pop("BATON_WINDOWS", None)                  # as baton's run_phase: set only from its WINDOWS
+        if B.WINDOWS:
+            env["BATON_WINDOWS"] = "1"
         if state:
             env["XDG_STATE_HOME"] = state
         if not signed:
@@ -352,20 +414,25 @@ def compute(work):
         return p
     sources = B.settings_sources()
     user = user_settings()
+    if os.path.islink(user):
+        link = os.path.join(B.claude_config_dir(), "settings.json")
+        why = B.linked_home(B.claude_config_dir(), "settings.json")[1] or "%s changed during the plan" % link
+        p.refusal = "%s%s: the merge names the file itself" % (named(link), why[len(link):])   # the real path as it is
+        return p
     launcher_ok = B.launcher_current()
     found = B.perm_findings(sources)
     unreadable = [t for k, t in found if k == "UNREADABLE"]
     if unreadable:
         p.refusal = "a settings file cannot be read (%s): fix it by hand, then run again" % named(unreadable[0])
         return p
-    if os.path.islink(user):
-        p.refusal = "%s is a symbolic link: the merge names the file itself" % named(user)
-        return p
     rest = [f for f in found if not (is_launcher_finding(f) or is_old_ask(f) or is_stale_allow(f))]
     old = [f for f in found if is_old_ask(f)]
     snip = B.snippet()
     rules = dict(snip["permissions"]) if rest else {}
     rules["attribution"] = snip["attribution"]
+    defaults = defaults_state(sources)[0]
+    if defaults:
+        rules["defaults"] = defaults
     stale = B.stale_allows(B.read_rules([("user", user)])[0]) if any(is_stale_allow(f) for f in found) else []
     if stale:
         rules["remove"] = {"allow": stale}
@@ -405,7 +472,7 @@ def compute(work):
                      "kit:permissions-upgrade swaps")
     elif not p.lines:
         p.refusal = ("nothing to do: the launcher is current, the rules are in force (permissions --check rc 0) and no "
-                     "attribution key is absent")
+                     "attribution key or default is absent")
     return p
 
 
@@ -656,7 +723,16 @@ def cmd_undo(plan_file):
     return rc
 
 
+def lf_streams(windows=os.name == "nt"):
+    """On Windows, end each printed line with LF as on POSIX: the kit's bash reads the engine's lines whole and adds to them, so
+    the CR of a CR LF would land inside a plan line, and the run's line (computed again) would not be the signed one."""
+    if windows:
+        for s in (sys.stdout, sys.stderr):
+            s.reconfigure(newline="\n")
+
+
 def main(argv):
+    lf_streams()
     if argv == ["report"]:
         return cmd_report(hooks=os.environ.get("BATON_PHASE") != "run")
     if argv == ["plan"]:

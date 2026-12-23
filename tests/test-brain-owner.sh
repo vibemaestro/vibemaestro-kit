@@ -32,7 +32,7 @@
 #       line and a record of its mode, in a project with no brain state too, and the CLI then writes; auto below
 #       2.1.211 or on an unknown version is denied
 #   [D] dontAsk, plan, bypassPermissions and a missing mode: deny with the sentence, no record, logged with the mode;
-#       a subagent: deny; a command that is not owner-shaped, BRAIN_OFF, a sandbox worker: silent
+#       a subagent, a prefixed call, a worker session (BRAIN_OFF too): deny; a command that is not owner-shaped, BRAIN_OFF: silent
 #   [V] a second owner-shaped call voids the earlier record: a direct brain.py call is asked again, and a call the hook
 #       cannot read literally leaves no record a denied dialog could have left
 #   [L] the dialog lines of add (decision, window), unpin, supersede and promote; Vietnamese byte for byte; ≤ 283
@@ -59,7 +59,7 @@
 #   [A1] a field before the text (where, pointer) is refused unless every character is on the allowlist: U+1CD3,
 #       U+02F5 and U+0660 refused by the CLI and guard-owner, every code point the old blocklist refused still refused;
 #       Vietnamese (NFC and NFD), a path, a URL and other left-to-right scripts accepted
-#   [G] every real form is still guarded: bin/brain by path (quoted or not) and python3.X brain.py alone and literal
+#   [G] every real form is still guarded: scripts/brain by path (quoted or not, run directly or by sh) and python3.X brain.py alone and literal
 #       are asked; after `&&`, after a heredoc (two on a line, a backslash word, after a subshell), after a shift `<<` in
 #       arithmetic (no closing line: nothing skipped), with a heredoc, an open quote after a quoted path: denied; bash -c, sh -c
 #       and a heredoc fed to a shell: silent, no record, and the CLI they run refuses rc 6
@@ -296,22 +296,22 @@ case_answerer() {
   owner_ok add --kind decision --text "third" --owner-quote q --where w; c_rc 0 "[P] the same plugin disabled: rc 0"
   local a=(add --kind decision --text "fourth" --owner-quote q --where w)
   rec default sA "${a[@]}"
-  OUT=$(CLAUDE_CODE_SESSION_ID=sA bash -c '"$0" owner "$@"; exit $?' "$BROOT/bin/brain" "${a[@]}" 2>&1); RC=$?
+  OUT=$(CLAUDE_CODE_SESSION_ID=sA bash -c '"$0" owner "$@"; exit $?' "$BROOT/scripts/brain" "${a[@]}" 2>&1); RC=$?
   c_rc 0 "[P] instrument: through a bash parent, the call writes"
   rec default sA "${a[@]}"
-  OUT=$(CLAUDE_CODE_SESSION_ID=sA bash -c '"$1" owner "${@:2}"; exit $?' --permission-prompt-tool "$BROOT/bin/brain" "${a[@]}" 2>&1); RC=$?
+  OUT=$(CLAUDE_CODE_SESSION_ID=sA bash -c '"$1" owner "${@:2}"; exit $?' --permission-prompt-tool "$BROOT/scripts/brain" "${a[@]}" 2>&1); RC=$?
   c_rc 6 "[P] an ancestor started with --permission-prompt-tool: rc 6"; c_has "$OUT" "a process started with --permission-prompt-tool" "[P] … for that reason"
   # Claude Code's shapes: a program that is not Git Bash's, started with the flag, runs Git Bash's bash; a hook is its one
   # command (bash execs it), the Bash tool's call one of several (bash forks, and the fork execs: the break the walk crosses)
   local sh_; for sh_ in '"$0" owner "$@"' '"$0" owner "$@"; exit $?'; do
     rec default sA "${a[@]}"
     OUT=$(CLAUDE_CODE_SESSION_ID=sA python3 -c 'import subprocess, sys; sys.exit(subprocess.call(sys.argv[2:]))' \
-          --permission-prompt-tool "$(command -v bash)" -c "$sh_" "$BROOT/bin/brain" "${a[@]}" 2>&1); RC=$?
+          --permission-prompt-tool "$(command -v bash)" -c "$sh_" "$BROOT/scripts/brain" "${a[@]}" 2>&1); RC=$?
     c_rc 6 "[P] a Python parent started with --permission-prompt-tool, its bash running the call ($sh_): rc 6"
     c_has "$OUT" "a process started with --permission-prompt-tool" "[P] … for that reason ($sh_)"
   done
   rec default sA "${a[@]}"
-  OUT=$(CLAUDE_CODE_SESSION_ID=sA bash -c '"$1" owner "${@:2}"; exit $?' "note: --permission-prompt-tool in a prompt" "$BROOT/bin/brain" "${a[@]}" 2>&1); RC=$?
+  OUT=$(CLAUDE_CODE_SESSION_ID=sA bash -c '"$1" owner "${@:2}"; exit $?' "note: --permission-prompt-tool in a prompt" "$BROOT/scripts/brain" "${a[@]}" 2>&1); RC=$?
   c_rc 0 "[P] the flag inside a longer argument is not an answerer"
   unset CLAUDE_CONFIG_DIR
 }
@@ -321,7 +321,7 @@ case_worker() {
   owner_ok "${ADD[@]}"
   local a=(add --kind decision --text "second" --owner-quote q --where w)
   rec default sA "${a[@]}"
-  OUT=$(INTENT_SLUG=x SEAT=y CLAUDE_CODE_SESSION_ID=sA "$BROOT/bin/brain" owner "${a[@]}" 2>&1); RC=$?
+  OUT=$(INTENT_SLUG=x SEAT=y CLAUDE_CODE_SESSION_ID=sA "$BROOT/scripts/brain" owner "${a[@]}" 2>&1); RC=$?
   c_rc 4 "[W] a sandbox worker: rc 4"
   SID=sB; rec default sB "${a[@]}"; br owner "${a[@]}"; c_rc 3 "[W] a session that is not the writer: rc 3"
 }
@@ -342,15 +342,15 @@ case_answerer2() {
   rec default sA "${a[@]}"; br owner "${a[@]}"; c_rc 6 "[R] the hook in ~/.claude while CLAUDE_CONFIG_DIR points elsewhere: rc 6"
   unset CLAUDE_CONFIG_DIR; rm "$HOME/.claude/$SET"
   rec default sA "${a[@]}"
-  OUT=$(CLAUDE_CODE_SESSION_ID=sA bash -c '"$2" owner "${@:3}"; exit $?' "--settings=$PRH" x "$BROOT/bin/brain" "${a[@]}" 2>&1); RC=$?
+  OUT=$(CLAUDE_CODE_SESSION_ID=sA bash -c '"$2" owner "${@:3}"; exit $?' "--settings=$PRH" x "$BROOT/scripts/brain" "${a[@]}" 2>&1); RC=$?
   c_rc 6 "[R] a parent with --settings=<json>: rc 6"
   mkdir -p "$TMP/par$NP"; printf '%s' "$PRH" > "$TMP/par$NP/s.json"; rec default sA "${a[@]}"
-  OUT=$(cd "$TMP/par$NP" && CLAUDE_CODE_SESSION_ID=sA bash -c '(cd "$2" && "$3" owner "${@:4}"); exit $?' --settings s.json "$P" "$BROOT/bin/brain" "${a[@]}" 2>&1); RC=$?
+  OUT=$(cd "$TMP/par$NP" && CLAUDE_CODE_SESSION_ID=sA bash -c '(cd "$2" && "$3" owner "${@:4}"); exit $?' --settings s.json "$P" "$BROOT/scripts/brain" "${a[@]}" 2>&1); RC=$?
   c_rc 6 "[R] a parent with --settings <relative path from its own cwd>: rc 6"
   [ "${OS:-}" != Windows_NT ] || c_has "$OUT" "names a relative path, which the brain cannot find on Windows" "[R] Windows: refused because the parent's working directory is not read there"
   mkdir -p "$TMP/pd$NP/hooks"; printf '%s' "$PRH" > "$TMP/pd$NP/hooks/hooks.json"; rec default sA "${a[@]}"
   # (on Windows the parent is a Git Bash bash, which takes the path as typed: Claude Code there is given C:/…)
-  OUT=$(CLAUDE_CODE_SESSION_ID=sA bash -c '"$2" owner "${@:3}"; exit $?' --plugin-dir "$(wpath "$TMP/pd$NP")" "$BROOT/bin/brain" "${a[@]}" 2>&1); RC=$?
+  OUT=$(CLAUDE_CODE_SESSION_ID=sA bash -c '"$2" owner "${@:3}"; exit $?' --plugin-dir "$(wpath "$TMP/pd$NP")" "$BROOT/scripts/brain" "${a[@]}" 2>&1); RC=$?
   c_rc 6 "[R] a parent with --plugin-dir <a plugin with the hook>: rc 6"
   export CLAUDE_CONFIG_DIR="$cfg"; mkdir -p "$TMP/mp$NP/.claude-plugin" "$TMP/mp$NP/cfg" "$cfg/plugins"
   printf '%s' "$PRH" > "$TMP/mp$NP/cfg/h.json"; printf '{"name":"mp","hooks":"./cfg/h.json"}' > "$TMP/mp$NP/.claude-plugin/$MAN"
@@ -581,19 +581,19 @@ case_homes() {
   local a=(add --kind decision --text "home" --owner-quote q --where w)
   mkdir -p "$ACCOUNT/.claude"; printf '%s' "$PRH" > "$ACCOUNT/.claude/$SET"
   rec default sA "${a[@]}"
-  OUT=$(HOME="" CLAUDE_CODE_SESSION_ID=sA "$BROOT/bin/brain" owner "${a[@]}" 2>&1); RC=$?
+  OUT=$(HOME="" CLAUDE_CODE_SESSION_ID=sA "$BROOT/scripts/brain" owner "${a[@]}" 2>&1); RC=$?
   c_rc 6 "[Y] the hook in the account's ~/.claude with HOME emptied: rc 6"
   rec default sA "${a[@]}"
-  OUT=$(HOME="$TMP/elsewhere" CLAUDE_CODE_SESSION_ID=sA "$BROOT/bin/brain" owner "${a[@]}" 2>&1); RC=$?
+  OUT=$(HOME="$TMP/elsewhere" CLAUDE_CODE_SESSION_ID=sA "$BROOT/scripts/brain" owner "${a[@]}" 2>&1); RC=$?
   c_rc 6 "[Y] the same with HOME pointed elsewhere: rc 6"
   rm "$ACCOUNT/.claude/$SET"
   mkdir -p rel; printf '%s' "$PRH" > "rel/$SET"
   rec default sA "${a[@]}"
-  OUT=$(CLAUDE_CONFIG_DIR=rel CLAUDE_CODE_SESSION_ID=sA "$BROOT/bin/brain" owner "${a[@]}" 2>&1); RC=$?
+  OUT=$(CLAUDE_CONFIG_DIR=rel CLAUDE_CODE_SESSION_ID=sA "$BROOT/scripts/brain" owner "${a[@]}" 2>&1); RC=$?
   c_rc 6 "[Y] the hook under a relative CLAUDE_CONFIG_DIR: rc 6"
   rm "rel/$SET"
   rec default sA "${a[@]}"
-  OUT=$(CLAUDE_CONFIG_DIR=rel HOME="" CLAUDE_CODE_SESSION_ID=sA "$BROOT/bin/brain" owner "${a[@]}" 2>&1); RC=$?
+  OUT=$(CLAUDE_CONFIG_DIR=rel HOME="" CLAUDE_CODE_SESSION_ID=sA "$BROOT/scripts/brain" owner "${a[@]}" 2>&1); RC=$?
   c_rc 0 "[Y] instrument: with neither, the same call writes"
 }
 
@@ -603,7 +603,7 @@ case_rawname() {
   printf '%s' "$PRH" > "$TMP/pe$NP/hooks/hooks.json"
   printf '%s' '{"version":2,"plugins":{"ans\u001b[2Jwer@m":[{"scope":"user","installPath":"'"$(wpath "$TMP/pe$NP")"'"}]}}' > "$cfg/plugins/installed_plugins.json"
   printf '%s' '{"enabledPlugins":{"ans\u001b[2Jwer@m":true}}' > "$cfg/$SET"
-  OUT=$(CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID=sA "$BROOT/bin/brain" doctor 2>&1); RC=$?
+  OUT=$(CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID=sA "$BROOT/scripts/brain" doctor 2>&1); RC=$?
   c_has "$OUT" 'enabled plugin ans\u001b[2Jwer' "[Y] doctor names the plugin, its escape shown escaped"
   c_hasnt "$OUT" "$(printf '\033')" "[Y] no raw escape reaches the terminal"
 }
@@ -627,10 +627,10 @@ case_parenthome() {
   mkdir -p "$TMP/ph$NP/.claude"; printf '%s' "$PRH" > "$TMP/ph$NP/.claude/$SET"
   if [ "${OS:-}" = Windows_NT ]; then c_skip "[Z3] the parent's HOME holds the hook" "the brain reads no parent's environment on Windows (README, On Windows)"; else
   rec default sA "${a[@]}"
-  OUT=$(env HOME="$TMP/ph$NP" CLAUDE_CODE_SESSION_ID=sA bash -c 'HOME="$1/other" "$0" owner "${@:2}"; exit $?' "$BROOT/bin/brain" "$TMP" "${a[@]}" 2>&1); RC=$?
+  OUT=$(env HOME="$TMP/ph$NP" CLAUDE_CODE_SESSION_ID=sA bash -c 'HOME="$1/other" "$0" owner "${@:2}"; exit $?' "$BROOT/scripts/brain" "$TMP" "${a[@]}" 2>&1); RC=$?
   c_rc 6 "[Z3] the parent's HOME holds the hook, the call runs under another HOME: rc 6"; fi
   rm "$TMP/ph$NP/.claude/$SET"; rec default sA "${a[@]}"
-  OUT=$(env HOME="$TMP/ph$NP" CLAUDE_CODE_SESSION_ID=sA bash -c 'HOME="$1/other" "$0" owner "${@:2}"; exit $?' "$BROOT/bin/brain" "$TMP" "${a[@]}" 2>&1); RC=$?
+  OUT=$(env HOME="$TMP/ph$NP" CLAUDE_CODE_SESSION_ID=sA bash -c 'HOME="$1/other" "$0" owner "${@:2}"; exit $?' "$BROOT/scripts/brain" "$TMP" "${a[@]}" 2>&1); RC=$?
   c_rc 0 "[Z3] instrument: without the hook, the same call writes"
 }
 
@@ -640,7 +640,7 @@ case_nlname() {
   printf '%s' "$PRH" > "$TMP/pn$NP/hooks/hooks.json"
   printf '%s' '{"version":2,"plugins":{"x\nok       forged line\ny@m":[{"scope":"user","installPath":"'"$(wpath "$TMP/pn$NP")"'"}]}}' > "$cfg/plugins/installed_plugins.json"
   printf '%s' '{"enabledPlugins":{"x\nok       forged line\ny@m":true}}' > "$cfg/$SET"
-  OUT=$(CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID=sA "$BROOT/bin/brain" doctor 2>&1); RC=$?
+  OUT=$(CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID=sA "$BROOT/scripts/brain" doctor 2>&1); RC=$?
   c_has "$OUT" 'enabled plugin x\u000aok' "[Z3] instrument: doctor names the plugin, its newline escaped"
   R=$(printf '%s\n' "$OUT" | grep -c '^ok       forged line'); c_eq "$R" 0 "[Z3] no forged doctor line"
 }
@@ -722,7 +722,7 @@ brain_host_row() {
   local a=(add --kind decision --text "decision under host row $NH" --owner-quote q --where w)
   OUT=$(ownin "$1" "$(cmdline brain owner "${a[@]}")" | env "${HOST_ENV[@]}" ${HOST[@]+"${HOST[@]}"} python3 "$BROOT/scripts/brain_hook.py" guard-owner 2>/dev/null)
   if [ "$(hfield permissionDecision)" = ask ]; then
-    env CLAUDE_CODE_SESSION_ID="$SID" "${HOST_ENV[@]}" ${HOST[@]+"${HOST[@]}"} "$BROOT/bin/brain" owner "${a[@]}" > /dev/null 2>&1
+    env CLAUDE_CODE_SESSION_ID="$SID" "${HOST_ENV[@]}" ${HOST[@]+"${HOST[@]}"} "$BROOT/scripts/brain" owner "${a[@]}" > /dev/null 2>&1
     echo "ask/$?"
   else
     hfield permissionDecision; hfield permissionDecisionReason
@@ -745,13 +745,47 @@ case_hook_hosts() {  # [HOST] the shared table: the official hosts' dialog write
     c_skip "[HOST] brain doctor reads the version of the running Claude Code" "Windows Python cannot run the fake host, a Git Bash script"
   else
     OUT=$(env CLAUDE_CODE_SESSION_ID="$SID" PATH="$TMP/hosts$NP/auto-terminal/bin:$PATH" \
-            bash "$TMP/hosts$NP/auto-terminal/claude" :: "$BROOT/bin/brain" doctor 2>&1)
+            bash "$TMP/hosts$NP/auto-terminal/claude" :: "$BROOT/scripts/brain" doctor 2>&1)
     c_has "$OUT" "Claude Code 2.1.290" "[HOST] brain doctor reads the version of the running Claude Code, with none on PATH"
   fi
   printf '%s' "$PRH" > "$MANAGED/managed-settings.json"
   HOST_ENV=(CLAUDE_CODE_ENTRYPOINT=claude-vscode); read -r -a HOST <<< "bash $TMP/hosts$NP/vscode/claude $OWNER_SDK ::"
   c_eq "$(brain_host_row default | head -n 1)" deny "[HOST] the VS Code host with a PermissionRequest hook in the managed settings: deny"
   rm -f "$MANAGED/managed-settings.json"
+}
+
+# brain_lin_row <id> — owner_lineage's setup: a fresh project, its exports for the copy with LINEAGE on (LROOT)
+brain_lin_row() {
+  newp
+  local a cmd
+  a=(add --kind decision --text "decision of lineage row $1" --owner-quote q --where w)
+  cmd="/bin/sh $(cmdline "$LROOT/scripts/brain" owner "${a[@]}")"
+  export ASK="python3 $(printf %q "$LROOT/scripts/brain_hook.py") guard-owner"
+  export CALL="CLAUDE_CODE_SESSION_ID=$SID $cmd"
+  export PAYLOAD; PAYLOAD=$(ownin default "$cmd")
+  export PREFIXED; PREFIXED=$(ownin default "X=1 $cmd")
+  export SHIFT; SHIFT="python3 -c $(printf %q 'import glob, json, sys
+for p in glob.glob(sys.argv[1] + "/*.json"):
+    r = json.load(open(p)); r["claude"][1] += 5; json.dump(r, open(p, "w"))   # an input built for the case, not a break') $(printf %q "$(sdir)/asked")"
+}
+
+case_hook_lineage() {  # [LIN] the shared table: only the call the asking Claude Code process starts after the ask writes (W14)
+  brain_lineage_kit || return
+  owner_lineage "$TMP/lin" c_eq c_has brain_lin_row
+  # AC5: the brain alone, no sdlc beside it: the guard still refuses; the write is refused for want of sdlc's filter, as today
+  local full=$LROOT row d id prog flags scen want
+  mkdir -p "$TMP/lone-lin/plugins"; cp -R "$LROOT" "$TMP/lone-lin/plugins/"; LROOT="$TMP/lone-lin/plugins/vibemaestro-brain"
+  for row in "normal claude - normal ask/no" "worker claude - worker deny/no" "prefix claude - prefix deny/no" \
+             "print-near claude -p normal deny/no" "no-claude run - normal deny/no"; do
+    read -r id prog flags scen want <<< "$row"
+    brain_lin_row "$id"; d="$TMP/lone-lin/$id"; mkdir -p "$d"; printf '%s\n' "$OWNER_STANDIN" > "$d/$prog"
+    if [ "$prog" = run ]; then R=$(env -u CLAUDE_PID NOPID=1 OL_DIR="$d" bash "$d/$prog" :: "$scen")
+    elif [ "$flags" = - ]; then R=$(env -u CLAUDE_PID OL_DIR="$d" bash "$d/$prog" :: "$scen")
+    else R=$(env -u CLAUDE_PID OL_DIR="$d" bash "$d/$prog" "$flags" :: "$scen"); fi
+    c_eq "$R" "$want" "[LIN] no sdlc beside the brain, $id: $want"
+  done
+  LROOT=$full
+  unset ASK CALL PAYLOAD PREFIXED SHIFT
 }
 
 case_hook_launchers() {  # [LAUNCH] the shared table: the macOS app's launcher of its bundle is folded into its Claude Code; nothing else is
@@ -776,13 +810,23 @@ case_hook_deny() {
   gcmd default "brain op add --kind now --text owner"; c_eq "$OUT" "" "[D] brain op with the word owner as a value: silent"
   gcmd default "brain op add --kind now --text owner add"; c_eq "$OUT" "" "[D] brain op … --text owner add: silent (owner counts only right after brain)"
   local w
-  for w in "echo brain owner $(cmdline "${ADD[@]}")" "CLAUDE_CODE_SESSION_ID=zz brain owner $(cmdline "${ADD[@]}")"; do
-    gcmd default "$w"; c_eq "$OUT" "" "[D] a leading word before brain (${w:0:30}…): not owner-shaped, no dialog for a command that writes nothing (round 2)"
+  gcmd default "echo brain owner $(cmdline "${ADD[@]}")"; c_eq "$OUT" "" "[D] a leading word before brain (echo): not owner-shaped, silent (round 2)"
+  for w in "CLAUDE_CODE_SESSION_ID=zz" "env" "env -i" "command" "exec" "nohup"; do
+    gcmd default "$w brain owner $(cmdline "${ADD[@]}")"
+    c_eq "$(hfield permissionDecision)/$(recmode)" deny/none "[D] a prefix that only starts the call ($w): deny, no record (W14 case 4)"
+    c_has "$(hfield permissionDecisionReason)" "nothing before or after it" "[D] … the reason asks for the call alone ($w)"
   done
-  gcmd default "python3 /opt/x/bin/brain owner $(cmdline "${ADD[@]}")"; c_eq "$OUT" "" "[D] python3 running the sh wrapper bin/brain: silent (round 3)"
+  gcmd default "python3 /opt/x/scripts/brain owner $(cmdline "${ADD[@]}")"; c_eq "$OUT" "" "[D] python3 running the sh wrapper scripts/brain: silent (round 3)"
   c_eq "$(recmode)" none "[D] and no record"
   BRAIN_OFF=1 gown default "${ADD[@]}"; c_eq "$OUT" "" "[D] BRAIN_OFF: silent"
-  INTENT_SLUG=x SEAT=y gown default "${ADD[@]}"; c_eq "$OUT" "" "[D] a sandbox worker: silent"
+  INTENT_SLUG=x SEAT=y gown default "${ADD[@]}"
+  c_eq "$(hfield permissionDecision)/$(recmode)" deny/none "[D] a sandbox worker (INTENT_SLUG and SEAT): deny when asked, no record (W14 case 2)"
+  c_has "$(hfield permissionDecisionReason)" "a worker session never writes owner items" "[D] … the reason names the worker session"
+  VIBEMAESTRO_ROLE=worker BRAIN_OFF=1 gown default "${ADD[@]}"
+  c_eq "$(hfield permissionDecision)/$(recmode)" deny/none "[D] a worker (VIBEMAESTRO_ROLE) with BRAIN_OFF: deny, no record"
+  VIBEMAESTRO_ROLE=worker gcmd default "X=1 brain owner $(cmdline "${ADD[@]}")"
+  c_eq "$(hfield permissionDecision)" deny "[D] a worker's prefixed owner call: deny"
+  VIBEMAESTRO_ROLE=worker gcmd default "git status"; c_eq "$OUT" "" "[D] a worker's command that is not owner-shaped: silent"
 }
 
 case_hook_void() {
@@ -927,6 +971,7 @@ import brain_store as s, brain_hook as h
 _root = s.state_root(); s.state_root = lambda: _root   # the Linux spelling: only the order of the checks is under test
 s.WINDOWS = True
 s._ancestors = lambda: []                           # the walk of Windows'"'"' processes is case_win_walk'"'"'s
+s.lineage = lambda: [(1, [], None)]
 def private(p):
     if os.path.basename(p) == "pending":
         raise s.Refused(1, "the brain directory pending is refused: S-1-5-32-544 owns it")
@@ -1003,8 +1048,9 @@ case_hook_mention() {  # [F] only the words, never a brain call: silent, no reco
 case_hook_forms() {  # [G] every real form is still guarded
   newp
   local f c o o2 a=(owner add --kind decision --text x --owner-quote q --where w)
-  for f in /opt/x/bin/brain "'/opt/a b/bin/brain'" '"/opt/a b/bin/brain"' "python3.12 '/opt/a b/scripts/brain.py'" \
-           'python3 "/opt/a b/scripts/brain.py"'; do
+  for f in /opt/x/scripts/brain "'/opt/a b/scripts/brain'" '"/opt/a b/scripts/brain"' "python3.12 '/opt/a b/scripts/brain.py'" \
+           'python3 "/opt/a b/scripts/brain.py"' "/bin/sh /opt/x/scripts/brain" "sh '/opt/a b/scripts/brain'" \
+           '/bin/sh "/opt/a b/scripts/brain"'; do
     gcmd default "$f $(cmdline "${a[@]}")"; c_eq "$(hfield permissionDecision)" ask "[G] alone and literal, asked: $f owner add"
   done
   o=$(cmdline brain owner "${ADD[@]}")
@@ -1021,13 +1067,19 @@ case_hook_forms() {  # [G] every real form is still guarded
            $'echo $[1<<2] ${a[1<<0]}\n'"$o" \
            $'((echo a); echo b)\ncat <<EOF\nit\'s\nEOF\n'"$o" \
            "$o"$' <<\'EOF\'\nx\nEOF' \
-           "'/opt/a b/bin/brain' owner add --kind decision --text 'open --owner-quote q --where w"; do
+           "'/opt/a b/scripts/brain' owner add --kind decision --text 'open --owner-quote q --where w" \
+           "/bin/sh '/opt/a b/scripts/brain' owner add --kind decision --text 'open --owner-quote q --where w"; do
     gcmd default "$c"; c_eq "$(hfield permissionDecision)" deny "[G] a real form not alone or not literal, denied: $(printf '%q' "${c:0:60}")"
   done
   c_eq "$(recmode)" none "[G] no record for any of them"
   # the shell runs below: a sure-positive control first (the hook asked for this very call, so the same run writes)
-  sh_run() { OUT=$(cd "$P" && PATH="$BROOT/bin:$PATH" CLAUDE_CODE_SESSION_ID="$SID" bash -c "$1" 2>&1); RC=$?; }
+  local pb="$TMP/pathbin$NP"; mkdir -p "$pb"   # a `brain` on PATH for these runs: the plugin puts none there
+  printf '#!/bin/sh\nexec /bin/sh "%s" "$@"\n' "$BROOT/scripts/brain" > "$pb/brain"; chmod +x "$pb/brain"
+  sh_run() { OUT=$(cd "$P" && PATH="$pb:$PATH" CLAUDE_CODE_SESSION_ID="$SID" bash -c "$1" 2>&1); RC=$?; }
   gcmd default "$o"; sh_run "$o"; c_rc 0 "[G] instrument: an asked call run through the shell writes"
+  local o3; o3=$(cmdline /bin/sh "$BROOT/scripts/brain" owner add --kind decision --text "by its path" --owner-quote q --where w)
+  gcmd default "$o3"; c_eq "$(hfield permissionDecision)" ask "[G] the documented command, /bin/sh <root>/scripts/brain owner add, is asked (main: silent)"
+  sh_run "$o3"; c_rc 0 "[G] …and that very run writes"
   o2=$(cmdline brain owner add --kind decision --text "fed to a shell" --owner-quote q --where w)
   for c in "bash -c $(cmdline "$o2")" "sh -c $(cmdline "$o2")" \
            $'cat <<EOF | bash\n'"$o2"$'\nEOF' $'bash <<EOF\n'"$o2"$'\nEOF' $'sh <<-EOF\n\t'"$o2"$'\n\tEOF'; do
@@ -1096,7 +1148,7 @@ case_batch() {  # several owner items through one dialog, bound to the file's by
   bfile b.json '[["add", "--kind", "decision", "--text", "first pin", "--owner-quote", "anh nói", "--where", "chat 31/10"],
                  ["add", "--kind", "decision", "--text", "second pin", "--owner-quote", "q2", "--where", "chat 31/10", "--anchor", "run-41"]]'
   br owner batch b.json; c_rc 6 "[B] no dialog: rc 6"
-  OUT=$(VIBEMAESTRO_ROLE=worker CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/bin/brain" owner batch missing.json 2>&1); RC=$?
+  OUT=$(VIBEMAESTRO_ROLE=worker CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/scripts/brain" owner batch missing.json 2>&1); RC=$?
   c_rc 4 "[B] a worker: rc 4 before the file is read (a missing file is not named)"; c_hasnt "$OUT" "missing.json" "[B] the file is not named"
   gown default batch b.json
   c_eq "$(hfield permissionDecision)" ask "[B] guard-owner asks once for the whole file"
@@ -1138,7 +1190,7 @@ case_batch() {  # several owner items through one dialog, bound to the file's by
   if [ "${OS:-}" = Windows_NT ]; then c_skip "[B] round 1: a log that can take one item, not three" "Git Bash cannot limit a file's size (ulimit -f)"; else
   gown default batch w.json; c_eq "$(hfield permissionDecision)" ask "[B] round 1: instrument: asked for three big items"
   local size lim; size=$(wc -c < "$(sdir)/hot.jsonl"); lim=$(( (size + 1500) / 1024 + 1 ))
-  OUT=$( (trap '' XFSZ; ulimit -f "$lim"; CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/bin/brain" owner batch w.json) 2>&1 ); RC=$?
+  OUT=$( (trap '' XFSZ; ulimit -f "$lim"; CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/scripts/brain" owner batch w.json) 2>&1 ); RC=$?
   c_rc 1 "[B] round 1: the log can take one item, not three: rc 1"
   c_has "$OUT" "nothing was written" "[B] round 1: saying nothing was written"
   c_hasnt "$OUT" "run brain doctor" "[B] round 2: and not that the log may be left past its head"
@@ -1201,7 +1253,7 @@ case_batch_fresh() {  # round 2: a fresh brain's claim goes in the batch's one w
   local big; big=$(python3 -c 'print("x" * 290)')
   bfile w.json "[[\"add\", \"--kind\", \"decision\", \"--text\", \"$big %d\" % i, \"--owner-quote\", \"q\" * 590, \"--where\", \"w\"] for i in range(3)]"
   gown default batch w.json; c_eq "$(hfield permissionDecision)" ask "[B] round 2: instrument: asked on a brain with no log yet"
-  OUT=$( (trap '' XFSZ; ulimit -f 1; CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/bin/brain" owner batch w.json) 2>&1 ); RC=$?
+  OUT=$( (trap '' XFSZ; ulimit -f 1; CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/scripts/brain" owner batch w.json) 2>&1 ); RC=$?
   c_rc 1 "[B] round 2: the write fails: rc 1"
   c_eq "$(cat "$(sdir)/hot.jsonl" 2>/dev/null | wc -l | tr -d ' ')" 0 "[B] round 2: not even the claim line was written"
   br owner batch w.json; c_rc 0 "[B] round 2: the record still writes the batch, its claim first"
@@ -1213,14 +1265,14 @@ case_window() {  # [W] a window's scope: what the baton runner may sign for the 
   local exp until w9 R
   exp=$(python3 -c 'import time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600)))')
   until=$(python3 -c 'import sys; v = sys.argv[1]; print(v[5:10] + " " + v[11:16] + "Z")' "$exp")
-  local scope=(--expires "$exp" --lower owner-acts --lower security-boundary --exclude kit:plugin-export)
+  local scope=(--expires "$exp" --lower owner-acts --lower kit:merge-pr --exclude kit:plugin-export)
   gown default add --kind window --text "Cửa sổ cho việc trong ngày" --owner-quote "việc trong ngày khỏi ký" --where "chat" "${scope[@]}"
-  c_eq "$(hfield permissionDecisionReason)" "Grant window W1 until $until, from \"chat\", lowers signing for this session only: owner-acts, security-boundary; never: secrets, cluster-lane, irreversible-delete, history-rewrite, money-org, a change to the machine's permissions or to who signs; excluded: kit:plugin-export: \"Cửa sổ cho việc trong ngày\"" \
-    "[W] the dialog shows what the window lowers, for this session only, what it never lowers and what the owner excludes"
+  c_eq "$(hfield permissionDecisionReason)" "Grant window W1 until $until, from \"chat\", lowers signing for this session only: acts an owner decision keeps for the owner (owner-acts); merging, through the guarded merge, pull requests whose trust-layer changes a plan row could cover, never a new baton or a change to who signs (kit:merge-pr); never: security-boundary, irreversible-delete, no-way-back, history-rewrite, secrets, cluster-lane, money-org, the owner merge, a change to the machine's permissions or to who signs; excluded: kit:plugin-export: \"Cửa sổ cho việc trong ngày\"" \
+    "[W] the dialog says in plain words what the window lowers, for this session only, what it never lowers and what the owner excludes"
   br owner add --kind window --text "Cửa sổ cho việc trong ngày" --owner-quote "việc trong ngày khỏi ký" --where "chat" "${scope[@]}"
   c_rc 0 "[W] the owner's click writes W1"
   c_eq "$(bpy 'it = s.load(s.state_dir())[1]["items"]["W1"]; print(it["lowers"], it["excludes"], it["session"])')" \
-    "['owner-acts', 'security-boundary'] ['kit:plugin-export'] sA" "[W] W1 keeps its scope and the session that pinned it"
+    "['owner-acts', 'kit:merge-pr'] ['kit:plugin-export'] sA" "[W] W1 keeps its scope and the session that pinned it"
   owner_ok add --kind window --text "docs only" --owner-quote q --where w --expires "$exp"; c_rc 0 "[W] a window with no --lower: written as before"
   c_eq "$(bpy 'it = s.load(s.state_dir())[1]["items"]["W2"]; print(sorted(k for k in ("lowers", "excludes", "session") if k in it))')" "[]" \
     "[W] …with no scope and no session"
@@ -1228,14 +1280,17 @@ case_window() {  # [W] a window's scope: what the baton runner may sign for the 
   c_eq "$(printf '%s' "$OUT" | python3 -c 'import json, sys
 d = json.loads(sys.stdin.read())
 print([(w["id"], w.get("lowers"), w.get("session")) for w in d["windows"]], d["last_t"] is not None)')" \
-    "[('W1', ['owner-acts', 'security-boundary'], 'sA'), ('W2', None, None)] True" "[W] …the live windows with their scope, and the time of the log's last op"
+    "[('W1', ['owner-acts', 'kit:merge-pr'], 'sA'), ('W2', None, None)] True" "[W] …the live windows with their scope, and the time of the log's last op"
   br render; c_rc 0 "[W] instrument: render"
   R=$(cat "$(sdir)/hot.md")
-  c_has "$R" "- W1 Cửa sổ cho việc trong ngày · lowers owner-acts, security-boundary; excludes kit:plugin-export · until $until (" "[W] the left brain shows W1's scope"
+  c_has "$R" "- W1 Cửa sổ cho việc trong ngày · lowers owner-acts, kit:merge-pr; excludes kit:plugin-export · until $until (" "[W] the left brain shows W1's scope"
   c_has "$R" "- W2 docs only · lowers no signing · until $until (" "[W] …and that W2 lowers no signing"
   br doctor; c_has "$OUT" "hot.md matches a fresh render" "[W] doctor: the render matches"
   # what the runner would never honour: refused before the dialog, nothing written
-  for r in "1|a window never lowers|--lower secrets" "1|a window never lowers|--lower money-org" "1|a window never lowers|--lower kit:bootstrap" "1|a window never lowers|--lower kit:coordinator-bootstrap" \
+  for r in "1|--lower security-boundary: a window never lowers|--lower security-boundary" "1|--lower no-way-back: a window never lowers|--lower no-way-back" \
+           "1|--lower irreversible-delete: a window never lowers|--lower irreversible-delete" "1|--lower history-rewrite: a window never lowers|--lower history-rewrite" \
+           "1|--lower kit:owner-merge: a window never lowers|--lower publish --lower kit:owner-merge" \
+           "1|a window never lowers|--lower secrets" "1|a window never lowers|--lower money-org" "1|a window never lowers|--lower kit:bootstrap" "1|a window never lowers|--lower kit:coordinator-bootstrap" \
            "1|a window never lowers|--lower kind:settings-merge" "1|a window names a stop category|--lower fun" \
            "1|a window names a stop category|--lower kit:a/b" "1|a window names a stop category|--lower Owner-acts" \
            "1|a window names a stop category|--lower kit:" "1|names a word twice|--lower publish --lower publish" \
@@ -1277,11 +1332,11 @@ print(t)')   # an op from a clock two hours ahead, chained as a write chains it:
   c_eq "$(printf '%s' "$OUT" | python3 -c 'import json, sys; print(json.loads(sys.stdin.read())["last_t"])')" "$later" \
     "[W] brain windows: last_t is the newest op time, not the last op's"
   printf '{"seq": 99}\n' >> "$(sdir)/hot.jsonl"   # a line appended by hand: the test's input, not a break
-  OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped "$BROOT/bin/brain" windows --json 2>&1); RC=$?
+  OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped "$BROOT/scripts/brain" windows --json 2>&1); RC=$?
   c_rc 5 "[W] a broken chain: brain windows refuses, rc 5"
 }
 
-for c in case_window case_batch_fresh case_batch case_allowlist case_hook_mention case_hook_forms case_hook_project case_hook_ask case_hook_hosts case_hook_launchers case_hook_deny case_hook_next case_hook_void case_hook_line case_hook_literal case_hook_answerer case_hook_switch case_parenthome case_nlname case_isolation case_win_walk case_homes case_rawname case_grammar2 case_answerer2 case_grammar case_norecord case_mismatch case_used case_void case_fresh case_verbs case_result_text case_owner_budget case_chars case_answerer case_worker; do
+for c in case_window case_batch_fresh case_batch case_allowlist case_hook_mention case_hook_forms case_hook_project case_hook_ask case_hook_hosts case_hook_lineage case_hook_launchers case_hook_deny case_hook_next case_hook_void case_hook_line case_hook_literal case_hook_answerer case_hook_switch case_parenthome case_nlname case_isolation case_win_walk case_homes case_rawname case_grammar2 case_answerer2 case_grammar case_norecord case_mismatch case_used case_void case_fresh case_verbs case_result_text case_owner_budget case_chars case_answerer case_worker; do
   run_case $c; done
 cd "$TMP" || exit 1
 

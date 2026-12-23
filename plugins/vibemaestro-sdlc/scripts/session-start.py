@@ -3,6 +3,7 @@
 (danh mục luật + lời nhắc luồng/kb/skill; the old names `loi` and `boi-canh` are still read) hoặc `index` (the repo's current-state index, when
 `current_state.inject` is on), or `subagent` (the SubagentStart hook: a short core for a subagent, which gets no SessionStart
 context). Separate hooks because the 10,000-character cap counts EACH string a hook prints. Logic ở vsdlc.py; import hỏng ở đây → rc 0 kèm cảnh báo (hookout.py)."""
+import io
 import os
 import sys
 
@@ -36,10 +37,21 @@ def with_baton_warning(emit):
     return emit_with_line
 
 
+def compact_start():
+    """True when this SessionStart is a compaction's (source `compact`); stdin is put back for session_start. A read that fails is
+    not a compaction: the hook goes on as before."""
+    try:
+        raw = sys.stdin.read()
+    except BaseException:
+        return False
+    sys.stdin = io.StringIO(raw)
+    return vsdlc.read_payload(raw).get("source") == "compact"
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "context"
     if mode == "subagent":
         sys.exit(vsdlc.run(vsdlc.subagent_start))
-    if mode in vsdlc.CORE_MODES:                    # one of the two hooks, so the line comes once
+    if mode in vsdlc.CORE_MODES and not compact_start():   # one of the two hooks, so the line comes once; not again at a compaction
         vsdlc.emit = with_baton_warning(vsdlc.emit)
     sys.exit(vsdlc.run(vsdlc.session_start, mode))

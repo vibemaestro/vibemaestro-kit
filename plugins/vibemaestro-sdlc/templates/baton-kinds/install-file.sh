@@ -3,7 +3,7 @@
 # Targets: <directory>/<the source's file name>
 # Blast: that one file; the directory's mode changes for the copy and is put back
 # Undo: removes the file only while it holds the planned bytes; the directory's mode is put back
-# Pre: the source is a readable file; the target is absent (other bytes there are refused, never overwritten); the directory is not under a .git or .claude directory, the Claude Code config directory or the vibemaestro state directory
+# Pre: the source is a readable file, not named .mcp.json; the target is absent (other bytes there are refused, never overwritten); the directory is inside the project (the nearest directory from the working directory up that holds a .git, never a home or above) and not under a .git or .claude directory, the Claude Code config directory or the vibemaestro config or state directory
 # Stops: none
 # Usage: <source file> <directory>
 # Expect: install *
@@ -14,8 +14,9 @@
 # launcher bare, one command per call: <launcher> go __NAME__.sh <args>
 # The plan carries what was read before the act: the source's sha256 and the directory's mode. The copy is mode 0444; it goes
 # through a new file mktemp makes in the directory, so no predictable name there can be a link that leads elsewhere.
-# Why `Stops: none`: an ordinary directory only. Settings, hooks, the launcher and the baton state (a .git or .claude directory,
-# the Claude Code config directory, the vibemaestro state directory) are a security boundary: this kind refuses them, and such a
+# Why `Stops: none`: an ordinary directory of the project only. Anywhere outside the project, settings, hooks, the project's MCP
+# servers (.mcp.json), the launcher, the baton state and the vibemaestro config (a .git or .claude directory, the Claude Code
+# config directory, the vibemaestro config and state directories) are a security boundary: this kind refuses them, and such a
 # copy is a baton of its own with Stops: security-boundary, which the owner signs.
 # `kind:install-file` keeps its positional arguments (`# Usage:`). A copy meant to be kept with `baton pack` declares
 # `# Params:` instead, reads its values in a block of `P_<KEY>="$<n>"` lines and declares Targets as `{key}` patterns.
@@ -68,20 +69,65 @@ sha_of() { python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv
 mode_of() { python3 -I -c 'import os,stat,sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode))[2:])' "$1"; }
 # real_path — links resolved, in lower case: a case-insensitive file system (macOS) reads .CLAUDE as .claude
 real_path() { python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]).lower())' "$1"; }
-# guarded — the directory (links resolved, case folded) is a security boundary this kind does not cross
+# account_home — the home of the password database: the caller sets HOME, not this
+account_home() {
+  python3 -I -c 'import os
+try:
+    import pwd
+    print(pwd.getpwuid(os.getuid()).pw_dir)
+except Exception:
+    print(os.path.expanduser("~"))'
+}
+# project_top — the project, links resolved: the nearest directory from the working directory up that holds a .git (git's
+# location variables and a core.worktree would name another one); empty when there is none, or when it is HOME, the account's
+# home or above one (a dotfiles repository)
+project_top() {
+  python3 -I -c 'import os, sys
+d = os.path.realpath(os.getcwd())
+while not os.path.lexists(os.path.join(d, ".git")):
+    if os.path.dirname(d) == d:
+        sys.exit()
+    d = os.path.dirname(d)
+for h in sys.argv[1:]:
+    h = os.path.realpath(h).lower() if os.path.isabs(h) else ""
+    if h and (h + os.sep).startswith(d.lower().rstrip(os.sep) + os.sep):
+        sys.exit()
+print(d)' "${HOME:-}" "$ACCOUNT_HOME"
+}
+ACCOUNT_HOME=$(account_home)
+TOP=$(project_top)
+# guarded — the directory (links resolved, case folded) is a security boundary this kind does not cross. In a checkout at
+# <repo>/.claude/worktrees/<name> only the part below it is read for a .git or .claude, so it is a project like another; a .git
+# planted anywhere else under .git or .claude makes no project there
 guarded() {
-  local d top
+  local d top base
   d=$(real_path "$DIR")
+  top=$(printf '%s' "$TOP" | tr '[:upper:]' '[:lower:]')
+  base=${top%/.claude/worktrees/*}
+  if [ -n "$top" ] && [ "$base/.claude/worktrees/${top##*/}" = "$top" ]; then
+    case "$base/" in
+      */.git/* | */.claude/*) ;;
+      *) case "$d/" in "$top"/*) d=${d#"$top"} ;; esac ;;
+    esac
+  fi
   case "$d/" in
     */.git/* | */.claude/*) return 0 ;;
   esac
-  for top in "$CLAUDE_DIR" "$STATE_BASE/vibemaestro"; do
+  d=$(real_path "$DIR")
+  for top in "$CLAUDE_DIR" "$STATE_BASE/vibemaestro" "${XDG_CONFIG_HOME:-${HOME:-}/.config}/vibemaestro" \
+    "${HOME:-}/.config/vibemaestro" "$ACCOUNT_HOME/.config/vibemaestro"; do
     top=$(real_path "$top")
     case "$d/" in
       "$top"/*) return 0 ;;
     esac
   done
   return 1
+}
+# outside — the directory (links resolved, case kept: a case-sensitive disk holds proj and PROJ apart) is not inside the project
+outside() {
+  [ -n "$TOP" ] || return 0
+  case "$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$DIR")/" in "${TOP%/}"/*) return 1 ;; esac
+  return 0
 }
 holds_src() { [ -f "$DEST" ] && [ ! -L "$DEST" ] && [ "$(sha_of "$DEST")" = "$(sha_of "$SRC")" ]; }
 # with_dir_writable <command…> — the directory writable for one command, its mode put back whatever the command did
@@ -120,8 +166,17 @@ act() {
     return 3
   fi
   if guarded; then
-    echo "REFUSE $DIR is under a .git or .claude directory, the Claude Code config or the baton state: a security boundary," \
-      "a baton of its own with Stops: security-boundary" >&2
+    echo "REFUSE $DIR is under a .git or .claude directory, the Claude Code config, the vibemaestro config or the baton state:" \
+      "a security boundary, a baton of its own with Stops: security-boundary" >&2
+    return 3
+  fi
+  if outside; then
+    echo "REFUSE $DIR is outside the project directory (the nearest one up from the working directory that holds a .git, never a home or above):" \
+      "a write there is a baton of its own with Stops: security-boundary" >&2
+    return 3
+  fi
+  if [ "$(basename "$SRC" | tr '[:upper:]' '[:lower:]')" = .mcp.json ]; then
+    echo "REFUSE $DEST is .mcp.json, the project's MCP servers: a security boundary, a baton of its own with Stops: security-boundary" >&2
     return 3
   fi
   if holds_src; then

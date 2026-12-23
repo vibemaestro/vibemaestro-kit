@@ -9,6 +9,11 @@
 # python.org installs; each is used only if it is Python 3.8+.
 # No Python: exit 0, so no hook blocks an edit only because Python is missing; the one command with --say tells the session why.
 # The same file is in vibemaestro-sdlc and vibemaestro-brain (each plugin is installed on its own); tests/test-pyrun.sh keeps them equal.
+# An install that turned this file's line ends into CRLF (Claude Code desktop on Windows syncs them so) left `do\r` that sh cannot
+# parse: exit 2, which blocks every prompt. Then cr holds x\r, and the next line, its own \r inside the trailing comment, runs the
+# file again with the CRs removed (no extra process when the file is LF).
+cr=x
+[ "$cr" = x ] || exec /bin/sh -c "$(tr -d '\r' <"$0")" "$0" "$@" #
 say=0
 if [ "${1:-}" = --say ]; then say=1; shift; fi
 script="${0%/*/*}/$1"; shift

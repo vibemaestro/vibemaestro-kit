@@ -18,6 +18,7 @@
 #   [W] the file changed between the plan and the write: refused, nothing written, the step still unused
 #   [U] undo after the write: the bytes back, the step free again (a new run uses it)
 #   [P] the engine finds the brain's log where vibemaestro-brain keeps it, from the project and from a linked worktree of it
+#       and in a folder that became a repository after the owner's step was written
 #   [X] attacks: an older step after a newer one for the code (its marker deleted by hand): refused; remove of a line that holds
 #       the code but is not `- [S14] text`: refused; a line holding U+2028 is never split; a FIFO in the file's place: refused
 #       at once; a newer demote of the code with no SOUL line kills the older add step; a FIFO at the lock path does not
@@ -188,6 +189,15 @@ fam_path() {
   eq "$(logdir "$M/wt")" "$(logdir)" "[P] …which is the project's one brain"
 }
 
+fam_pregit() {
+  machine; rm -rf "$M/proj/.git"                 # a plain folder: the brain's log is keyed by the folder (not a break)
+  step add S14 "one owner"
+  git_ -C "$M/proj" init -q -b main               # the folder becomes a repository (the kit's quiet save, or git init)
+  eq "$(cd "$M/proj" && cenv HOME="$M/home" XDG_STATE_HOME="$M/state" python3 -c 'import sys, os; sys.path.insert(0, sys.argv[1]); import soul_line as g; print(g.brain_dir(os.getcwd()))' "$MP/gates")" \
+     "$(logdir)" "[P] a folder that became a repository: the engine's log place is still the brain's"
+  eq "$(go_ S14 add "one owner")" 0 "[P] …and the owner's step written before git init is found: rc 0"
+}
+
 fam_attack() {
   local s
   machine; step add S14 "one owner"; eq "$(go_ S14 add "one owner")" 0 "[X] the owner's add: rc 0"
@@ -231,6 +241,6 @@ PY
 }
 
 echo "== kit:soul-line =="
-fam_add; fam_refused; fam_remove; fam_moved; fam_undo; fam_path; fam_attack
+fam_add; fam_refused; fam_remove; fam_moved; fam_undo; fam_path; fam_pregit; fam_attack
 eq "$(tree_hash "$SRC_ROOT")" "$H0" "the repository tree is unchanged by the suite"
 summary

@@ -8,19 +8,22 @@
 # reads it (`brain windows --json` of the brain installed beside the sdlc copy) at each coordinator-auto signature and run. A world
 # is an installed sdlc copy, a copy of the real brain and a dependent plugin of kit batons beside it in a registry, a git project W
 # and mode auto; the brain's dialog record is written as its guard writes it, then the owner's command runs.
-#   [replay]    a day's work under W1 (lowers owner-acts and security-boundary): kit:plugin-export and kit:owner-merge (a fake GitHub) are
-#               signed coordinator-auto under W1, `go: ok … — window W1`; a secret entry (kit:vault-put-text, Stops secrets) stops
-#               for the owner, exit 8
+#   [replay]    a day's work under W1 (lowers owner-acts and publish): kit:plugin-export is signed coordinator-auto under W1,
+#               `go: ok … — window W1`; the owner merge (kit:owner-merge, a fake GitHub) and a secret entry (kit:vault-put-text,
+#               Stops secrets) stop for the owner, exit 8
 #   [trace]     the spent record names W1, the sign and run lines of log.tsv name the signer coordinator-auto@W1, log --digest
 #               lists the runs under window W1 and counts them as coordinator-auto
 #   [session]   the session that pinned W1 again (a resume, --continue or a compaction keeps the id; from another directory):
 #               lowered; after /clear, after --fork-session (a new id), with no id: exit 8
 #   [floor]     Stops mixing owner-acts and secrets; kit:plugin-install (it changes the machine's permissions); a session baton
-#               declaring security-boundary whose argument names a Claude Code settings file; a kit the window excludes; a category
-#               it does not lower: exit 8, the card's window line names why
-#   [floor-merge] an owner merge of a PR that changes a WINDOW_FLOOR_PATHS file (a rename's old name too; one of two PRs; files
-#               that cannot be read): exit 8 naming it; a PR that only adds a baton: merged under the window
-#   [named]     a window naming kit:owner-merge alone lowers that baton and no other
+#               declaring security-boundary, its argument a Claude Code settings file or harmless; a kit the window excludes; a
+#               category it does not lower: exit 8, the card's window line names why
+#   [never]     a window whose scope holds the words a signature is always asked again for (security-boundary, irreversible-delete,
+#               no-way-back, history-rewrite) and kit:owner-merge, as a brain of before the rule pinned it: each such baton exit 8
+#               naming the word, the owner merge exit 8 and nothing merged; what the window may lower still runs under it
+#   [named]     a window naming kit:plugin-export alone lowers that baton and no other
+#   [main]      a window serves the call the main session typed alone in a Bash call, as the plugin's hook saw it: a subagent's
+#               call, one after the session's next Bash call, one wrapped or with a variable in its words: exit 8, nothing ran
 #   [ended]     closed by the session, unpinned by the owner, expired, mode manual, a worker session, a broken brain chain: exit 8;
 #               closed between sign and run: the run refused, nothing ran, the signature kept
 #   [clock]     a clock behind the newest log line reads no window; a window from the future, over 24 hours, imported, of another
@@ -62,13 +65,16 @@ chmod +x "$GHB/gh"; PATH="$GHB:$PATH"; export PATH
 H1=1111111111111111111111111111111111111111
 BT_OUT="$TMP/bt.out"; SID=s-coord; C=""; S=""; D=""; W=""; ST=""; RC=""; BT_ENV=(MERGE_GUARD_RETRY_WAIT_S=0); N=0
 
-# mkkit <plugin dir> <name> <Stops> — the fixture kit (kit:fixture-kit) under that name and Stops: new bytes, an input, not a break
+# mkkit <plugin dir> <name> <Stops> [launcher] — the fixture kit (kit:fixture-kit) under that name and Stops: new bytes, an
+# input, not a break. With a launcher (an absolute path), its act first makes a baton call of its own (go kit:plugin-export
+# <file>.in x, its output in <file>.log): a call the main session did not type
 mkkit() {
-  python3 - "$KD_FIX/batons/fixture-kit.sh" "$1/batons/$2.sh" "$2" "$3" <<'PY'
+  python3 - "$KD_FIX/batons/fixture-kit.sh" "$1/batons/$2.sh" "$2" "$3" "${4:-}" <<'PY'
 import sys
-src, dst, name, stops = sys.argv[1:5]
+src, dst, name, stops, launcher = sys.argv[1:6]
 t = open(src).read()
-for old, new in (("kit:fixture-kit", "kit:" + name), ("\n# Stops: none\n", "\n# Stops: %s\n" % stops)):
+inner = [("put_text() { ", "put_text() { '%s' go kit:plugin-export \"$DEST.in\" x > \"$DEST.log\" 2>&1 || true; " % launcher)]
+for old, new in [("kit:fixture-kit", "kit:" + name), ("\n# Stops: none\n", "\n# Stops: %s\n" % stops)] + (inner if launcher else []):
     if old not in t:
         sys.exit("mkkit: %r is not in the fixture" % old)
     t = t.replace(old, new)
@@ -86,8 +92,11 @@ if sys.argv[4]:
 json.dump({"version": 2, "plugins": ids}, open(sys.argv[1], "w"))
 PY
 }
-# bt <dir> <baton args...> — rc of the installed copy's baton from <dir> as session SID (plus BT_ENV); output in $BT_OUT
-bt() {
+# bt <dir> <baton args...> — rc of the installed copy's baton from <dir> as session SID (plus BT_ENV), a call the main session
+# typed alone in a Bash call: the plugin's hook sees it first (BATON_ASK_AGENT=<id>: as a subagent's call); output in $BT_OUT
+bt() { typed "$S" "$1" "$ST" "$SID" "${@:2}"; bt_raw "$@"; }
+# bt_raw <dir> <baton args...> — bt for a call the hook did not see so (the case shows the hook what it would see, or nothing)
+bt_raw() {
   local d=$1; shift
   ( cd "$d" && cenv XDG_STATE_HOME="$ST" CLAUDE_CODE_SESSION_ID="$SID" ${BT_ENV[@]+"${BT_ENV[@]}"} python3 "$S/scripts/baton.py" "$@" ) \
     > "$BT_OUT" 2>&1; echo $?
@@ -97,7 +106,7 @@ btc() { capped bt "$@"; }
 out() { cat "$BT_OUT"; }
 bdir() { printf '%s' "$ST/vibemaestro/baton"; }
 # bw <brain args...> — the brain of BROOT from W as session SID, in the world's state; OUT and RC
-bw() { OUT=$(cd "$W" && cenv XDG_STATE_HOME="$ST" CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/bin/brain" "$@" 2>&1); RC=$?; }
+bw() { OUT=$(cd "$W" && cenv XDG_STATE_HOME="$ST" CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/scripts/brain" "$@" 2>&1); RC=$?; }
 # bpy_w <python on s> — code with the brain's store imported as s, from W as session SID
 bpy_w() { (cd "$W" && cenv XDG_STATE_HOME="$ST" CLAUDE_CODE_SESSION_ID="$SID" python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import brain_store as s
 $1" "$BROOT/scripts" "${@:2}"); }
@@ -107,7 +116,7 @@ at() { python3 -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", t
 # window <args after the expiry…> — W<n> pinned by the owner for session SID, until a day ahead less a minute
 window() { pin add --kind window --text "the day's work, no infrastructure or secret entry" --owner-quote "q" --where "chat" \
              --expires "$(at 86340)" "$@"; }
-owner_mode() { mode_asked "$S" "$W" "$ST" "$SID" "$@" >/dev/null; bt "$W" mode "$@" >/dev/null; }
+owner_mode() { mode_asked "$S" "$W" "$ST" "$SID" "$@" >/dev/null; bt_raw "$W" mode "$@" >/dev/null; }
 # wset <python statement over w> — change the fake GitHub's world (the test's input, not a break)
 wset() { python3 -c 'import json, sys; p = sys.argv[1]; w = json.load(open(p)); exec(sys.argv[2]); json.dump(w, open(p, "w"))' "$TMP/world.json" "$@" \
             || bad "wset: the world was not changed: $1"; }
@@ -129,7 +138,7 @@ world() {
   python3 - "$TMP/world.json" "$H1" <<'PY'
 import json, sys
 w = {"prs": {"o/r#1": {"state": "OPEN", "isDraft": False, "head": sys.argv[2], "mergeable": "MERGEABLE", "base": "main",
-                         "files": ["plugins/vibemaestro-sdlc/batons/new-kit.sh"], "added": ["plugins/vibemaestro-sdlc/batons/new-kit.sh"]}},
+                         "files": [".github/workflows/ci.yml"]}},     # a denied path: the guard's owner reason
      "checks": {"o/r@" + sys.argv[2]: [["bash tests/run-all.sh", "2026-11-17T01:00:00Z", "completed", "success"],
                                        ["signing-rules", "2026-11-17T01:00:00Z", "completed", "success"]]}}
 json.dump(w, open(sys.argv[1], "w"))
@@ -137,15 +146,15 @@ PY
   : > "$TMP/merges.log"
 }
 
-fam_replay() {  # [replay] a day's work under W1: the export and the owner merge sign under it, the secret entry waits
+fam_replay() {  # [replay] a day's work under W1: the export signs under it, the owner merge and the secret entry wait
   local T=replay f
-  world; window --lower owner-acts --lower security-boundary; eq "$RC" 0 "[$T] the owner pins W1 (lowers owner-acts, security-boundary)"
+  world; window --lower owner-acts --lower publish; eq "$RC" 0 "[$T] the owner pins W1 (lowers owner-acts, publish)"
   nf; f=$F; eq "$(bt "$W" go kit:plugin-export "$f" "the day's export")" 0 "[$T] go kit:plugin-export (Stops owner-acts): rc 0, no owner dialog"
   has "$(out)" "go: ok — 1 write — " "[$T] …one ok line"; has "$(out)" " — window W1" "[$T] …naming the window"
   eq "$(created "$f")" created "[$T] …the export ran"
-  eq "$(bt "$W" go kit:owner-merge o/r 1 "$H1")" 0 "[$T] go kit:owner-merge, the owner merge of the day (Stops security-boundary, owner-acts): rc 0"
-  has "$(out)" " — window W1" "[$T] …under W1"
-  eq "$(cat "$TMP/merges.log")" "merge o/r#1 match $H1 admin no" "[$T] …one squash merge, pinned to the head"
+  eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] go kit:owner-merge, the owner merge of the day: exit 8, the owner signs"
+  eq "$(wline)" "a window never lowers kit:owner-merge" "[$T] …the card says the window never lowers the owner merge"
+  eq "$(cat "$TMP/merges.log")" "" "[$T] …nothing merged"
   nf; f=$F; eq "$(btc "$W" go kit:vault-put-text "$f" "a secret")" 8 "[$T] go kit:vault-put-text (Stops secrets): exit 8, the owner signs"
   eq "$(wline)" "a window never lowers secrets" "[$T] …the card says the window never lowers secrets"
   eq "$(created "$f")" absent "[$T] …nothing ran"
@@ -161,8 +170,8 @@ fam_trace() {  # [trace] the record, the log and the digest name the window
   eq "$(awk -F'\t' '$8 == "coordinator-auto@W1" {print $2 "/" $10}' "$(bdir)/log.tsv" | sort | uniq -c | tr -s ' ' | sed 's/^ //' | tr '\n' ';')" \
      "2 run-start/-;2 run/ok;2 sign/signed;" "[$T] log.tsv: each sign, run-start and run line names the signer coordinator-auto@W1"
   bt "$W" log --tail 3 >/dev/null; has "$(out)" "coordinator-auto@W1" "[$T] baton log shows it"
-  bt "$W" log --digest >/dev/null
-  has "$(out)" "window W1 of the brain: 2 act(s) signed coordinator-auto under it" "[$T] log --digest: the runs under window W1"
+  bt "$W" log --digest --full >/dev/null
+  has "$(out)" "window W1 of the brain: 2 act(s) signed coordinator-auto under it" "[$T] log --digest --full: the runs under window W1"
   has "$(out)" "signers: coordinator-auto 2" "[$T] …counted as coordinator-auto"
 }
 
@@ -183,7 +192,7 @@ fam_session() {  # [session] only the session that pinned the window
 
 fam_floor() {  # [floor] never lowered, whatever the window says
   local T=floor f
-  world; window --lower owner-acts --lower security-boundary --lower publish --exclude kit:note-publish
+  world; window --lower owner-acts --lower publish --exclude kit:note-publish
   nf; f=$F; eq "$(btc "$W" go kit:mixed-entry "$f" x)" 8 "[$T] Stops owner-acts, secrets: exit 8"
   eq "$(wline)" "a window never lowers secrets" "[$T] …named"
   nf; f=$F; eq "$(btc "$W" go kit:plugin-install "$f" x)" 8 "[$T] kit:plugin-install (owner-acts, security-boundary): exit 8"
@@ -199,7 +208,7 @@ fam_floor() {  # [floor] never lowered, whatever the window says
   sed -i 's/^# Stops: none$/# Stops: security-boundary/' "$W/sb-entry.sh"   # its declared Stops: an input, not a break
   eq "$(btc "$W" go "$W/sb-entry.sh" "dest=$W/plain")" 8 \
      "[$T] a session baton declaring security-boundary, its value harmless (its body could write the settings): exit 8"
-  eq "$(wline)" "a window never lowers security-boundary of a baton that is not a kit: (it may change the machine's permissions)" "[$T] …named"
+  eq "$(wline)" "a window never lowers security-boundary" "[$T] …named"
   eq "$(created "$W/plain/x")" absent "[$T] …nothing written"
   nf; f=$F; eq "$(btc "$W" go kit:note-publish "$f" x)" 8 "[$T] a kit the window excludes: exit 8"
   eq "$(wline)" "W1 excludes kit:note-publish" "[$T] …named"
@@ -208,78 +217,56 @@ fam_floor() {  # [floor] never lowered, whatever the window says
   eq "$(wline)" "W1 does not lower publish" "[$T] …named"
 }
 
-fam_floor_merge() {  # [floor-merge] an owner merge of a PR that changes the signing floor is never lowered; any other still is
-  local T=floor-merge H2=2222222222222222222222222222222222222222 f seal
-  world; window --lower owner-acts --lower security-boundary
-  wset 'w["prs"]["o/r#1"]["files"] = ["plugins/vibemaestro-sdlc/scripts/baton.py"]'
-  eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] a PR that changes the runner, under W1: exit 8, the owner merges"
-  eq "$(wline)" "a window never lowers an owner merge of o/r#1: it changes plugins/vibemaestro-sdlc/scripts/baton.py, which decides who signs" \
-     "[$T] …the card says why"
-  eq "$(cat "$TMP/merges.log")" "" "[$T] …nothing merged"
-  wset 'w["prs"]["o/r#1"]["files"] = ["plugins/vibemaestro-sdlc/batons/new-kit.sh", ".github/workflows/signing-rules.yml"]'
-  eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] a PR that adds a baton and changes the signing-rules job: exit 8"
-  eq "$(wline)" "a window never lowers an owner merge of o/r#1: it changes .github/workflows/signing-rules.yml, which decides who signs" "[$T] …named"
-  wset 'w["prs"]["o/r#1"]["files"] = ["plugins/vibemaestro-sdlc/scripts/runner.py"]; w["prs"]["o/r#1"]["renamed"] = {"plugins/vibemaestro-sdlc/scripts/runner.py": "plugins/vibemaestro-sdlc/scripts/baton-guard.py"}'
-  eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] a PR that renames the owner's dialog guard away: exit 8"
-  eq "$(wline)" "a window never lowers an owner merge of o/r#1: it changes plugins/vibemaestro-sdlc/scripts/baton-guard.py, which decides who signs" \
-     "[$T] …named by its old name"
-  wset 'w["prs"]["o/r#1"]["files"] = ["plugins/vibemaestro-sdlc/batons/new-kit.sh"]; w["prs"]["o/r#1"].pop("renamed"); w["prs"]["o/r#1"]["files_fail"] = True'
-  eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] the PR's files cannot be read: exit 8"
-  has "$(wline)" "the changed files of o/r#1 cannot be read" "[$T] …named"
-  wset 'w["prs"]["o/r#1"].pop("files_fail"); w["prs"]["o/q#2"] = dict(w["prs"]["o/r#1"], head="'"$H2"'", files=[".vibemaestro/sdlc.json"]); w["checks"]["o/q@'"$H2"'"] = w["checks"]["o/r@'"$H1"'"]'
-  eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1" o/q 2 "$H2")" 8 "[$T] two PRs in one call, the second changes the merge config: exit 8"
-  eq "$(wline)" "a window never lowers an owner merge of o/q#2: it changes .vibemaestro/sdlc.json, which decides who signs" "[$T] …named"
-  eq "$(cat "$TMP/merges.log")" "" "[$T] …nothing merged by any of these"
-  for f in plugins/vibemaestro-brain/scripts/pyrun.sh plugins/vibemaestro-brain/scripts/brain_host.py plugins/vibemaestro-sdlc/gates/baton.py; do
-    wset 'w["prs"]["o/r#1"]["files"] = ["'"$f"'"]'
-    eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] a PR that changes $f: exit 8"
-    eq "$(wline)" "a window never lowers an owner merge of o/r#1: it changes $f, which decides who signs" "[$T] …named"
+fam_never() {  # [never] the words a signature is always asked again for, and the owner merge: no window lowers them
+  local T=never X f w
+  world; X=$(fresh); window_brain "$X"; reg "$X"
+  # W1 as a brain of before the rule pinned it, which today's brain refuses to pin: what the brain answered is the input, not a break
+  window_says "$X" "$SID" "owner-acts security-boundary irreversible-delete no-way-back history-rewrite kit:owner-merge"
+  nf; f=$F; eq "$(bt "$W" go kit:plugin-export "$f" x)" 0 "[$T] under that window, kit:plugin-export (Stops owner-acts): rc 0"
+  has "$(out)" " — window W1" "[$T] …under W1"
+  for w in security-boundary irreversible-delete no-way-back history-rewrite; do
+    mkkit "$D" "never-$w" "owner-acts, $w"            # a new kit with these Stops, the case's input: not a break
+    nf; f=$F; eq "$(btc "$W" go "kit:never-$w" "$f" x)" 8 "[$T] a kit with Stops owner-acts, $w, both in the window's scope: exit 8"
+    eq "$(wline)" "a window never lowers $w" "[$T] …the card names $w"; eq "$(created "$f")" absent "[$T] …nothing ran"
   done
-  for c in 'edited|"plugins/vibemaestro-sdlc/batons/merge-pr.sh"|plugins/vibemaestro-sdlc/batons/merge-pr.sh' \
-           'removed|"plugins/vibemaestro-sdlc/batons/old-kit.sh"], "removed": ["plugins/vibemaestro-sdlc/batons/old-kit.sh"|plugins/vibemaestro-sdlc/batons/old-kit.sh' \
-           'renamed|"plugins/vibemaestro-sdlc/templates/baton-kinds/kind-b.sh"], "renamed": {"plugins/vibemaestro-sdlc/templates/baton-kinds/kind-b.sh": "plugins/vibemaestro-sdlc/templates/baton-kinds/kind-a.sh"}, "x": [|plugins/vibemaestro-sdlc/templates/baton-kinds/kind-a.sh, plugins/vibemaestro-sdlc/templates/baton-kinds/kind-b.sh' \
-           'vendored-gate|".vibemaestro/gates/signing_rules.py"|.vibemaestro/gates/signing_rules.py' \
-           'repo-config|".vibemaestro/values.yaml"|.vibemaestro/values.yaml'; do
-    IFS='|' read -r what files named <<<"$c"
-    wset 'q = w["prs"]["o/r#1"]; [q.pop(k, None) for k in ("renamed", "removed", "x")]; q.update(json.loads("{\"files\": [" + sys.argv[3] + "]}"))' "$files"
-    eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] a PR with a $what file: exit 8"
-    eq "$(wline)" "a window never lowers an owner merge of o/r#1: it changes $named, which decides who signs" "[$T] …named"
-  done
-  wset 'q = w["prs"]["o/r#1"]; [q.pop(k, None) for k in ("renamed", "removed", "x")]'
-  wset 'w["prs"]["o/r#1"]["files"] = ["plugins/vibemaestro-sdlc/batons/new-kit.sh", "plugins/vibemaestro-sdlc/scripts/baton.py"]; w["prs"]["o/r#1"]["pages"] = 2'
-  eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] the floor file on the second page of the file list: exit 8"
-  has "$(wline)" "it changes plugins/vibemaestro-sdlc/scripts/baton.py" "[$T] …named"
-  wset 'w["prs"]["o/r#1"]["files"] = ["plugins/vibemaestro-sdlc/batons/new-kit.sh"]; w["prs"]["o/r#1"]["page_junk"] = "{}"'
-  eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] a page that is not a list of files after a good one: exit 8"
-  has "$(wline)" "the changed files of o/r#1 cannot be read" "[$T] …named"
-  wset 'w["prs"]["o/r#1"]["page_junk"] = "[{\"status\": \"added\"}]"'
-  eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] a page holding a file with no name: exit 8"
-  has "$(wline)" "the changed files of o/r#1 cannot be read" "[$T] …named"
-  wset 'w["prs"]["o/r#1"].pop("page_junk"); w["prs"]["o/r#1"].pop("pages"); w["prs"]["o/r#1"]["files"] = ["docs/f%d.md" % k for k in range(3000)]'
-  eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] 3000 files, where GitHub stops listing: exit 8, the list may be cut"
-  has "$(wline)" "GitHub's cap: the list may be cut" "[$T] …named"
-  wset 'w["prs"]["o/r#1"]["files"] = ["plugins/vibemaestro-sdlc/batons/new-kit.sh"]'
-  bt "$W" rehearse kit:owner-merge o/r 1 "$H1" >/dev/null; seal=$(sed -n 's/^seal \([^ ]*\) .*/\1/p' "$BT_OUT")
-  eq "$(bt "$W" sign --by coordinator-auto --seal "${seal:-none}" kit:owner-merge o/r 1 "$H1")" 0 "[$T] sign --by coordinator-auto, the PR adding a baton only: rc 0"
-  wset 'w["prs"]["o/r#1"]["files"] = ["plugins/vibemaestro-sdlc/batons/new-kit.sh", ".vibemaestro/sdlc.json"]'
-  eq "$(btc "$W" run kit:owner-merge o/r 1 "$H1")" 3 "[$T] the PR then changes the merge config: run refused, rc 3"
-  has "$(out)" "window W1, which it was signed under, does not cover it now: a window never lowers an owner merge of o/r#1: it changes .vibemaestro/sdlc.json" "[$T] …named"
+  eq "$(btc "$W" go kit:owner-merge o/r 1 "$H1")" 8 "[$T] go kit:owner-merge, the window naming it and its Stops: exit 8"
+  eq "$(wline)" "a window never lowers kit:owner-merge" "[$T] …the card names it"
   eq "$(cat "$TMP/merges.log")" "" "[$T] …nothing merged"
-  wset 'w["prs"]["o/r#1"]["files"] = ["plugins/vibemaestro-sdlc/batons/new-kit.sh"]'
-  wset 'w["checks"]["o/r@'"$H1"'"][1][3] = "failure"'   # signing-rules red on the PR: a new baton is an owner merge
-  eq "$(bt "$W" go kit:owner-merge o/r 1 "$H1" --accept-red signing-rules)" 0 \
-     "[$T] a PR that only adds a baton, signing-rules red and accepted: rc 0, under the window"
-  has "$(out)" " — window W1" "[$T] …signed coordinator-auto@W1"
-  eq "$(cat "$TMP/merges.log")" "merge o/r#1 match $H1 admin no" "[$T] …merged"
 }
 
 fam_named() {  # [named] a kit baton by name
   local T=named f
-  world; window --lower kit:owner-merge
-  eq "$(bt "$W" go kit:owner-merge o/r 1 "$H1")" 0 "[$T] a window naming kit:owner-merge: go kit:owner-merge rc 0"
+  world; window --lower kit:plugin-export
+  nf; f=$F; eq "$(bt "$W" go kit:plugin-export "$f" x)" 0 "[$T] a window naming kit:plugin-export: go kit:plugin-export rc 0"
   has "$(out)" " — window W1" "[$T] …under W1"
-  nf; f=$F; eq "$(btc "$W" go kit:plugin-export "$f" x)" 8 "[$T] …and no other baton: kit:plugin-export exit 8"
-  eq "$(wline)" "W1 does not lower owner-acts" "[$T] …named"
+  nf; f=$F; eq "$(btc "$W" go kit:note-publish "$f" x)" 8 "[$T] …and no other baton: kit:note-publish exit 8"
+  eq "$(wline)" "W1 does not lower publish" "[$T] …named"; eq "$(created "$f")" absent "[$T] …nothing ran"
+}
+
+fam_main() {  # [main] only the call the main session typed alone in a Bash call, as the hook saw it, is lowered
+  local T=main f why="the main session did not type this very call itself"
+  world; window --lower owner-acts
+  nf; f=$F; eq "$(BATON_ASK_AGENT=agent-1 btc "$W" go kit:plugin-export "$f" x)" 8 "[$T] a subagent's call (the hook input names it): exit 8"
+  has "$(wline)" "$why" "[$T] …the card says why"; eq "$(created "$f")" absent "[$T] …nothing ran"
+  typed "$S" "$W" "$ST" "$SID" go kit:plugin-export "$f" x
+  eq "$(BATON_ASK_AGENT=agent-1 btc "$W" go kit:plugin-export "$f" x)" 8 "[$T] the main session typed those words, a subagent then calls them: exit 8"
+  has "$(wline)" "$why" "[$T] …named"; eq "$(created "$f")" absent "[$T] …nothing ran"
+  typed "$S" "$W" "$ST" "$SID" go kit:plugin-export "$f" x; guard_cmd "$S" "$W" "$ST" "$SID" "bash later.sh" >/dev/null
+  eq "$(capped bt_raw "$W" go kit:plugin-export "$f" x)" 8 "[$T] the words run after the session's next Bash call (a script holding them): exit 8"
+  has "$(wline)" "$why" "[$T] …named"; eq "$(created "$f")" absent "[$T] …nothing ran"
+  guard_cmd "$S" "$W" "$ST" "$SID" "cd $W && python3 $S/scripts/baton.py go kit:plugin-export $f x" >/dev/null
+  eq "$(capped bt_raw "$W" go kit:plugin-export "$f" x)" 8 "[$T] the call behind a cd in its Bash call: exit 8"
+  has "$(wline)" "$why" "[$T] …named"
+  guard_cmd "$S" "$W" "$ST" "$SID" "python3 $S/scripts/baton.py go kit:plugin-export \$F x" >/dev/null
+  eq "$(capped bt_raw "$W" go kit:plugin-export "$f" x)" 8 "[$T] a variable in the words the hook saw: exit 8"
+  has "$(wline)" "$why" "[$T] …named"; eq "$(created "$f")" absent "[$T] …nothing ran"
+  eq "$(bt "$W" go kit:plugin-export "$f" x)" 0 "[$T] the main session's own call, alone in its Bash call: rc 0"
+  has "$(out)" " — window W1" "[$T] …under W1"; eq "$(created "$f")" created "[$T] …it ran"
+  printf '#!/bin/sh\nexec python3 "%s/scripts/baton.py" "$@"\n' "$S" > "$W/launcher"; chmod +x "$W/launcher"
+  mkkit "$D" nest owner-acts "$W/launcher"; nf; f=$F
+  eq "$(bt "$W" go kit:nest "$f" x)" 0 "[$T] a kit whose script makes a baton call of its own, typed by the main session: rc 0"
+  eq "$(created "$f")/$(created "$f.in")" created/absent "[$T] …it ran, and the call inside its script did not: only the call typed is served"
+  has "$(cat "$f.log" 2>/dev/null)" "window: not lowered: $why" "[$T] …the inner call's card says why"
 }
 
 fam_ended() {  # [ended] a window that ended, or a call it never reaches, signs as with no window
@@ -364,11 +351,12 @@ fam_lists() {  # [lists] the brain's copy of the window's lists: it refuses befo
   eq "$(python3 -c 'import sys; sys.path[:0] = [sys.argv[1] + "/scripts", sys.argv[2] + "/scripts"]
 import brain_store as s, baton as b
 print(s.WINDOW_NEVER == b.WINDOW_NEVER, s.WINDOW_NEVER_BATONS == b.WINDOW_NEVER_BATONS, s.WINDOW_LIFE_MAX == b.WINDOW_LIFE_MAX,
+      s.SIGN_AGAIN_STOPS == b.SIGN_AGAIN_STOPS, set(b.SIGN_AGAIN_STOPS) <= set(b.WINDOW_NEVER), "kit:owner-merge" in b.WINDOW_NEVER_BATONS,
       set(s.WINDOW_LOWERS) | set(s.WINDOW_NEVER) == set(b.STOP_WORDS), not set(s.WINDOW_LOWERS) & set(s.WINDOW_NEVER),
       all("kit:" + o in b.WINDOW_NEVER_BATONS for o, n in b.KIT_ALIASES.items() if "kit:" + n in b.WINDOW_NEVER_BATONS))' "$BROOT" "$PLUGIN")" \
-    "True True True True True True" "[lists] the brain's window lists are the runner's, every stop word is lowerable or never, an old kit name too"
+    "True True True True True True True True True" "[lists] the brain's window lists are the runner's, the sign-again words and the owner merge are never lowered, every stop word is lowerable or never, an old kit name too"
 }
 
-for f in fam_lists fam_forge fam_replay fam_trace fam_session fam_floor fam_floor_merge fam_named fam_ended fam_clock fam_same; do echo "== $f"; "$f"; done
+for f in fam_lists fam_forge fam_replay fam_trace fam_session fam_floor fam_never fam_named fam_main fam_ended fam_clock fam_same; do echo "== $f"; "$f"; done
 eq "$(tree_hash "$SRC_ROOT")" "$H0" "the checkout is untouched"
 echo; summary

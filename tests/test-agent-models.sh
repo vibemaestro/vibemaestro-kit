@@ -6,7 +6,8 @@
 #
 # A block of a skill or rule (one list item or one paragraph; frontmatter and code fences are skipped) that mentions spawning an agent must name an `agents.*` key of the config contract
 # or a model alias next to the word `model`, so a new skill cannot silently drop the choice. Every `agents.*` key a skill or rule
-# names must exist in the loader defaults, and the defaults must be one alias per job (review opus, search haiku, worker sonnet).
+# names must exist in the loader defaults, and the defaults must be one alias per job (review opus, search haiku, worker opus). A block
+# that speaks of a review step and names the worker or search key is red: every round and the fix check run on agents.review_model.
 # The checker runs on the real plugin, then on copies with one planted skill each: a spawn with no model must go red.
 # =============================================================================
 set -uo pipefail
@@ -40,6 +41,16 @@ NOT_SPAWN = (
     # a GitHub workflow_dispatch run, the kit baton that makes one: no agent
     "`kit:workflow-dispatch` dispatches one `workflow_dispatch` run of a workflow of a private repository, on a branch:",
     "<launcher> go kit:workflow-dispatch --repo <owner/name> --workflow <file.yml> --ref <branch> [--input <key>=<value>]...",
+    # whom a window serves: no agent is started
+    "a subagent gets neither a window nor `go --row`.",
+)
+# a review step (a round, a re-review, the fix check) runs on agents.review_model: a block that speaks of review and names the worker or
+# search key is red, unless the key sits in a listed sentence that gives each job its own key
+REVIEW = re.compile(r"\breview|\bfix check", re.I)
+CHEAP = re.compile(r"\bagents\.(?:worker|search)_model\b")
+REVIEW_OK = (
+    "`agents.worker_model` for execution, `agents.search_model` for a read-only search, `agents.review_model` for the fresh-context review.",
+    "get agents.worker_model` (and `agents.review_model` for the review)",
 )
 used = set()
 KEY = re.compile(r"\bagents\.([a-z_]+)\b")
@@ -96,6 +107,13 @@ for f in files:
             if k not in defaults:
                 print("%s:%d: names agents.%s, which is not a key of the config contract" % (rel, start, k))
         said = " ".join(text.split())
+        rest = said
+        for phrase in REVIEW_OK:
+            if phrase in rest:
+                used.add(phrase)
+                rest = rest.replace(phrase, "")
+        if REVIEW.search(KEY.sub("", rest)) and CHEAP.search(rest):                 # the key agents.review_model is no review step
+            print("%s:%d: a review step names %s: every round and the fix check run on agents.review_model" % (rel, start, CHEAP.search(rest).group(0)))
         for phrase in NOT_SPAWN:
             if phrase in said:
                 used.add(phrase)
@@ -105,9 +123,9 @@ for f in files:
         spawns += 1
         if not (any(k in defaults for k in KEY.findall(text)) or (re.search(r"\bmodel\b", text) and ALIAS.search(text))):
             print("%s:%d: spawns an agent without naming its model (an agents.* key or a model alias)" % (rel, start))
-for phrase in NOT_SPAWN:
+for phrase in NOT_SPAWN + REVIEW_OK:
     if phrase not in used:
-        print("NOT_SPAWN: no block has the listed sentence any more (drop it from the allowlist): %s" % phrase)
+        print("%s: no block has the listed sentence any more (drop it from that allowlist): %s" % ("NOT_SPAWN" if phrase in NOT_SPAWN else "REVIEW_OK", phrase))
 print("spawn-blocks %d files %d" % (spawns, len(files)))
 '
 check() { python3 -I -B -c "$CHECKER" "$1"; }
@@ -125,7 +143,7 @@ green_on() {  # green_on <copy> <label>
   empty "$(viol "$o")" "$2"
 }
 plugin_copy() { local d="$TMP/$1"; mkdir -p "$d"; cp -R "$PLUGIN/skills" "$PLUGIN/rules" "$PLUGIN/scripts" "$d/"; printf '%s' "$d"; }
-add_extra_skill() {  # add_extra_skill <copy> <body> — one more skill in the copy
+add_extra_skill() {  # add_extra_skill <copy> <body> — one more skill in the copy: the checker's input, not a break
   mkdir -p "$1/skills/planted"
   printf -- '---\nname: planted\ndescription: "Use when: a test plants it"\n---\n\n# planted\n\n%s\n' "$2" > "$1/skills/planted/SKILL.md"
 }
@@ -154,7 +172,7 @@ empty "$(grep -oE '`(opus|sonnet|haiku)`' "$PLUGIN/rules/before-ready.instructio
 has "$(cat "$PLUGIN/rules/before-ready.instructions.md")" 'may run its review on `fable`' "the ready rule says a high-risk change may review on fable"
 
 echo "== defaults: one alias per job =="
-eq "$(cd "$TMP" && python3 "$PLUGIN/scripts/sdlc_config.py" get agents --root "$TMP")" '{"review_model": "opus", "search_model": "haiku", "worker_model": "sonnet"}' "no config: review opus, search haiku, worker sonnet"
+eq "$(cd "$TMP" && python3 "$PLUGIN/scripts/sdlc_config.py" get agents --root "$TMP")" '{"review_model": "opus", "search_model": "haiku", "worker_model": "opus"}' "no config: review opus, search haiku, worker opus (no Sonnet writes code)"
 eq "$(python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import sdlc_config as C; print(" ".join(C.MODEL_ALIASES))' "$PLUGIN/scripts")" "fable opus sonnet haiku" "the aliases are the four the Agent tool accepts, strongest first; no dated id"
 
 echo "== planted skills: the checker must go red =="
@@ -164,6 +182,10 @@ d=$(plugin_copy subagent-vi); add_extra_skill "$d" "- Đọc nhiều file thì g
 red_has "$d" "skills/planted/SKILL.md:" "a Vietnamese 'giao agent' with no model goes red"
 d=$(plugin_copy unknown-key); add_extra_skill "$d" "1. Spawn a planning subagent on \`agents.plan_model\`."
 red_has "$d" "agents.plan_model" "a skill that names a key the config contract lacks goes red"
+d=$(plugin_copy cheap-review); add_extra_skill "$d" "1. Re-review a small fix on \`agents.worker_model\`."
+red_has "$d" "a review step names agents.worker_model" "a skill that re-reviews a fix on the worker model goes red"
+d=$(plugin_copy search-review); add_extra_skill "$d" "1. Run the fix check on \`agents.search_model\`."
+red_has "$d" "a review step names agents.search_model" "a fix check on the search model goes red"
 d=$(plugin_copy other-item); add_extra_skill "$d" "1. Spawn a review agent on \`agents.review_model\`.
 2. Then spawn a search agent over the repo."
 red_has "$d" "skills/planted/SKILL.md:" "a second list item that spawns without a model goes red although the first names one"

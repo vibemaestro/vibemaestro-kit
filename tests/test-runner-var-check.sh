@@ -86,7 +86,7 @@ fam_set() { PLX=$1; local d
   one_report V1 "the variable is in the repo list"
   has "$OUT" "runner variable CI_RUNNER: set (repo)" "[V1b] …and it says where"
   eq "$(n_of WARNING)" 0 "[V1c] …no WARNING"; eq "$(n_of skipped)" 0 "[V1d] …no skip line"
-  [ -f "$d/.github/workflows/pr-title.yml" ] && ok "[V1e] …the install itself happened" || bad "[V1e] the workflows were not written"
+  [ -f "$d/.github/workflows/pr-gates.yml" ] && ok "[V1e] …the install itself happened" || bad "[V1e] the workflows were not written"
   d=$(mk_repo); ig "$d" "names:A" "names:B,CI_RUNNER"
   one_report V2 "the variable is only in the organization list"; has "$OUT" "set (organization)" "[V2b] …said as organization"
   eq "$(n_of WARNING)" 0 "[V2c] …no WARNING"
@@ -118,7 +118,7 @@ fam_unset() { PLX=$1; local d
   has "$OUT" "gh variable set CI_RUNNER" "[U1d] …says what to set"
   has "$OUT" "minutes are locked" "[U1e] …says why it matters"
   eq "$(n_of skipped)" 0 "[U1f] …it is not a skip"
-  [ -f "$d/.github/workflows/pr-title.yml" ] && ok "[U1g] …the install itself happened" || bad "[U1g] the workflows were not written"
+  [ -f "$d/.github/workflows/pr-gates.yml" ] && ok "[U1g] …the install itself happened" || bad "[U1g] the workflows were not written"
   d=$(mk_repo); ig "$d" "names:" "names:"
   eq "$(n_of '^WARNING')" 1 "[U2] two empty lists: a WARNING"; eq "$RC" 0 "[U2b] …rc 0"
   d=$(mk_repo); ig "$d" "names:X" "names:" --runner-default "self-hosted only"
@@ -175,7 +175,7 @@ fam_cannot() { PLX=$1; local d code
   done
   d=$(mk_repo); ig "$d" "deep" "names:"
   one_report E9 "gh answers with JSON nested far deeper than a parser can follow"; has "$OUT" "not JSON" "[E9b] …said as not JSON, not as a crash"
-  eq "$(n_of WARNING)" 0 "[E9c] …no WARNING"; [ -f "$d/.github/workflows/pr-title.yml" ] && ok "[E9d] …the install itself happened" || bad "[E9d] the workflows were not written"
+  eq "$(n_of WARNING)" 0 "[E9c] …no WARNING"; [ -f "$d/.github/workflows/pr-gates.yml" ] && ok "[E9d] …the install itself happened" || bad "[E9d] the workflows were not written"
   # a `gh` that is a file of the repo is never run, whatever PATH holds
   d=$(mk_repo); printf '#!/bin/sh\n: > planted\necho "{\\"variables\\": [{\\"name\\": \\"CI_RUNNER\\", \\"value\\": \\"x\\"}]}"\n' > "$d/gh"; chmod +x "$d/gh"
   OUT=$(cd "$TMP" && cenv PATH=":$(bare_path nogh)" python3 "$PLX/scripts/install_gates.py" --root "$d" 2>&1 < "$TMP/stdin-file"); RC=$?
@@ -201,7 +201,7 @@ fam_cannot() { PLX=$1; local d code
   OUT=$(cenv PATH="$(bare_path nogh)" python3 "$PLX/scripts/install_gates.py" --root "$d" 2>&1 < "$TMP/stdin-file"); RC=$?
   one_report E8 "gh is not on PATH"; eq "$(n_of '^install-gates: runner variable check skipped')" 1 "[E8b] …one skip line"
   has "$OUT" "gh is not installed" "[E8c] …that says gh is missing"; eq "$(n_of WARNING)" 0 "[E8d] …no WARNING"
-  [ -f "$d/.github/workflows/pr-title.yml" ] && ok "[E8e] …the install itself happened" || bad "[E8e] the workflows were not written"
+  [ -f "$d/.github/workflows/pr-gates.yml" ] && ok "[E8e] …the install itself happened" || bad "[E8e] the workflows were not written"
 }
 
 fam_call() { PLX=$1; local d

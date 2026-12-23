@@ -35,12 +35,18 @@
 #       as by hand), at most every 10 minutes, its outcome or refusal logged once; another session, BRAIN_OFF, no gh: nothing;
 #       a gh not logged in or hanging is never waited on
 #   [t] a session whose start ran an older brain logs `session-format` at its next brain command (the
-#       note-format hook, on `Bash(brain *)` only), once, and doctor stops warning about it; one with no brain command keeps it
+#       note-format hook, on `Bash(*brain*)` only: the command by its path), once, and doctor stops warning about it; one with no brain command keeps it
 #   [v] link: closes added to a live item in place (same id, format 8; a URL stored as owner/name¤N), six in a row spend no
 #       retirement budget (a sixth close still refused); a closed, superseded, unknown, owner, trap or fact item, a bad, control,
 #       overlong, repeated, third, 404 or already merged anchor refused with the log unchanged; a queued item refused before any
 #       lookup; the linked anchor merged after the link closes the item, one merged before it (linked unchecked) never does; a log holding an op this brain does not know is refused, unchanged (as an older brain meets `link`);
 #       doctor names a session started on format 7
+#   [w] a session item closes on the full links of its text and anchors, no closes needed (a URL too), only once every one that
+#       counts is done; a link done before it first appeared in the chain neither closes nor blocks, unless it is the only
+#       kind; a bare number, more than 4 links, another host, a dot segment, ¤0, ten digits, a full-width sign: never read;
+#       other kinds and the left brain never close on their text; six at once: held, close-linked closes them; context-only
+#       items are no burst; a context link merged into another branch is context; doctor names a text link that would close;
+#       session items come last, so ten blocked ones do not push a Next item past close-linked's 40 keys
 # =============================================================================
 set -uo pipefail
 if [ -z "${BRAIN_SUITE_REEXEC:-}" ]; then
@@ -643,8 +649,8 @@ for sid in ('reloaded-one', 'stale-two'):
   local bash_in
   bash_in() { python3 -c 'import json, sys; print(json.dumps({"session_id": sys.argv[1], "cwd": sys.argv[2], "hook_event_name": "PreToolUse",
       "tool_name": "Bash", "tool_input": {"command": sys.argv[3]}, "permission_mode": "default"}))' "$@"; }
-  hk note-format "$(bash_in reloaded-one "$P" "brain doctor")"
-  c_eq "$RC|$OUT|$ERR" "0||" "[t] note-format on a brain command of the reloaded session: silent"
+  hk note-format "$(bash_in reloaded-one "$P" "/bin/sh '$BROOT/scripts/brain' doctor")"
+  c_eq "$RC|$OUT|$ERR" "0||" "[t] note-format on the brain command (by its path, through sh) of the reloaded session: silent"
   hk note-format "$(bash_in stale-two "$P" "ls -la")"
   br doctor
   c_hasnt "$OUT" "session reloaded" "[t] the reloaded session's brain command clears its warning"
@@ -655,8 +661,8 @@ for sid in ('reloaded-one', 'stale-two'):
   hk note-format "$(bash_in sA "$P" "brain doctor")"
   c_eq "$(eplines session-format | grep -c '"sA"')" 0 "[t] a session whose start already carries this format logs nothing"
   c_eq "$(python3 -c 'import json, sys; h = json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]
-print([e["if"] for g in h for e in g["hooks"] if e["command"].endswith(" note-format")])' "$BROOT/hooks/hooks.json")" "['Bash(brain *)']" \
-    "[t] hooks.json runs note-format on a brain command only"
+print([e["if"] for g in h for e in g["hooks"] if e["command"].endswith(" note-format")])' "$BROOT/hooks/hooks.json")" "['Bash(*brain*)']" \
+    "[t] hooks.json runs note-format on a command that names brain, its path included (main: Bash(brain *), a bare brain only)"
 }
 
 case_prompt() {  # in the writer's session, a prompt starts close-linked in the background, at most every 10 min
@@ -989,9 +995,74 @@ with s.locked(d):
   c_eq "$(sums)" "$before" "[v] the log is unchanged"
 }
 
+# --- [w] -----------------------------------------------------------------------------------------------------------------------
+case_session() {
+  # a session item closes on a full link of its text or anchors, with no closes; the op records what closed it
+  np; seed "S1@$C20;text=kit-foo: works on acme/app¤5" "S2@$C20;anchors=acme/app¤6;text=kit-bar" \
+           "S3@$C20;text=kit-baz: $GH/acme/app/$PL/9 in review" "S4@$C20;text=kit-qux: works on acme/app¤7 and acme/app¤8"
+  pr 'acme/app¤5' merged "$A21"; pr 'acme/app¤6' merged "$A21"; pr 'acme/app¤9' merged "$A21"
+  pr 'acme/app¤7' merged "$A21"; pr 'acme/app¤8' open
+  start compact
+  c_eq "$(status_of S1) $(status_of S2) $(status_of S3) $(status_of S4)" "closed closed closed live" \
+       "[w] a link in the text, an anchor and a URL close a session item without closes; one open link of two keeps it"
+  c_eq "$(autonote)" "auto-closed now: S1 (acme/app¤5 merged 10-21), S2 (acme/app¤6 merged 10-21), S3 (acme/app¤9 merged 10-21)" \
+       "[w] the note names each close"
+  c_eq "$(grep -F '"id":"S1"' "$(sdir)/hot.jsonl" | grep -F link-close | bpy 'import json, sys; print(json.loads(sys.stdin.read())["anchors"])')" \
+       "[{'anchor': 'acme/app¤5', 'at': '$A21', 'sha': '0123456789ab', 'state': 'merged'}]" "[w] the op records the link, its merge and commit"
+  c_eq "$(bpy 'print(len(s.load(s.state_dir())[1]["retirements"]))')" 0 "[w] the retirement budget is not spent"
+  # only links already done when the item was written: context, the item stays, close-linked says why
+  np; seed "S1@$A22;text=acme/app¤5 merged, now on the docs"; pr 'acme/app¤5' merged "$A21"
+  start compact; c_eq "$(status_of S1) $(nlinks)" "live 0" "[w] a link merged before the item was written: no close"
+  br op close-linked; c_has "$OUT" "skipped S1: acme/app¤5 done $A21, before S1 was written" "[w] close-linked says why"
+  # mixed: a link done before it appeared neither closes nor blocks; the other decides
+  np; seed "S1@$C20;text=acme/app¤5 merged, next acme/app¤7"; pr 'acme/app¤5' merged "$B19"; pr 'acme/app¤7' open
+  start compact; c_eq "$(status_of S1) $(nlinks)" "live 0" "[w] mixed, the later link open: no close"
+  pr 'acme/app¤7' merged "$A21"; age_cache 700; start compact
+  c_eq "$(status_of S1)" closed "[w] mixed, the later link merged after it appeared: closes"
+  c_eq "$(opf 'o["anchors"][0]["anchor"], len(o["anchors"])')" "('acme/app¤7', 1)" "[w] the op names only the link that counted"
+  # the chain: a link first named before the merge, the item superseded after it, still names it: closes
+  np; seed "S1@$M20;text=working on acme/app¤5" "S2@$A22;text=acme/app¤5 merged, wrap up;sup=S1"; pr 'acme/app¤5' merged "$A21"
+  start compact; c_eq "$(status_of S2)" closed "[w] a link first named in the chain before the merge: the live item closes"
+  # never read: a bare number, more than 4 links, a hostile or look-alike link; never closed: other kinds, the left brain
+  np; seed "S1@$C20;text=kit-foo: PR ¤6 merged"; pr 'acme/app¤6' merged "$A21"
+  start compact; c_eq "$(status_of S1) $(ncalls)" "live 0" "[w] a bare number in the text: no lookup, no close"
+  np; seed "S1@$C20;text=acme/app¤1 acme/app¤2 acme/app¤3 acme/app¤4 acme/app¤5"
+  local i; for i in 1 2 3 4 5; do pr "acme/app¤$i" merged "$A21"; done
+  start compact; c_eq "$(status_of S1) $(ncalls)" "live 0" "[w] five links: never looked up, never closed"
+  br op close-linked; c_has "$OUT" "no live Now, Next, session or queue item names a closes anchor" "[w] nor by close-linked"
+  np; seed "S1@$C20;text=see https://evil.example/acme/app/$PL/5 owner/../x¤5 acme/app¤0 acme/app¤12345678901 acme/app＃5"
+  start compact; c_eq "$(status_of S1) $(ncalls)" "live 0" "[w] another host, a dot segment, ¤0, ten digits, a full-width sign: never read"
+  np; seed "X1@$C20;text=acme/app¤5" "N1@$C20;text=acme/app¤5" "R1@$C20;text=acme/app¤5" "D1@$C20;text=acme/app¤5"
+  pr 'acme/app¤5' merged "$A21"
+  start compact; c_eq "$(status_of X1) $(status_of N1) $(status_of R1) $(status_of D1) $(nlinks)" "live live live live 0" \
+       "[w] Next, Now, request and a pin naming the link only in their text: never closed"
+  # six at once: SessionStart holds the burst, close-linked closes all six
+  np; for i in 1 2 3 4 5 6; do seed "S$i@$C20;text=works on acme/app¤$i"; pr "acme/app¤$i" merged "$A21"; done
+  start compact; c_eq "$(nlinks)" 0 "[w] six session items at once: none closes at SessionStart"
+  c_has "$(autonote)" "auto-close held: 6 items at once" "[w] the held note"
+  br op close-linked; c_eq "$(nlinks)" 6 "[w] close-linked closes all six"
+  # items whose links are all context never close, so they are no burst: the one that can close still does
+  np; for i in 1 2 3 4 5 6; do seed "S$i@$A22;text=acme/app¤$i merged, now on the docs"; pr "acme/app¤$i" merged "$A21"; done
+  seed "S7@$C20;text=works on acme/app¤7"; pr 'acme/app¤7' merged "$A21"
+  start compact
+  c_eq "$(status_of S7) $(status_of S1) $(nlinks)" "closed live 1" "[w] six context-only items and one closable: no burst, the one closes"
+  c_hasnt "$(autonote)" "held" "[w] and no held note"
+  # a context link merged into another branch is context too; the other link decides
+  np; seed "S1@$C20;text=acme/app¤5 merged into dev, next acme/app¤7"; pr 'acme/app¤5' merged "$B19" dev; pr 'acme/app¤7' merged "$A21"
+  start compact; c_eq "$(status_of S1)" closed "[w] a context link merged into another branch neither closes nor blocks"
+  # session items come after other kinds: ten that stay open with 4 links each do not push a Next item past close-linked's 40 keys
+  np; local j; for i in 1 2 3 4 5 6 7 8 9 10; do
+    seed "S$i@$C20;text=on acme/s$i¤1 acme/s$i¤2 acme/s$i¤3 acme/s$i¤4"; for j in 1 2 3 4; do pr "acme/s$i¤$j" open; done; done
+  seed "X1@$C20;closes=acme/app¤999"; pr 'acme/app¤999' merged "$A21"
+  br op close-linked; c_has "$OUT" "closed X1 (merged acme/app¤999 $D21)" "[w] close-linked: ten blocked session items do not starve a Next item"
+  # doctor looks a session item's text links up and says what would close
+  np; seed "S1@$C20;text=works on acme/app¤5"; pr 'acme/app¤5' merged "$A21"
+  br doctor; c_has "$OUT" "would close: S1 acme/app¤5 merged $D21" "[w] doctor: a text link that would close is named"
+}
+
 echo "== cases =="
 for c in case_close case_noclose case_time case_plain case_two case_pins case_writer case_burst case_write case_kinds case_cache \
-         case_op case_note case_rotation case_doctor case_argv case_size case_io case_starve case_reload case_prompt case_link; do run_case $c; done
+         case_op case_note case_rotation case_doctor case_argv case_size case_io case_starve case_reload case_prompt case_link case_session; do run_case $c; done
 cd "$TMP" || exit 1
 
 summary

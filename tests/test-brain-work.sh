@@ -493,13 +493,33 @@ s._write_file(p, json.dumps({"session": "sA", "source": "compact", "t": time.tim
   c_has "$S1" "hot memory was not injected" "[l] a broken log: string 1 warns"
   c_eq "$SL|$SR" "|" "[l] the other strings print nothing"
   c_eq "$([ $((t1 - t0)) -le "$fast" ] && echo fast)" fast "[l] and do not wait for a hand-over ($((t1 - t0)) s)"
-  # a write holding the store lock: SessionStart reads under the lock, so it waits for the write and shows it
-  np; seed "S1@$C20;text=before the write"
-  (CLAUDE_CODE_SESSION_ID=sA BRAIN_TEST=1 BRAIN_TEST_PAUSE_MS=500 "$BROOT/bin/brain" op add --kind session --text "written during the start" >/dev/null 2>&1) &
-  local wp=$!; sleep 0.2; startall; wait "$wp"
+  # a write holding the store lock: SessionStart reads under the lock, so it waits for the write and shows it. Each side waits on
+  # a state: the start begins once the writer holds the lock; the write lands 0.3 s after string 1 removed the last start's
+  # hand-overs, its last step before it reads (one that does not wait has read by then; the brain waits 1 s). String 1 alone:
+  # the strings that wait for a hand-over would take or hold open the file the writer watches
+  np; seed "S1@$C20;text=before the write"; one session-start
+  CLAUDE_CODE_SESSION_ID=sA python3 -c 'import glob, os, runpy, sys, time
+scripts, held = sys.argv[1:]; sys.path.insert(0, scripts); import brain_store as s
+last, = glob.glob(os.path.join(s.state_dir(), "starts", "*.14.json"))   # the last one string 1 removes; none: an error, no write, red
+def pause():                                        # the writer, its lock taken
+    t0 = time.time(); open(held, "w").close()
+    while os.path.exists(last):
+        if time.time() > t0 + 30: sys.exit("nothing written: string 1 did not come to read in 30 s")
+        time.sleep(0.01)
+    t1, unlock = time.time(), s.unlock
+    def timed(fd):
+        unlock(fd); print("lock held %.1f s, %.1f s of it after string 1 came to read" % (time.time() - t0, time.time() - t1))
+    s.unlock = timed; time.sleep(0.3)
+s.test_pause = pause
+sys.argv = ["brain", "op", "add", "--kind", "session", "--text", "written during the start"]
+runpy.run_path(os.path.join(scripts, "brain.py"), run_name="__main__")' "$BROOT/scripts" "$TMP/held$NP" > "$TMP/hold$NP" 2>&1 &
+  local wp=$!
+  for i in $(seq 1 600); do [ -e "$TMP/held$NP" ] && break; sleep 0.05; done
+  one session-start; wait "$wp"
   c_eq "$RC" 0 "[l] a SessionStart during a write: rc 0"
-  c_has "$SR" "- S2 written during the start" "[l] it waits for the write that holds the lock, and shows it"
-  c_hasnt "$S1" "not injected" "[l] and no broken-log warning"
+  c_has "$(cd "$(sdir)/starts" && cat ./*.2.json)" "- S2 written during the start" \
+        "[l] it waits for the write that holds the lock, and shows it (the writer: $(tr '\n' ' ' < "$TMP/hold$NP"))"
+  c_hasnt "$OUT" "not injected" "[l] and no broken-log warning"
   # a lock held past LOCK_WAIT (a writer stuck): the read goes on without it, and every string comes
   rm -f "$TMP/held$NP"
   python3 -c 'import os, sys, time; sys.path.insert(0, sys.argv[3]); import brain_store as s

@@ -28,120 +28,45 @@ import sdlc_config as C  # noqa: E402
 from hookout import (PLUGIN_NAME, config_short_note, config_short_warn, config_note_text, config_warn_text, emit, forget_reminders,  # noqa: E402,F401
                      marked, marker_name, once, scope_id, session_dir, session_key, short_warn, warn_text)
 
-# ── hằng số ────────────────────────────────────────────────────────────────────
-CORE_NAME = "workflow-core.instructions.md"   # lõi quy trình: giao nguyên văn lúc mở phiên
-COORDINATED_NAME = "coordinated-work.instructions.md"   # delivered after the core only in a coordinated session
-PLUGIN_SKILLS = ("init-kb", "intake", "brainstorm", "spec", "plan", "ship")  # chỉ được nhắc khi thư mục skill CÓ MẶT (A7)
-FLOW_ORDER = ("intake", "brainstorm", "spec", "plan", "ship")  # chuỗi lời nhắc luồng ở repo app, theo thứ tự làm
-# (skill trùng việc của một plugin quy trình bên thứ ba → skill thay thế của ta): câu "không dùng X" chỉ có khi skill thay thế vừa kiểm là có mặt (A7)
-PROCESS_SWAP = (("brainstorming", "brainstorm"), ("writing-plans", "plan"),
-                ("finishing-a-development-branch", "ship"))
-SANDBOX_ENV = ("INTENT_SLUG", "SEAT")                  # cả hai cùng có = phiên worker (in_sandbox); deprecated, leaves in the next release
-ROLE_ENV = ("VIBEMAESTRO_ROLE", "worker")             # the worker switch: this variable holding exactly this value (in_sandbox)
-OLD_PAIR_NOTE = ("Deprecated: this session is a worker session because INTENT_SLUG and SEAT are both set; that signal leaves "
-                 "vibemaestro-sdlc in the next release. Whatever starts the session should set VIBEMAESTRO_ROLE=worker.")
-OLD_PAIR_SYS = "vibemaestro-sdlc: deprecated worker signal INTENT_SLUG + SEAT (leaves in the next release); set VIBEMAESTRO_ROLE=worker"
-
-# Trần nội dung MỖI chuỗi hook in ra là 10.000 ký tự (tài liệu hooks: "capped at 10,000 characters …
-# each string measured on its own"). Giữ dưới 9.000 để chừa biên; ký tự tiếng Việt có dấu đếm theo ký tự.
-BUDGET = 9000
-GIT_TIMEOUT = 3
-UNKNOWN_TTL = 300      # seconds a "could not tell" of the behind-origin check is reused in a session (repo_upstream)
-
-
-# ── tiện ích nhỏ ───────────────────────────────────────────────────────────────
-def read_text(path):
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read()
-    except OSError:
-        return None
-
-
-def git_out(cwd, *args):
-    """stdout đã strip nếu rc 0, None ở mọi nhánh lỗi (git thiếu, treo, repo lạ)."""
-    try:
-        r = subprocess.run(("git", "-C", cwd) + args, capture_output=True, text=True, encoding="utf-8", errors="surrogateescape",
-                           timeout=GIT_TIMEOUT)   # git prints paths in UTF-8, whatever the system's code page
-    except Exception:
-        return None
-    return r.stdout.strip() if r.returncode == 0 else None
-
-
-def in_git_work_tree(cwd):
-    """`cwd` is inside a git work tree: `git rev-parse --is-inside-work-tree` prints `true`. Git missing, failing or timing out,
-    a bare repository and the inside of `.git` all count as outside: there is no repository flow to follow there."""
-    return git_out(cwd, "rev-parse", "--is-inside-work-tree") == "true"
-
-
-def read_payload(raw):
-    try:
-        d = json.loads(raw)
-        return d if isinstance(d, dict) else {}
-    except Exception:
-        return {}
+# The definitions that left this file live in vsdlc_parts/ (domain/: fixed values, no input or output; app/: the rest),
+# imported back under the names they had here. No module of the package reads this file. What stays: plugin_root (it
+# reads __file__), every definition that reads emit (session-start.py sets it on this module after the load), the three
+# that take a module as a value (_cache_read, _read_index, label_rows) and every definition that reads one of those.
+from vsdlc_parts.domain.constants import (  # noqa: E402,F401
+    CORE_NAME, COORDINATED_NAME, PLUGIN_SKILLS, FLOW_ORDER, PROCESS_SWAP, SANDBOX_ENV, ROLE_ENV, OLD_PAIR_NOTE, OLD_PAIR_SYS,
+    BUDGET, GIT_TIMEOUT, UNKNOWN_TTL, PACK_LINES_MAX, PACK_CHARS_MAX, EVERYDAY_CORE, MODE_WHY, MODE_CHANGE, BATON_RULE,
+    LAUNCHER_NAMES, LAUNCHER_SUBS, SHELL_OP_CHARS, SHELLS, WRAPPERS, KEYWORDS, ASSIGNMENT, PYTHON, QUOTED_DELIM, BARE_DELIM,
+    PACK_WARN_MAX, SCAFFOLD_BRANCH, SCAFFOLD_BRANCH_OLD, SCAFFOLD_PROBE, SCAFFOLD_ON_BRANCH, UPSTREAM_HAS_KB,
+    SKILLS_NOT_LISTED, INDEX_SOURCES, HOOK_CAP, LABELS_MAX, LABELS_AFTER, INDEX_MAX_READ, COMPARE_MAX_READ, CORE_MODES,
+    GIT_MISSING, READ_ONLY_AGENTS, SUBAGENT_CORE, SUBAGENT_MAX, INIT_PROMPT, BRAIN_TIMEOUT, INIT_HEAD, INIT_KB_STEP,
+    INIT_BRAIN_STEP
+)
+from vsdlc_parts.app.basics import (  # noqa: E402,F401
+    read_text, git_out, in_git_work_tree, read_payload, plugin_problems, _path_str, session_folder, project_root, hook_state,
+    with_warn
+)
+from vsdlc_parts.app.upstream import _cache_write, upstream_line, fetch_age, _plural, behind_warning  # noqa: E402,F401
+from vsdlc_parts.app.pretool import (  # noqa: E402,F401
+    _rule_path, _stale, _rule_line, _marked, _slow_key, _match, _oneline, _short, _cap_packs, _more_line, _seen, _project,
+    _size_note, _is_page, _path_rules, pages_for_path
+)
+from vsdlc_parts.app.index import index_injects, _short_mark, index_warning, render_labels  # noqa: E402,F401
+from vsdlc_parts.app.launcher import (  # noqa: E402,F401
+    _shell_scan, _segments, _call_in, _launcher_call, _wrapped_call, _go_script_word, stdin_go, launcher_trap
+)
+from vsdlc_parts.app.session import (  # noqa: E402,F401
+    strip_front, fit, coordinated_session, session_core, catalogue, notes_reminder, pack_warnings, render_catalogue,
+    upstream_has_kb, upstream_kb_ref, scaffold_ref, kb_missing, kb_elsewhere, old_pair, in_sandbox, old_pair_note,
+    brain_missing
+)
+from vsdlc_parts.app.mode import session_mode, everyday_rules, everyday_core  # noqa: E402,F401
+from vsdlc_parts.app.subagent import subagent_core  # noqa: E402,F401
 
 
 def plugin_root():
     """Thư mục plugin: biến `CLAUDE_PLUGIN_ROOT` (Claude Code đặt cho hook) hoặc vị trí của chính file này."""
     root = os.environ.get("CLAUDE_PLUGIN_ROOT", "").strip()
     return os.path.abspath(root) if root else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def plugin_problems(root):
-    """Lý do bộ luật của plugin không dùng được; rỗng = dùng được. Plugin hỏng khi cài (thiếu rules/, thiếu lõi)."""
-    out = []
-    if not os.path.isdir(os.path.join(root, R.RULES_DIR)):
-        out.append("the plugin lacks the directory %s/: %s" % (R.RULES_DIR, os.path.join(root, R.RULES_DIR)))
-    elif not os.path.isfile(os.path.join(root, R.RULES_DIR, CORE_NAME)):
-        out.append("the plugin lacks the process core %s/%s" % (R.RULES_DIR, CORE_NAME))
-    return out
-
-
-# ── gốc repo của phiên và trạng thái hook ──────────────────────────────────────
-def _path_str(v):
-    """A payload value that can be a path: a non-empty string with no NUL (os calls raise on one)."""
-    return isinstance(v, str) and bool(v) and "\x00" not in v
-
-
-def session_folder(payload):
-    """Thư mục của PHIÊN: CLAUDE_PROJECT_DIR (Claude Code đặt), rồi cwd trong payload (real path)."""
-    cwd = payload.get("cwd")
-    return os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR") or (cwd if _path_str(cwd) else "") or os.getcwd())
-
-
-def project_root(payload):
-    """Gốc repo của PHIÊN: the work tree that holds session_folder, or that folder itself."""
-    d = session_folder(payload)
-    top = git_out(d, "rev-parse", "--show-toplevel") if os.path.isdir(d) else None
-    return os.path.realpath(os.fsdecode(top.encode("utf-8", "surrogateescape"))) if top else d   # git's UTF-8 path, in the OS's form
-
-
-def hook_state(troot, sid, start=None):
-    """(config, silent, warning). The activation table of the config contract:
-
-      silent  when `hooks` is `off`, or a config in a folder from `start` (the session's folder) up to `troot` sets it
-              (sdlc_config.off_below); otherwise active. The repo's own `.claude/settings.json` plays no part: a repo that runs
-              its own rule hooks next to the plugin's sets `hooks` to `off` to keep the reminders single.
-      warning (text, short) for an INVALID config, once per session, else None. An invalid config means the defaults here,
-              so `hooks` is `auto` and a warning never meets `silent`. A valid config with notes (keys this plugin does not
-              know, deprecated keys) gives the notes' warning instead, once per session too.
-    Never raises on a bad file, never blocks: the callers go on with `config`."""
-    cfg, probs, _present = C.load(troot, quiet=True)
-    if probs:
-        warn = (config_warn_text(probs), config_short_warn(probs)) if once("config-invalid:" + troot, sid) else None
-    else:
-        notes = C.LAST_NOTES                           # what this load found: no second parse on the hook's hot path
-        warn = (config_note_text(notes), config_short_note(notes)) if notes and once("config-notes:" + troot, sid) else None
-    return cfg, cfg["hooks"] == "off" or bool(start and C.off_below(start, troot)), warn
-
-
-def with_warn(warn, ctx, sysmsg=""):
-    """(context, system message) with the config warning (if any) in front: the one place that merges it, so no branch of a hook
-    drops it (`hook_state` has already used up its once-per-session mark)."""
-    if not warn:
-        return ctx, sysmsg
-    return warn[0] + ("\n\n" + ctx if ctx else ""), (warn[1] + "; " + sysmsg) if sysmsg else warn[1]
 
 
 def say(event, ctx, warn, extra=None):
@@ -200,264 +125,6 @@ def _cache_read(path):
             return json.load(f)
     except (OSError, ValueError):
         return None
-
-
-def _cache_write(path, up):
-    tmp = "%s.%d.tmp" % (path, os.getpid())
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(up, f)
-        os.replace(tmp, path)
-    except OSError:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-
-
-def upstream_line(up, rel, troot, kind="ref", local=None):
-    """A reminder line for a file of the overlay: `<ref>:<path>` (quoted for a shell when it needs it) and its mark for the
-    ref's text, or the tree's path and its mark for the other kinds (`R.load_repo_dir`)."""
-    if kind != "ref":
-        return "%s %s" % (local, R.upstream_mark(up, rel, troot, kind))
-    return "%s %s" % (R.shq("%s:%s" % (up["ref"], rel)), R.upstream_mark(up, rel, troot))
-
-
-def fetch_age(troot):
-    """How long ago this checkout last fetched, in words, from the time of `FETCH_HEAD`: git writes it in the git dir of the
-    checkout that fetched (a linked worktree has its own), so the newer of that one and the common dir's."""
-    times = []
-    for d in dict.fromkeys(x for x in R.git_dirs(troot) if x):
-        try:
-            times.append(os.path.getmtime(os.path.join(d, "FETCH_HEAD")))
-        except OSError:
-            pass
-    if not times:
-        return "unknown (no FETCH_HEAD)"
-    age = time.time() - max(times)
-    for unit, sec in (("day", 86400), ("hour", 3600), ("minute", 60)):
-        if age >= sec:
-            k = int(age // sec)
-            return "%d %s%s ago" % (k, unit, "" if k == 1 else "s")
-    return "under a minute ago"
-
-
-def _plural(n, word):
-    return "%d %s%s" % (n, word, "" if n == 1 else "s")
-
-
-def behind_warning(up, troot, notes, dirs=()):
-    """(context, system message) of the SessionStart warning that the tree is behind its default ref. The counts are of what
-    is delivered: live rules and decisions from the ref, the tree's own edits kept, and files the ref deleted that were live in
-    the tree (a deleted file the tree changed too is kept, so it is counted as kept)."""
-    over = {d[0]: d[1] for k, _n, d in notes if k == "upstream"}
-    over.update({r: kind for _n, _t, r, kind in R.load_repo_dir(troot, R.DECISIONS_REL, ".md", up) if r})
-    count = {k: list(over.values()).count(k) for k in ("ref", "both", "gone")}
-    lacking = R.unread_names(up, dirs)        # delivered from the tree when it has them, but counted and named either way
-    default = up["ref"].split("/", 1)[1]
-    update = ("`git pull --ff-only`" if R.head_branch(troot) == "refs/heads/" + default else
-              "bring the branch up to date with %s (`git merge %s`; a pull only follows the branch's own upstream)"
-              % (up["ref"], R.shq(up["ref"])))
-    ctx = ("WARNING: this tree (%s) is behind %s by %s. The plugin never fetches: it compares with %s as last fetched "
-           "(last fetch: %s), so the remote may be further ahead. Repo rules (rules.dirs) and kb/decisions that %s changed are "
-           "served from it, each line marked [from %s: ...] with the command that shows its text: %s now%s. To bring the tree "
-           "up to date: `git -C %s fetch origin`, then %s."
-           % (troot, up["ref"], _plural(up["behind"], "commit"), up["ref"], fetch_age(troot), up["ref"], up["ref"],
-              _plural(count["ref"], "file"),
-              "".join("; %s %s, delivered as the tree has them and marked" % (_plural(count[k], "file"), what)
-                      for k, what in (("both", "the tree changed too"), ("gone", "%s does not have" % up["ref"])) if count[k])
-              + (("; %s whose text this clone lacks (%s%s), so a rule only the ref has cannot be matched until a fetch"
-                  % (_plural(len(lacking), "file"), ", ".join(lacking[:5]), ", ..." if len(lacking) > 5 else ""))
-                 if lacking else ""),
-              R.shq(troot), update))
-    sysmsg = "%s: this tree is behind %s by %d commit(s) (as last fetched); repo rules and decisions it changed are served from it" % (
-        PLUGIN_NAME, up["ref"], up["behind"])
-    return ctx, sysmsg
-
-
-# ── PreToolUse ─────────────────────────────────────────────────────────────────
-def _rule_path(root, name, paths=None):
-    return (paths or {}).get(name) or os.path.join(root, R.RULES_DIR, name)
-
-
-def _stale(notes):
-    """{rule name: (its path in the repo, kind)} of the repo rules of the overlay (`upstream` notes of `load_all`)."""
-    return {n: d for k, n, d in notes if k == "upstream"}
-
-
-def _rule_line(root, name, paths, up, stale, troot):
-    """The path a reminder prints for a rule; a rule of the overlay prints its line with the mark instead."""
-    if up and name in stale:
-        return upstream_line(up, stale[name][0], troot, stale[name][1], _rule_path(root, name, paths))
-    return _rule_path(root, name, paths)
-
-
-PACK_LINES_MAX = 10      # rule-pack lines in one reminder, and their characters together; the rest are counted in one line
-PACK_CHARS_MAX = 3000
-
-
-def _marked(kind, sid, reminder=False):
-    """`once(kind, sid, reminder)` already said in this session (nothing is marked here)."""
-    return marked(kind, sid, reminder)
-
-
-def _slow_key(mine, name):
-    return "pack-slow:%s:%s" % (mine[name], name)
-
-
-def _match(rules, mine, match, sid, what):
-    """(names of the rules that `match`, warning line or ""). This plugin's and the repo's rules first, unbounded; the rule
-    packs (`mine`, see R.pack_of) after, under one timer (`R.match_bounded`). A pack rule that runs over the timer is marked for
-    the session and skipped from then on, so it costs one call one second once; in that call the pack rules after it are not
-    matched. The warning names the rule, once."""
-    hits = match([r for r in rules if r[0] not in mine])
-    more, over = R.match_bounded(match, [r for r in rules if r[0] in mine and not _marked(_slow_key(mine, r[0]), sid)])
-    if not over or not once(_slow_key(mine, over), sid):
-        return hits + more, ""
-    return hits + more, ("WARNING: rule packs: matching the rule %s of %s ran over %.0f s and was stopped; it is skipped for "
-                         "the rest of this session, and the rule-pack rules after it were not matched for this %s."
-                         % (over, _short(mine.get(over)), R.PACK_MATCH_SECONDS, what))
-
-
-def _oneline(s):
-    """A value from a file this plugin does not control, for a message: one line, a control character shown as `?`."""
-    return "".join(c if c.isprintable() else "?" for c in "%s" % (s,))
-
-
-def _short(s, n=80):
-    """`_oneline`, cut."""
-    s = _oneline(s)
-    return s if len(s) <= n else s[:n] + "..."
-
-
-def _cap_packs(items, mine, size):
-    """(the items to remind, how many pack items were left out): every item of this plugin and the repo, and of the rule packs
-    at most PACK_LINES_MAX whose lines (`size(item)` characters each) take at most PACK_CHARS_MAX together, so pack lines cannot
-    push the rest of a reminder past the hook's size cap. An item is a rule name or a tuple that starts with one."""
-    out, n, used, extra = [], 0, 0, 0
-    for x in items:
-        if (x[0] if isinstance(x, tuple) else x) in mine:
-            k = size(x)
-            if n >= PACK_LINES_MAX or used + k > PACK_CHARS_MAX:
-                extra += 1
-                continue
-            n, used = n + 1, used + k
-        out.append(x)
-    return out, extra
-
-
-def _more_line(extra):
-    return ("- ... and %d more rule-pack rule(s) match; they are left out of this reminder (size cap)" % extra) if extra else ""
-
-
-def _seen(name, up, stale, mine=None):
-    """Dedup key of a rule reminder: a rule of the overlay is keyed by the ref's commit too, so a fetch or a pull in the middle
-    of a session that changes where the text comes from is reminded again; a rule-pack rule by its plugin, so it never
-    answers for a repo rule of the same name."""
-    if mine and name in mine:
-        return "rule-pack:%s:%s" % (mine[name], name)
-    return "rule:" + name + ((":%s:%s" % (stale[name][1], up["tip"])) if up and name in stale else "")
-
-
-def _project(troot):
-    """The session's project directory, where Claude Code reads the project settings (CLAUDE_PROJECT_DIR), else the repo."""
-    return os.environ.get("CLAUDE_PROJECT_DIR") or troot
-
-
-def _size_note(troot, cfg, rel, sid, path):
-    """The size warning of the ledger when `rel` is the ledger and it is near its cap, said once per session per size; else None.
-    It measures the file being edited (`path`, which may sit in a worktree other than the session root) as it is before the edit.
-    Fail-open like the rest of the hook: any trouble reading or judging it is silence."""
-    try:
-        import current_state
-        profile = current_state.profile_from_config(cfg)
-        if current_state.is_page(rel, profile):
-            profile, name = current_state.page_profile(profile), rel        # a page is near its own cap, not the index's
-        elif rel == profile["path"]:
-            name = None
-        else:
-            return None
-        with open(path, "rb") as f:
-            raw = f.read()
-        line = current_state.size_warning(raw, profile, name)
-        return line if line and once("size:%s:%d" % (os.path.realpath(path), len(raw)), sid, reminder=True) else None
-    except Exception:
-        return None
-
-
-def _is_page(cfg, rel):
-    g = cfg["current_state"].get("pages")
-    return bool(g) and C.glob_match(g, rel)
-
-
-def _path_rules(rules, rel, led, dirs):
-    """`R.rules_for_path` of `rel`, then of `led` (the index, when `rel` is a page; else None) for the names not matched yet."""
-    got = R.rules_for_path(rules, rel, dirs)
-    return got + [n for n in (R.rules_for_path(rules, led, dirs) if led else []) if n not in got]
-
-
-def pages_for_path(troot, cfg, rel, dirs=()):
-    """The absolute paths of the ledger pages (`current_state.pages`) whose `applyTo` matches `rel`, read from the tree, as
-    `kb/decisions` are matched. No `pages`: none. Fail-open: trouble reading them is silence."""
-    try:
-        g = cfg["current_state"].get("pages")
-        if not g:
-            return []
-        d = C.page_dir(g)
-        directory = os.path.join(troot, *d.split("/"))
-        return [os.path.join(directory, n) for n, t in R.load_dir(directory, ".md")
-                if C.glob_match(g, d + "/" + n) and R.apply_to_matches(t, rel, dirs)]
-    except Exception:
-        return []
-
-
-# ── everyday mode (scripts/everyday.py chooses it) ─────────────────────────────────────────────────────────
-EVERYDAY_CORE = "templates/everyday-core.md"
-MODE_WHY = {"folder": 'this folder\'s .vibemaestro/sdlc.json sets "profile": "everyday"',
-            "person": "the person's setting VIBEMAESTRO_PROFILE=everyday",
-            "default": "this folder is not connected to a Git remote and is not a developer's repository"}
-MODE_CHANGE = {"folder": 'for the developer flow, set "profile": "developer" in .vibemaestro/sdlc.json',
-               "person": 'for the developer flow, connect the folder to GitHub, set "profile": "developer" in .vibemaestro/sdlc.json, '
-                         'or set VIBEMAESTRO_PROFILE=developer',
-               "default": 'for the developer flow, connect the folder to GitHub or set "profile": "developer" in .vibemaestro/sdlc.json'}
-
-
-def session_mode(root, troot, cfg):
-    """(mode, reason) for this hook (everyday.mode); a worker or coordinated session stays developer: its brief, its first steps and
-    rule coordinated-work are developer work."""
-    m = everyday.mode(troot, cfg["profile"])
-    return ("developer", "coordinated") if m[0] == "everyday" and coordinated_session(root, troot) else m
-
-
-def everyday_rules(rules, paths, root, troot, cfg):
-    """`rules` as delivered; in everyday mode without the plugin's own rules (the developer process), the repo's and the packs' stay."""
-    if session_mode(root, troot, cfg)[0] != "everyday":
-        return rules
-    mine = os.path.join(root, R.RULES_DIR) + os.sep
-    return [(n, t) for n, t in rules if not (paths.get(n) or "").startswith(mine)]
-
-
-def everyday_core(root, reason=None, troot=None, start=None):
-    """(context, system message) of the everyday core; with `reason`, the mode line first, and with `troot` one more line when the
-    last quiet save of that folder did not keep the work (everyday.save_trouble), and one when the session's folder `start` lies
-    below `troot` and `troot` holds the kit's history (the saves of `start` go there). The lines go to Claude's context only: the hook
-    cannot know the person's language, so Claude says them in it (the core tells it when); the person sees no fixed-language line."""
-    path = os.path.join(root, *EVERYDAY_CORE.split("/"))
-    text = read_text(path)
-    line = "%s: everyday mode, because %s; %s." % (PLUGIN_NAME, MODE_WHY[reason], MODE_CHANGE[reason]) if reason else ""
-    trouble = everyday.save_trouble(troot) if troot else ""
-    if trouble:
-        line += " %s: %s." % (PLUGIN_NAME, trouble)
-    if troot and start and os.path.realpath(start) != os.path.realpath(troot) and everyday.kit_made(troot):
-        line += (" %s: the quiet saves of this folder go into the history of the folder %s above it, which saves that whole folder "
-                 "(all its subfolders but those whose .vibemaestro/sdlc.json turns the kit off)." % (PLUGIN_NAME, troot))
-    if text is None:
-        msg = "cannot read the everyday core %s" % path
-        return warn_text([msg]) + ("\n\n" + line if line else ""), short_warn([msg])
-    body = strip_front(text).strip()
-    return (line + "\n\n" + body if line else body), ""
 
 
 def pretool_path(raw):
@@ -523,249 +190,6 @@ def pretool_path(raw):
     return 0
 
 
-# ── the bare-launcher trap ─────────────────────────────────────────────────────────────────────────────
-BATON_RULE = "batonrun.instructions.md"     # the warning belongs to this rule: off when the rule is disabled
-LAUNCHER_NAMES = ("baton", "baton.py")      # <state-dir>/bin/baton, or python3 …/scripts/baton.py
-LAUNCHER_SUBS = ("sign", "run", "go")       # the subcommands the allow rules name one by one
-SHELL_OP_CHARS = "|&;<>()"
-SHELLS = ("bash", "sh", "zsh", "dash", "ksh", "fish", "eval")   # a word of theirs that is not an option may be a command line
-WRAPPERS = ("time", "env", "nohup", "nice", "timeout", "exec", "command", "sudo", "stdbuf", "xargs", "watch", "!")
-KEYWORDS = ("do", "then", "else", "elif", "if", "while", "until", "{")   # they stand before a command word
-ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-PYTHON = re.compile(r"^python[0-9.]*$")
-# the one-call baton: `<launcher> go - <args> <<'BATON_EOF'`, the script, then `BATON_EOF`
-QUOTED_DELIM = re.compile(r"<<[ \t]*(?:'([A-Za-z_][A-Za-z0-9_]*)'|\"([A-Za-z_][A-Za-z0-9_]*)\")[ \t]*$")
-BARE_DELIM = re.compile(r"<<[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*$")
-
-
-def _shell_scan(cmd):
-    """(words, operators) of a command line read like the shell does at its top level. A word is (its text after quote
-    removal, the number of operators before it); an operator is a run of `|&;<>()` outside quotes, `newline` for an unquoted
-    line end, `$(` or a backtick for a command substitution outside single quotes, `#` for a comment (a `#` that starts a
-    word; the rest of the line is skipped). A backslash escapes one character and a backslash-newline joins the lines; `$'…'`
-    honours its backslash escapes. A heredoc body is read as command lines, on purpose: whether a shell runs it (`bash
-    <<EOF`, `cat <<EOF | bash`, `. /dev/stdin`) is not decidable here, so a launcher line in it warns too."""
-    words, ops, cur, inword, i, n = [], [], [], False, 0, len(cmd)
-
-    def end():
-        if inword:
-            words.append(("".join(cur), len(ops)))
-        return [], False
-
-    while i < n:
-        c = cmd[i]
-        if c == "\\":
-            if cmd[i + 1:i + 2] != "\n":                  # a backslash-newline is removed: the word goes on
-                cur.append(cmd[i + 1:i + 2])
-                inword = True
-            i += 2
-        elif c == "$" and cmd.startswith("$'", i):       # ANSI-C quoting: `\'` does not end it
-            j = i + 2
-            while j < n and cmd[j] != "'":
-                j += 2 if cmd[j] == "\\" else 1
-            cur.append(cmd[i + 2:j])
-            inword, i = True, j + 1
-        elif c == "'":
-            j = cmd.find("'", i + 1)
-            j = n if j < 0 else j
-            cur.append(cmd[i + 1:j])
-            inword, i = True, j + 1
-        elif c == '"':
-            inword, i = True, i + 1
-            while i < n and cmd[i] != '"':
-                if cmd[i] == "\\" and i + 1 < n:
-                    cur.append(cmd[i + 1])
-                    i += 2
-                    continue
-                if cmd[i] == "`" or cmd.startswith("$(", i):
-                    ops.append(cmd[i] if cmd[i] == "`" else "$(")
-                cur.append(cmd[i])
-                i += 1
-            i += 1
-        elif c in " \t\r":
-            cur, inword = end()
-            i += 1
-        elif c == "#" and not inword:
-            j = cmd.find("\n", i)
-            ops.append("#")
-            i = n if j < 0 else j
-        elif c == "\n":
-            cur, inword = end()
-            ops.append("newline")
-            i += 1
-        elif c == "`" or cmd.startswith("$(", i):
-            cur, inword = end()
-            ops.append("`" if c == "`" else "$(")
-            i += 1 if c == "`" else 2
-        elif c in SHELL_OP_CHARS:
-            cur, inword = end()
-            j = i
-            while j < n and cmd[j] in SHELL_OP_CHARS:
-                j += 1
-            ops.append(cmd[i:j])
-            i = j
-        else:
-            cur.append(c)
-            inword, i = True, i + 1
-    end()
-    return words, ops
-
-
-def _segments(words):
-    """{operator count: the words of that simple command}."""
-    segs = {}
-    for w, k in words:
-        segs.setdefault(k, []).append(w)
-    return segs
-
-
-def _call_in(words):
-    """The subcommand of a `<launcher> sign|run|go` pair anywhere in `words`, else None."""
-    for a, b in zip(words, words[1:]):
-        if os.path.basename(a) in LAUNCHER_NAMES and b in LAUNCHER_SUBS:
-            return b
-    return None
-
-
-def _launcher_call(words):
-    """(subcommand, prefix) of the first launcher call among `words`: in a simple command whose command word (after
-    assignments and keywords such as `do` or `{`) is the launcher (`…/baton`, or a python running `baton.py`) followed by
-    sign, run or go, or a wrapper (`time`, `env`, `sudo`, `xargs` …) with such a pair among its arguments. `prefix` names an
-    assignment or a wrapper before it, "" when none stands there. (None, "") when there is no such call."""
-    for seg in _segments(words).values():
-        i, prefix = 0, ""
-        while i < len(seg) and (ASSIGNMENT.match(seg[i]) or seg[i] in KEYWORDS):
-            prefix = prefix or ("a variable assignment" if ASSIGNMENT.match(seg[i]) else "")
-            i += 1
-        if i >= len(seg):
-            continue
-        cmd = os.path.basename(seg[i])
-        if cmd in WRAPPERS:                               # it runs a command among its arguments, after options of its own
-            sub = _call_in(seg[i + 1:])
-            if sub:
-                return sub, prefix or "a `%s` prefix" % cmd
-        elif PYTHON.match(cmd):
-            rest = seg[i + 1:]
-            for j, w in enumerate(rest[:-1]):
-                if os.path.basename(w) == "baton.py":
-                    if rest[j + 1] in LAUNCHER_SUBS:
-                        return rest[j + 1], prefix
-                    break
-        elif cmd in LAUNCHER_NAMES and i + 1 < len(seg) and seg[i + 1] in LAUNCHER_SUBS:
-            return seg[i + 1], prefix
-    return None, ""
-
-
-def _wrapped_call(words, depth=0):
-    """The subcommand of a launcher call that a shell or eval runs from its arguments (`bash -lc '<launcher> go …'`, `env
-    bash -c …`, `eval <launcher> go …`), nested up to three wrappers deep, else None. One shell word per simple command and
-    each argument read once, so the scan stays linear."""
-    if depth > 3:
-        return None
-    for seg in _segments(words).values():
-        j = next((j for j, w in enumerate(seg) if os.path.basename(w) in SHELLS), None)
-        if j is None:
-            continue
-        args = [a for a in seg[j + 1:] if not a.startswith("-")]
-        for t in ([" ".join(args)] if os.path.basename(seg[j]) == "eval" else args):
-            inner = _shell_scan(t.strip())[0]
-            sub = _launcher_call(inner)[0] or _wrapped_call(inner, depth + 1)
-            if sub:
-                return sub
-    return None
-
-
-def _go_script_word(words):
-    """The index of the script word of the first launcher `go` among `words` (after `--by coordinator-auto` and `--`), else None."""
-    for i in range(1, len(words)):
-        if words[i] == "go" and os.path.basename(words[i - 1]) in LAUNCHER_NAMES:
-            j = i + 1
-            j += 2 if words[j:j + 2] == ["--by", "coordinator-auto"] else 0
-            j += 1 if words[j:j + 1] == ["--"] else 0
-            return j if j < len(words) else None
-    return None
-
-
-def stdin_go(cmd):
-    """The one-call baton: ("", its first line) when `cmd` is exactly `<launcher> go [--by coordinator-auto] - [args…]
-    <<'DELIM'` (or "DELIM"), the script, a line `DELIM`, and nothing but blank lines after it; (why not, None) for any other
-    heredoc on a `go -`; (None, None) when `cmd` is not a heredoc on a `go -`. With a quoted delimiter the shell expands nothing in
-    the body and hands it to baton as stdin; the first line equal to DELIM ends it, and whatever follows is a command of its own."""
-    if not isinstance(cmd, str) or "\n" not in cmd:
-        return None, None
-    first, rest = cmd.split("\n", 1)
-    words, ops = _shell_scan(first.strip(" \t"))    # bash's blanks only: a leading \x1c stays in the command word
-    texts = [w for w, _n in words]
-    j = _go_script_word(texts)
-    if j is None or texts[j] != "-" or not any(o.startswith("<<") for o in ops):
-        return None, None
-    if "\r" in cmd:                                # to bash a CR is a character: `<<'E'\r` makes the delimiter `E\r` (round 1)
-        return "a carriage return, which bash keeps in the delimiter and the lines, so the heredoc may end elsewhere", None
-    if "<<-" in first:                              # the scan reads `<<-E` as `<<` and a word `-E`
-        return "`<<-`, a tab-stripped heredoc", None
-    other = [o for o in ops if o != "<<"]
-    if other or ops.count("<<") != 1:
-        return "more than the heredoc on the first line (%s)" % ", ".join("`%s`" % o for o in other or ops), None
-    if [n for _w, n in words[:-1]] != [0] * (len(words) - 1) or words[-1][1] != 1:
-        return "text after the heredoc's delimiter on the first line", None
-    sub, prefix = _launcher_call([(w, n) for w, n in words if n == 0])
-    if sub != "go" or prefix:
-        return prefix or "the launcher not first on the line", None
-    m = QUOTED_DELIM.search(first)
-    if not m:
-        if BARE_DELIM.search(first):
-            return ("an unquoted delimiter: the shell expands `$(…)`, backticks and variables in the body before baton reads a "
-                    "byte"), None
-        return "a delimiter other than one quoted word", None
-    delim = m.group(1) or m.group(2)
-    lines = rest.split("\n")
-    if delim not in lines:
-        return "no line `%s` closes the heredoc" % delim, None
-    if any(x.strip(" \t") for x in lines[lines.index(delim) + 1:]):     # bash's blanks only, not Python's Unicode ones
-        return ("text after the first line `%s`, where the shell ends the heredoc and runs the rest as commands (the script itself "
-                "must hold no such line)" % delim), None
-    return "", first
-
-
-def launcher_trap(cmd):
-    """The warning for a launcher call (`sign`, `run`, `go`) sent inside a compound command, behind a prefix or inside a
-    shell wrapper, else "". Said on EVERY such command, never once per session: no permission rule matches it, so the
-    classifier decides, and it denied a piped `run` of a guarded merge three times."""
-    if not isinstance(cmd, str):
-        return ""
-    why, _first = stdin_go(cmd)
-    if why == "":
-        return ""
-    if why:
-        return ("BatonRun: this launcher `go -` heredoc is not a shape that runs (%s): an unquoted delimiter or a later line runs "
-                "outside the baton, and Claude Code blocks a heredoc that holds a baton skeleton in any shape. Write the script to a "
-                "fresh path and `go <path>` in the same response." % why)
-    words, ops = _shell_scan(cmd.strip())
-    sub, prefix = _launcher_call(words)
-    found = [prefix] if prefix else []
-    for op in ops:
-        what = ("a newline" if op == "newline" else "a comment `#`" if op == "#"
-                else "a command substitution `%s`" % op if op in ("$(", "`")
-                else "a redirect `%s`" % op if ">" in op or "<" in op else "`%s`" % op)
-        if what not in found:
-            found.append(what)
-    if sub is None:
-        sub = _wrapped_call(words)
-        found += ["a shell wrapper"] if sub else []
-    if sub is None and "\n" in cmd:                    # a quote left open in a heredoc body (`don't`) hides no later line
-        for line in cmd.split("\n"):
-            sub = _launcher_call(_shell_scan(line.strip())[0])[0]
-            if sub:
-                found += [] if "a newline" in found else ["a newline"]
-                break
-    if sub is None or not found:
-        return ""
-    return ("BatonRun: this launcher `%s` command is not bare (%s, outside quotes). The allow rule for `<launcher> %s` will "
-            "not match it, so the auto-mode classifier decides (it denied a piped `run` of a guarded merge). Send the launcher bare, one "
-            "command per call, the directory set in an earlier call: `run` and `go` print one line when they hold, and the "
-            "full output is under `runs/`." % (sub, ", ".join(found), sub))
-
-
 def pretool_command(raw):
     payload = read_payload(raw)
     if not payload:
@@ -821,193 +245,15 @@ def pretool_command(raw):
     return 0
 
 
-# ── SessionStart ───────────────────────────────────────────────────────────────
-def strip_front(text):
-    if text.startswith("---\n"):
-        end = text.find("\n---", 4)
-        if end >= 0:
-            nl = text.find("\n", end + 4)
-            return text[nl + 1:] if nl >= 0 else ""
-    return text
-
-
-def fit(body, limit):
-    """(thân đã cắt, có cắt?) — cắt ở ranh giới đoạn nếu còn quá nửa."""
-    if len(body) <= limit:
-        return body, False
-    cut = body[:limit]
-    i = cut.rfind("\n\n")
-    if i > limit // 2:
-        cut = cut[:i]
-    return cut.rstrip(), True
-
-
-def coordinated_session(root, troot=""):
-    """This session is a coordinated one (rule coordinated-work): a worker session (in_sandbox), or an enabled plugin of this copy's own
-    marketplace that depends on it ships the marker file (rule_packs.coordinated)."""
-    return in_sandbox() or rule_packs.coordinated(root, _project(troot)) is not None
-
-
-def session_core(root, coordinated=False):
-    """(nội dung lõi quy trình giao cho phiên, cảnh báo ngắn). With `coordinated`, rule coordinated-work follows the core in the
-    same string (the core no longer holds that paragraph, so both together stay about the size the core alone had)."""
-    path = os.path.join(root, R.RULES_DIR, CORE_NAME)
-    text = read_text(path)
-    if text is None:
-        return warn_text(["cannot read the process core %s" % path]), short_warn(["cannot read the process core"])
-    body = strip_front(text).strip()
-    if coordinated:
-        cpath = os.path.join(root, R.RULES_DIR, COORDINATED_NAME)
-        ctext = read_text(cpath)
-        body += ("\n\n" + strip_front(ctext).strip() if ctext is not None
-                 else "\n\nThis is a coordinated session, but the rule %s cannot be read: read it before you start" % cpath)
-    head = "The general way of working (read from the plugin at session start): %s\n\n" % path
-    limit = BUDGET - len(head) - 900
-    body, cut = fit(body, limit)
-    ctx = head + body
-    problems = []
-    if cut:
-        problems.append("the process core is longer than the hook cap; only its beginning was delivered. READ the rest at %s" % path)
-        ctx += "\n\n[… cut at the hook's 10,000-character cap — read it all at %s]" % path
-        ctx = warn_text(problems) + "\n\n" + ctx
-    return ctx, (short_warn(problems) if problems else "")
-
-
-def catalogue(root, troot=None, cfg=None, up=None, packs=()):
-    """(dòng danh mục luật, ghi chú): tên + mô tả + applyTo/applyWhen của luật được GIAO (plugin + `rules.dirs`), không gồm
-    lõi (đã giao nguyên văn). Ghi chú: luật plugin bị file cùng tên của repo thay hoặc bị `rules.disable` tắt. With `up`, the
-    repo rules the default ref changed are listed as the ref has them (`from` in the row). A rule of a rule pack (`packs`, see
-    rule_packs.load) names its plugin (`pack` in the row); those rows come last, so the size cap drops them first."""
-    cfg = cfg or C.defaults()
-    rules, _paths, notes = R.load_all(root, troot or "", cfg["rules"], keep=(CORE_NAME,), up=up, packs=packs)
-    rows, dirs, stale, mine = [], R.repo_dirs(cfg["rules"], cfg.get("public")), _stale(notes), R.pack_of(notes)
-    for name, text in rules:
-        if name == CORE_NAME:
-            continue
-        f = {k: R.front(text, k) for k in ("applyTo", "applyWhen", "level", "description")}
-        declared = f["applyTo"]
-        f["applyTo"] = ",".join(R.apply_to_patterns(f["applyTo"], dirs))     # the tokens as what they stand for here
-        if declared and not f["applyTo"] and not f["applyWhen"]:
-            continue                           # it can never fire in this repo (`${public.tree}` where nothing is published)
-        f["from"] = R.upstream_mark(up, stale[name][0], troot, stale[name][1]) if up and name in stale else ""
-        f["pack"] = _short(mine[name]) if name in mine else ""
-        if name in mine:                       # text of a file this plugin does not control: one line each
-            f = {k: _oneline(v) for k, v in f.items()}
-        rows.append((name, f))
-    return rows, notes
-
-
-def notes_reminder(notes):
-    """English lines for the SessionStart context about the repo's own rule settings (empty when there is nothing to say)."""
-    out = []
-    for kind, name, detail in notes:
-        if kind == "replaced":
-            out.append("WARNING: the repo rule %s/%s replaces the plugin rule of the same name (%s); the plugin text is not delivered."
-                       % (detail, name, R.canonical(name)))
-        elif kind == "disabled":
-            out.append("The repo turned off the plugin rule %s (rules.disable)." % name if not detail else
-                       "The repo turned off the rule %s of the rule pack of %s (rules.disable)." % (name, _short(detail)))
-        elif kind == "renamed":
-            out.append("WARNING: rules.disable names %s, which was renamed to %s; the old name still works, use the new one." % (name, detail))
-        elif kind == "old-name":
-            out.append("WARNING: the repo rule %s/%s has the old name of the plugin rule %s and replaces it; rename the file."
-                       % (detail[0], name, detail[1]))
-        elif kind == "pack-replaced":
-            out.append("The repo rule %s/%s replaces the rule of the same name in the rule pack of %s." % (detail[1], name, _short(detail[0])))
-    return out
-
-
-PACK_WARN_MAX = 5
-
-
-def pack_warnings(notes, problems, limit=PACK_WARN_MAX):
-    """(lines, count): the warning lines about rule packs, what rule_packs.load ignored (`problems`) and the names a pack may
-    not take, one line each, at most `limit` (None: all), then one line with the count of the rest; and how many there are."""
-    lines = ["WARNING: rule packs: %s" % _short(p, 300) for p in problems]
-    for kind, name, detail in notes:
-        if kind == "pack-sdlc-name":
-            lines.append("WARNING: rule packs: %s ships %s, a name of a %s rule: the pack's file is not delivered; rename it in "
-                         "the pack." % (_short(detail), name, PLUGIN_NAME))
-        elif kind == "pack-shadowed":
-            lines.append("WARNING: rule packs: %s and %s both ship %s: only the one of %s (the first plugin id in sort order) is "
-                         "delivered." % (_short(detail[1]), _short(detail[0]), name, _short(detail[1])))
-    count = len(lines)
-    if limit is not None and count > limit:
-        lines = lines[:limit] + ["WARNING: rule packs: and %d more problem(s) like these." % (count - limit)]
-    return lines, count
-
-
-def render_catalogue(rows, desc_len, short_from=False):
-    lines = []
-    for name, f in rows:
-        trig = []
-        if f["applyTo"]:
-            trig.append("applyTo: " + f["applyTo"][:80])
-        if f["applyWhen"]:
-            trig.append("applyWhen: by command" + (" [BLOCK]" if f["level"] == "block" else ""))
-        d = f["description"]
-        if desc_len and d:
-            d = d if len(d) <= desc_len else d[:desc_len].rstrip() + "…"
-        else:
-            d = ""
-        lines.append("- %s%s%s%s%s" % (name, (" — " + d) if d else "", (" [" + "; ".join(trig) + "]") if trig else "",
-                                       (" " + (f["from"].split(":", 1)[0] + ": the edit reminder has the command]" if short_from
-                                               else f["from"])) if f.get("from") else "",
-                                       (" [rule pack of %s]" % f["pack"]) if f.get("pack") else ""))
-    return lines
-
-
 def plugin_skills():
     """Skill của CHÍNH plugin mà thư mục có mặt lúc này (A7: chỉ nhắc cái vừa kiểm là có)."""
     root = plugin_root()
     return [s for s in PLUGIN_SKILLS if os.path.isfile(os.path.join(root, "skills", s, "SKILL.md"))]
 
 
-SCAFFOLD_BRANCH = "chore/kb-init"           # the branch the skill init-kb creates and pushes; kb.py base and the kb/ reminder look for these names only
-SCAFFOLD_BRANCH_OLD = "chore/kb-khoi-tao"   # its old name: a branch pushed before the rename is still found
-SCAFFOLD_PROBE = "kb/intent"                # the directory `kb.py new intent` needs; a tree entry exists once it holds a tracked file
-
-
-def upstream_has_kb(troot):
-    """True when the upstream (`@{u}`, as last fetched) of the current branch has `kb/intent`. Merged there: a tree with no `kb/` is not
-    "not merged yet" (`scaffold_ref`), and a branch with no upstream is not covered."""
-    return git_out(troot, "cat-file", "-e", "@{u}:" + SCAFFOLD_PROBE) is not None
-
-
-def upstream_kb_ref(troot):
-    """The name of the upstream when this tree is plainly only behind it: no `kb/` on disk (not even a file or a link in the way, which a
-    pull would be refused over), HEAD itself tracks nothing under `kb` (a `kb/` only deleted from disk is restored by a checkout, not a pull),
-    HEAD is not already at or ahead of `@{u}` (a pull then does nothing), and `@{u}` has `kb/intent`; else "". `kb_reminder` and
-    `flow_reminder` ask this one question, so the sentence and the chain cannot disagree.
-    A name with odd characters is shown as `@{u}`, which git reads the same."""
-    kb = os.path.join(troot, "kb")
-    if os.path.lexists(kb) or not upstream_has_kb(troot):
-        return ""
-    if git_out(troot, "cat-file", "-e", "HEAD:kb") is not None:
-        return ""
-    if git_out(troot, "merge-base", "--is-ancestor", "@{u}", "HEAD") is not None:
-        return ""
-    name = git_out(troot, "rev-parse", "--abbrev-ref", "@{u}") or ""
-    return name if re.fullmatch(r"[\w./+-]+", name) else "@{u}"
-
-
-def scaffold_ref(troot):
-    """The ref of the init-kb scaffold branch (current name then old name, each local first, then `origin/`) that carries `kb/intent`, else "". Asked only when this
-    tree has no `kb/`: the scaffold is made and pushed but not merged here, so the reminder must not say to scaffold it again. Also "" when the
-    upstream (`@{u}`) of the current branch already has `kb/intent`: merged there, this tree is only behind, so "not merged yet" would be false
-    (a branch with no upstream is not covered)."""
-    if os.path.isdir(os.path.join(troot, "kb")):
-        return ""
-    if upstream_has_kb(troot):
-        return ""       # the upstream of this branch already has kb/: it is merged there and only this tree is behind, not "not merged yet"
-    for ref in (SCAFFOLD_BRANCH, "origin/" + SCAFFOLD_BRANCH, SCAFFOLD_BRANCH_OLD, "origin/" + SCAFFOLD_BRANCH_OLD):
-        if git_out(troot, "cat-file", "-e", "%s:%s" % (ref, SCAFFOLD_PROBE)) is not None:
-            return ref
-    return ""
-
-
-def flow_reminder(troot):
-    """Lời nhắc LUỒNG ở repo app (mọi môi trường): việc thay đổi đi theo chuỗi skill của plugin, quy trình của plugin
+def flow_reminder(troot, short=False):
+    """`short` (SessionStart:compact): the same chain and swaps in one line, for a session that had the whole text before.
+    Lời nhắc LUỒNG ở repo app (mọi môi trường): việc thay đổi đi theo chuỗi skill của plugin, quy trình của plugin
     thắng plugin quy trình bên thứ ba. Sinh ra từ skill vừa kiểm là có mặt (A7): chuỗi chỉ gồm skill có thư mục, câu "không dùng
     skill X của plugin quy trình bên thứ ba" chỉ có khi skill thay X của ta có mặt. Chỉ khi `intake` (đầu quy trình) có mặt mới nói "bắt đầu bằng":
     thiếu nó thì chuỗi còn lại được nêu là các skill có mặt, vào ở khâu việc đang đứng. Repo chưa có `kb/` mà `init-kb` có
@@ -1031,6 +277,13 @@ def flow_reminder(troot):
     def nm(s):
         return "`%s:%s`" % (PLUGIN_NAME, s)
     steps = nm(chain[0]) + hint.get(chain[0], "") + "".join(", then " + nm(s) + hint.get(s, "") for s in chain[1:])
+    swapped = [(sp, ours) for sp, ours in PROCESS_SWAP if ours in mine]
+    swaps = ["`%s` (the plugin already has %s)" % (sp, nm(ours)) for sp, ours in swapped]
+    if short:
+        dont = ("; do NOT use the third-party " + ", ".join("`%s`" % sp for sp, _ours in swapped)) if swapped else ""
+        return ("Work flow in an app repo (this plugin's process wins over the third-party process plugin): a change request %s %s%s; "
+                "call the skill BEFORE you read code; output into this repo's `kb/`."
+                % ("starts with" if has_intake else "follows", steps, dont))
     typed = ("even when the person only types \"redo\", \"make a plan\", \"design\", \"add a feature\", or asks for a UI change")
     ask = "a clarifying question to the person is part of that skill itself."
     if has_intake:
@@ -1045,48 +298,12 @@ def flow_reminder(troot):
         "instructions rank above its skills; when the two disagree, follow this process.",
         step_line,
     ]
-    swaps = ["`%s` (the plugin already has %s)" % (sp, nm(ours)) for sp, ours in PROCESS_SWAP if ours in mine]
     if swaps:
         lines.append("- In an app repo do NOT use these skills of the third-party process plugin: " + ", ".join(swaps) + ".")
     lines.append("- Write the output into `kb/intent`, `kb/specs`, `kb/plans` of this very repo, not into the default output directory of the third-party process plugin (under `docs/`).")
     lines.append("- Skills of the third-party process plugin that do not overlap (`test-driven-development`, `systematic-debugging`, "
                  "`verification-before-completion`) are still used as normal when present.")
     return "\n".join(lines)
-
-
-# `kb_reminder` when this tree has no `kb/` but the scaffold branch carries it, by the repo's `language` (`vi` also for a config without the key)
-SCAFFOLD_ON_BRANCH = {
-    "en": "This tree has no `kb/` yet, but `kb/` is on the branch `%s`, which is not merged yet: merge that branch or switch to it. "
-          "The scaffold is made, so do not scaffold it again.",
-    "vi": "Cây này chưa có `kb/`, nhưng `kb/` đã nằm trên nhánh `%s`, chưa được gộp: hãy gộp nhánh đó hoặc chuyển sang nhánh đó. "
-          "Khung đã dựng rồi, đừng dựng lại.",
-}
-
-
-# `kb_reminder` when this tree has no `kb/` but its upstream (`@{u}`) already has it: only the tree is behind, so pull; same keys as above
-UPSTREAM_HAS_KB = {
-    "en": "This tree has no `kb/` yet, but its upstream `%s` already has one: bring this tree up to date with `git pull --ff-only` "
-          "(a pull follows this branch's upstream; if the branch has local commits and cannot fast-forward, run `git merge %s`) "
-          "and do not scaffold `kb/` again, a second one would conflict with it.",
-    "vi": "Cây này chưa có `kb/`, nhưng upstream của nó `%s` đã có: hãy cập nhật cây bằng `git pull --ff-only` "
-          "(pull đi theo upstream của nhánh này; nhánh có commit riêng, không fast-forward được thì chạy `git merge %s`), "
-          "đừng dựng `kb/` lại, bản thứ hai sẽ xung đột với bản đã có.",
-}
-
-
-def kb_missing(troot):
-    """This tree has no `kb/` directory: the one test of "no kb/", for `kb_reminder` and the `/init` hint."""
-    return not os.path.isdir(os.path.join(troot, "kb"))
-
-
-def kb_elsewhere(troot, lang="vi"):
-    """For a tree with no `kb/`: the sentence that says where `kb/` already is (the upstream, or the unmerged scaffold branch) so it is
-    not scaffolded twice, else ""."""
-    up = upstream_kb_ref(troot)
-    if up:
-        return UPSTREAM_HAS_KB.get(lang, UPSTREAM_HAS_KB["vi"]) % (up, up)
-    ref = scaffold_ref(troot)
-    return SCAFFOLD_ON_BRANCH.get(lang, SCAFFOLD_ON_BRANCH["vi"]) % ref if ref else ""
 
 
 def kb_reminder(troot, injected=False, rel="kb/current-state.md", lang="vi"):
@@ -1115,10 +332,6 @@ def kb_reminder(troot, injected=False, rel="kb/current-state.md", lang="vi"):
             "`outline <file>` (line range of each section, then Read that range with offset/limit)." % (first, kbpy))
 
 
-# Skill directories the "Skills of the plugin" line leaves out on purpose (an old skill name that forwards to its new one for one release).
-SKILLS_NOT_LISTED = ("coordinator-bootstrap", "history")   # an old name; an everyday skill the everyday core names itself
-
-
 def all_skills():
     """Every skill of the plugin whose `skills/<name>/SKILL.md` is present (A7), the process chain first in its order, then the
     rest by name, less `SKILLS_NOT_LISTED`: the list follows the directory, so a new skill cannot be left out of it."""
@@ -1136,24 +349,6 @@ def skills_reminder():
     if not mine:
         return []
     return ["Skills of the plugin (just checked to be present): " + ", ".join("`%s:%s`" % (PLUGIN_NAME, s) for s in mine) + "."]
-
-
-def old_pair():
-    """The deprecated worker signal: HAI biến cùng có và khác rỗng, `INTENT_SLUG` và `SEAT` (do hạ tầng dựng phiên đặt cho
-    container của phiên). Một biến không đủ: máy cá nhân có thể tình cờ có `SEAT` (hay `INTENT_SLUG`) trong shell — khi đó
-    plugin vẫn phải làm việc như ngoài sandbox."""
-    return all(os.environ.get(v, "").strip() for v in SANDBOX_ENV)
-
-
-def in_sandbox():
-    """Phiên này là phiên worker? `VIBEMAESTRO_ROLE=worker` (exactly), or the deprecated pair (old_pair). A union: the switch
-    only adds, so no check a worker session gets is ever loosened by it, and any other value of it adds nothing."""
-    return os.environ.get(ROLE_ENV[0]) == ROLE_ENV[1] or old_pair()
-
-
-def old_pair_note():
-    """The deprecation line, when the old pair alone makes this a worker session; else empty."""
-    return OLD_PAIR_NOTE if old_pair() and os.environ.get(ROLE_ENV[0]) != ROLE_ENV[1] else ""
 
 
 def sandbox_first_steps():
@@ -1186,10 +381,13 @@ def session_context(root, troot, cfg=None, sid=None, source=""):
     up = repo_upstream(troot, cfg, sid)
     packs, problems = rule_packs.load(troot, _project(troot))
     rows, notes = catalogue(root, troot, cfg, up, packs)
+    compact = source == "compact"
+    if compact:                # a rule with a trigger is reminded by its hook at the moment of use: no row again after a compaction
+        rows = [r for r in rows if not (r[1]["applyTo"] or r[1]["applyWhen"])]
     # once per session and tip; again after a compaction, which drops the earlier context but keeps the session id
     warn_now = up and (once("behind:%s:%s" % (troot, up["tip"]), sid) or source == "compact")
     behind, sysmsg = behind_warning(up, troot, notes, R.repo_dirs(cfg["rules"])) if warn_now else ("", "")
-    if old_pair_note():
+    if old_pair_note() and not compact:
         sysmsg = sysmsg + "; " + OLD_PAIR_SYS if sysmsg else OLD_PAIR_SYS
     pw, npw = pack_warnings(notes, problems)
     if pw:
@@ -1198,19 +396,27 @@ def session_context(root, troot, cfg=None, sid=None, source=""):
     # when even the pack warnings do not fit, they become one line, before any row of this plugin or the repo is shortened
     pw_one = ["WARNING: rule packs: %d problem(s), not listed here (hook size cap); `python3 %s/scripts/kb.py config check` "
               "lists them" % (npw, root)] if npw else []
-    base_tail = [x for x in [kb_reminder(troot, index_injects(cfg, source), cfg["current_state"]["path"], cfg["language"]), sandbox_first_steps(), old_pair_note()] + skills_reminder() + notes_reminder(notes) if x]
-    flow = flow_reminder(troot) if in_git_work_tree(troot) else ""     # the app-repo flow needs a repository; a plain folder gets the rules only
+    base_tail = [x for x in [kb_reminder(troot, index_injects(cfg, source), cfg["current_state"]["path"], cfg["language"]), sandbox_first_steps(), "" if compact else old_pair_note()] + skills_reminder() + notes_reminder(notes) if x]
+    flow = flow_reminder(troot, compact) if in_git_work_tree(troot) else ""     # the app-repo flow needs a repository; a plain folder gets the rules only
     head = ("The plugin's common rules are in %s/%s — a hook will remind you of the right rule when you edit a file (applyTo) or run a command "
             "(applyWhen); the catalogue below is only so you know they exist:" % (root, R.RULES_DIR))
+    if compact:
+        head = ("The plugin's common rules are in %s/%s; a repo's rules and a rule pack's are reminded the same way. After a compaction "
+                "a rule a hook reminds when you edit a file (applyTo) or run a command (applyWhen) is not listed again%s"
+                % (root, R.RULES_DIR, "; the rules with neither:" if rows else "."))
     main = [r for r in rows if not r[1].get("pack")]
+    # after a compaction the rows left have no trigger, so a row the cap drops is never reminded: name where to read it
+    dirs = ", ".join("`%s`" % d for d in R.repo_dirs(cfg["rules"]))
+    more_why = ("; they have no trigger, read them in their rules folder (this plugin's above%s, a rule pack's in its plugin)"
+                % (", the repo's " + dirs if dirs else "") if compact else "; each is still reminded on its own trigger")
     extra = [r for r in rows if r[1].get("pack")]
 
     def compose(lines, more=0, warns=pw):
         # lời nhắc luồng ĐỨNG ĐẦU, trước danh mục: danh sách tên skill một mình đã không đủ để phiên chọn đúng skill
         tail = base_tail + warns
         return "\n".join(([behind, ""] if behind else []) + ([flow, ""] if flow else []) + [head] + lines
-                         + (["- ... %d more rule(s) not listed here (hook size cap); each is still reminded on its own trigger"
-                             % more] if more else []) + ([""] + tail if tail else []))
+                         + (["- ... %d more rule(s) not listed here (hook size cap)%s" % (more, more_why)] if more else [])
+                         + ([""] + tail if tail else []))
     for dl, short in ((160, False), (90, False), (0, False), (0, True)):
         # last resort: the marks of the catalogue rows lose their command (each edit or command reminder still has it)
         own_l, pack_l = render_catalogue(main, dl, short), render_catalogue(extra, dl, short)
@@ -1234,22 +440,6 @@ def session_context(root, troot, cfg=None, sid=None, source=""):
         rows_out = rows_out[:-1]
         body = compose(rows_out, len(rows) - len(rows_out), pw_one)
     return body, sysmsg
-
-
-# ── SessionStart: the current-state index (B1.7 of the brain ladder) ───────────────────────────────
-# A third command prints the index as a string of its own, so it never eats the `context` block's BUDGET. Only `startup` and
-# `compact` (the owner's decision B): `resume` and `clear` were measured and proposed to the owner, not injected.
-INDEX_SOURCES = ("startup", "compact")
-HOOK_CAP = 10000            # the cap of one hook string, in characters
-LABELS_MAX = 1000           # the list of unchecked labels appended to the index
-LABELS_AFTER = 4.0          # seconds from the hook's start after which no label scan starts (each scan has a 2 s timer of its own)
-INDEX_MAX_READ = 1 << 20    # an index larger than this is over the cap without being read
-COMPARE_MAX_READ = 1 << 24  # a larger index is read this far only to tell whether the tree changed it (index_overlay)
-
-
-def index_injects(cfg, source):
-    """The repo turned injection on (`current_state.inject`) and this SessionStart source injects."""
-    return bool(cfg["current_state"].get("inject")) and source in INDEX_SOURCES
 
 
 def _read_index(troot, rel, limit=INDEX_MAX_READ):
@@ -1280,15 +470,6 @@ def _read_index(troot, rel, limit=INDEX_MAX_READ):
     if len(raw) > limit:
         return None, True, None
     return R._nl(raw.decode("utf-8", "replace")), False, None
-
-
-def _short_mark(up, kind):
-    """`upstream_mark` without the path and the command, for a string that would pass the hook cap with them."""
-    n = "%d commit%s" % (up["behind"], "" if up["behind"] == 1 else "s")
-    return {"ref": "[from %s: this tree is behind it by %s]",
-            "both": "[%s changed it too and this tree is behind it by %s: this is the tree's own edit]",
-            "gone": "[%s does not have it and this tree is behind it by %s]",
-            "unread": "[%s changed it and this tree is behind it by %s, but its text is not in this clone]"}[kind] % (up["ref"], n)
 
 
 def index_overlay(troot, rel):
@@ -1325,11 +506,6 @@ def index_overlay(troot, rel):
     return out
 
 
-def index_warning(msg):
-    """The one line the index command prints instead of the index (the rules are delivered either way)."""
-    return "WARNING plugin %s: %s." % (PLUGIN_NAME, msg)
-
-
 def label_rows(troot, cfg, rel, text, stop=None):
     """([(file, line, label, age in days or None)], ran over) of the unchecked labels of the injected index and of each page.
     The scanning is B1.6's `current_state.labels` and the pages B1.5's `list_pages`, looked up by name: without them (or without
@@ -1351,39 +527,6 @@ def label_rows(troot, cfg, rel, text, stop=None):
         over = over or ran_over
         rows += [(name, i, lab, age) for i, lab, _day, age in found]
     return rows, over
-
-
-def render_labels(rows, room, max_age=None, over=False):
-    """The list of unchecked labels appended to the injected index, at most `room` characters (as the hook cap counts them): a
-    heading (which says when the scan ran over its timer), one line per label (no date first, then oldest first), whole lines
-    only, then one line with the count of the rest; '' when there is nothing to list or no room for the heading and one line."""
-    import current_state as S
-    if not rows:
-        return ""
-    order = sorted(rows, key=lambda r: (r[3] is not None, -(r[3] or 0), r[0], r[1]))
-    lines = []
-    for f, i, lab, age in order:
-        lab = _oneline(lab)
-        lab = lab if len(lab) <= 80 else lab[:77] + "..."
-        when = "no date" if age is None else "%d day%s%s" % (age, "" if age == 1 else "s",
-                                                             " OLD" if max_age is not None and age > max_age else "")
-        lines.append("- %s:%d %s %s" % (_oneline(f), i, when, lab))
-    head = "Unchecked labels of the ledger (file:line, age%s)%s:" % (
-        "; OLD is over %d days" % max_age if max_age is not None else "",
-        "; the scan ran over its timer, so some are not listed" if over else "")
-    more = "- ... and %d more, not listed (size cap)"
-    reserve = S.inject_chars(more % len(lines)) + 1
-    out, used = [head], S.inject_chars(head)
-    for k, ln in enumerate(lines):
-        n = S.inject_chars(ln) + 1
-        if used + n + (reserve if k < len(lines) - 1 else 0) > room:
-            if k == 0 or used + reserve > room:
-                return ""
-            out.append(more % (len(lines) - k))
-            break
-        out.append(ln)
-        used += n
-    return "\n".join(out)
 
 
 def session_index(troot, cfg, stop=None):
@@ -1445,15 +588,6 @@ def session_index_start(payload):
     return 0
 
 
-CORE_MODES = ("core", "loi")        # `loi`: the hook argument's old name, still read (a session started before an update)
-# Python is there (this hook runs) but Git is not: the machine check of the core hook (pyrun.sh says it when Python is missing too).
-# Guidance, not fixed install steps: Claude proposes the way that fits the person's machine.
-GIT_MISSING = ("vibemaestro: this machine has no Git. The kit needs Git to keep the history of the work. Tell the person, in their "
-               "own language and in plain words without jargon: what is missing and why the kit needs it, how they can check (a new "
-               "terminal and `git --version`), and the way to install it that fits this machine best. Ask before you install anything.",
-               "vibemaestro: this machine has no Git; ask Claude how to set it up on this machine")
-
-
 def session_start(mode):
     raw = sys.stdin.read()
     payload = read_payload(raw)
@@ -1484,28 +618,6 @@ def session_start(mode):
     return 0
 
 
-# ── SubagentStart ──────────────────────────────────────────────────────────────
-# A subagent gets no SessionStart context (measured): this hook gives it a short core. The hooks.json matcher skips these types,
-# which cannot edit the repo; the hook skips them too, so a matcher Claude Code reads differently costs nothing. Any other type,
-# or none, gets the core: a subagent that writes code without it is the costly side of a doubt.
-READ_ONLY_AGENTS = ("Explore", "Plan", "claude-code-guide", "statusline-setup")
-SUBAGENT_CORE = "templates/subagent-core.md"
-SUBAGENT_MAX = 3000                 # characters of the core a subagent gets: it is paid on every subagent the session starts
-
-
-def subagent_core(root):
-    """(context, system message) of the core for a subagent: `templates/subagent-core.md`, cut at SUBAGENT_MAX with a pointer to
-    the file; a one-line warning when it cannot be read."""
-    path = os.path.join(root, *SUBAGENT_CORE.split("/"))
-    text = read_text(path)
-    if text is None:
-        msg = "cannot read the subagent core %s: read %s before you change anything" % (path, os.path.join(root, R.RULES_DIR, CORE_NAME))
-        return warn_text([msg]), short_warn([msg])
-    tail = "\n\n[… cut at %d characters: read it all at %s]" % (SUBAGENT_MAX, path)
-    body, cut = fit(strip_front(text).strip(), SUBAGENT_MAX - len(tail))
-    return body + (tail if cut else ""), ""
-
-
 def subagent_start():
     payload = read_payload(sys.stdin.read())
     if not payload:
@@ -1527,48 +639,6 @@ def subagent_start():
     ctx, sysmsg = with_warn(warn, ctx, sysmsg)
     emit("SubagentStart", ctx, sysmsg)
     return 0
-
-
-# ── vỏ fail-open ───────────────────────────────────────────────────────────────
-# ── `/init` ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
-# UserPromptSubmit (`init-hint.py`): a prompt that starts with `/init`, in a git work tree that lacks `kb/` or the project's brain, gets
-# the kit's own setup added after CLAUDE.md. Only context: a hook cannot run a skill, the model does, through the skill's own checks.
-INIT_PROMPT = re.compile(r"\s*/init(?:\s|$)")
-BRAIN_TIMEOUT = 5      # seconds `brain doctor --path` may take; a brain that hangs is no brain step, never a stuck prompt
-INIT_HEAD = {
-    "en": "The person typed /init. Finish CLAUDE.md first, as /init does. Then set up what this kit needs for the project, in this order:",
-    "vi": "Người dùng vừa gõ /init. Hãy viết xong CLAUDE.md trước, như /init vẫn làm. Rồi dựng những gì bộ công cụ này cần cho dự án, theo thứ tự:",
-}
-INIT_KB_STEP = {
-    "en": "This repo has no `kb/` yet: run the skill `%s:init-kb` to scaffold it.",
-    "vi": "Repo này chưa có `kb/`: chạy skill `%s:init-kb` để dựng khung.",
-}
-INIT_BRAIN_STEP = {
-    "en": "This project has no brain yet: use the skill `vibemaestro-brain:brain` and open the project's brain with `brain claim`, as the Quick start of the brain's README does.",
-    "vi": "Dự án này chưa có brain: dùng skill `vibemaestro-brain:brain` và mở brain của dự án bằng `brain claim`, như Quick start trong README của brain.",
-}
-
-
-def brain_missing(troot):
-    """True only when the vibemaestro-brain installed beside this plugin says (read-only, `brain doctor --path`) this project's state
-    directory and it holds no `hot.jsonl`, the test of brain's own `has_state`. No brain installed, a failing or slow brain: False."""
-    try:
-        import intent_branch
-        script = intent_branch.brain_script()
-        if not script:
-            return False
-        p = subprocess.Popen([sys.executable, script, "doctor", "--path"], cwd=troot, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, encoding="utf-8")
-        try:
-            out = p.communicate(timeout=BRAIN_TIMEOUT)[0]
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.wait()
-            return False
-        state = out.strip()
-        return p.returncode == 0 and os.path.isabs(state) and not os.path.isfile(os.path.join(state, "hot.jsonl"))
-    except Exception:
-        return False
 
 
 def init_hint(payload):

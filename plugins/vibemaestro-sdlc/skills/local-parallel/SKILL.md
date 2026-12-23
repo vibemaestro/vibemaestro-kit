@@ -66,7 +66,7 @@ A subagent (on `agents.worker_model`) has no `session-ask` and cannot start anot
 - **A stop-list baton** (skill `batonrun`): the task never signs it; it reports the baton path and what it does, and you take it
   to the owner.
 - **A brain write:** a subagent (on `agents.worker_model`) never writes brain (brain refuses it, rc 4); it lists the lines in its
-  report and you run `brain op` from the main session.
+  report and you run `brain op` from the main session (`brain` is the brain command its session start names, `/bin/sh <brain plugin root>/scripts/brain`).
 
 ## 4. Post-check and merge
 

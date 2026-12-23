@@ -82,8 +82,8 @@ clean_env "$TMP"
 # shellcheck source=fixtures/brain.sh
 . "$HERE/fixtures/brain.sh"
 brain_kit "$SRC_ROOT"
-# what a script runs to call the brain: bin/brain, or on Windows brain.py with Python (Windows' own Python runs no shell script)
-BRAINCMD="$BROOT/bin/brain"; [ "${OS:-}" != Windows_NT ] || BRAINCMD=$(wpath "$BROOT/scripts/brain.py")
+# what a script runs to call the brain: scripts/brain, or on Windows brain.py with Python (Windows' own Python runs no shell script)
+BRAINCMD="$BROOT/scripts/brain"; [ "${OS:-}" != Windows_NT ] || BRAINCMD=$(wpath "$BROOT/scripts/brain.py")
 FIX="$HERE/fixtures/brain-extension"
 BO=$(printf 'brain %s' owner)
 PY=$(command -v python3)
@@ -141,7 +141,7 @@ variant() {  # variant <name> <python> — a copy of the example whose script ru
 }
 brc() {  # brc <args…> — br through capped: a run with a misbehaving extension, which brain must refuse or skip
   wargs "$@"
-  OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped "$BROOT/bin/brain" ${WARGS[@]+"${WARGS[@]}"} 2>&1); RC=$?
+  OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped "$BROOT/scripts/brain" ${WARGS[@]+"${WARGS[@]}"} 2>&1); RC=$?
   OUT=$(nocr "$OUT")
 }
 s1() {  # s1 [source] [env…] — string 1 of a SessionStart (its own command); S1, ERR, RC, MS (wall time, ms); with S1_CAP set,
@@ -846,7 +846,7 @@ PY
   # the input cannot be handed over (no room to write it): the extension is skipped, never the brain's failure
   np; install "$EID" "$FIX"; br op add --kind session --text "w-a" --ticket ABC-1
   if [ "${OS:-}" = Windows_NT ]; then c_skip "[j] with no room for the call's input" "Git Bash cannot limit a file's size (ulimit -f)"; else
-  OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped bash -c 'ulimit -f 1; exec "$0" ext example tickets' "$BROOT/bin/brain" 2>&1); RC=$?
+  OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped bash -c 'ulimit -f 1; exec "$0" ext example tickets' "$BROOT/scripts/brain" 2>&1); RC=$?
   c_rc 1 "[j] with no room for the call's input, brain ext refuses (1), not an internal error"
   c_has "$OUT" "its input could not be handed over" "[j] saying why"; fi
 }
@@ -900,7 +900,7 @@ print(hasattr(importlib.import_module("brain_ext"), "sweep_rows"))' "$BROOT/scri
   c_eq "$R" "none
 True" "[n] no moved feature answers a probe by its function's name; the sweep call does"
   c_eq "$(python3 -c 'import json, sys; print(" ".join(sorted(json.load(open(sys.argv[1]))["hooks"])))' "$BROOT/hooks/hooks.json")" \
-    "CwdChanged PostCompact PreCompact PreToolUse SessionEnd SessionStart UserPromptSubmit" "[n] the hooks: no Stop (the sweep step's hold moved out)"
+    "PostCompact PreCompact PreToolUse SessionEnd SessionStart UserPromptSubmit" "[n] the hooks: no Stop (the sweep step's hold moved out), no CwdChanged (no PATH line to write again)"
   np; br op add --kind trap --text "a trap"
   hk post-compact "$(hin session_id="$SID" cwd="$P" hook_event_name=PostCompact trigger=auto compact_summary=S)"
   c_eq "$RC|$([ -e "$(sdir)/recall" ] && echo snapshot || echo none)" "0|none" "[n] a compaction keeps no recall snapshot (it moved out)"

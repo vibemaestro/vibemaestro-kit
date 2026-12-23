@@ -42,6 +42,17 @@ Condition: you stand in a worktree, on the branch `intent/<date>-<slug>`; all ch
      `## ` lines stays inside the block.
    - **Body cap:** the whole body 3000 characters, the summary 10 lines, the evidence 30 lines (`pr.body.*`): `open-pr.sh` refuses a
      longer body (exit 2) and the `pr-body` gate checks the live one; detail goes to the spec, `kb/` or a round comment.
+   - **A block written as is:** lines the body must carry verbatim (not as checkboxes) go in a file passed as `--tail <file>`:
+     `open-pr.sh` writes them at the end of the body, after the evidence block, under a line `<!-- pr-body:tail -->` (keep it in a
+     body you rewrite). The `pr-body` gate counts that section apart, at most 4000 characters (`pr.body.tail_max_chars`).
+   - **A story's ACs:** on a story's branch `open-pr.sh` writes the `tokens.criteria_heading` section itself, one open line
+     `- [ ] AC<n> <text>` per AC of the story (`--crit` lines follow them). Tick an AC only once its command is in the evidence, and
+     name the AC there (`AC2`, or a test name such as `test_ac2`) or put a code span of its line in the evidence: the `pr-body` gate
+     is red on a story's PR with no section, an AC with no line, or a tick the evidence does not name. Check a body before
+     `gh pr edit` with `python3 "${CLAUDE_PLUGIN_ROOT}/gates/pr_body.py" --body-file <file> --branch <head branch>`.
+   - **A story's PR never closes its story:** it names it with `Part of #<n>` (`open-pr.sh` writes it, refuses `--closes` for it,
+     and the `pr-body` gate is red on any closing keyword for it); you close the story's issue by hand once its last PR has
+     merged, its intent says `status: done` and `kb.py check` is green, the check that asks for its real-run record.
    - **Line limit:** the core also cuts an evidence file over 80 lines (first 10 and last 70, with the `tokens.evidence_cut`
      marker), which only matters when `pr.body.evidence_max_lines` is 0. Keep the file to the commands that prove the criteria and
      the lines of their output that show the result.
@@ -67,10 +78,24 @@ Condition: you stand in a worktree, on the branch `intent/<date>-<slug>`; all ch
    Spawn the review agent on the configured review model: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sdlc_config.py" get agents.review_model`
    prints it, and it goes into the Agent tool's `model`. Give the agent the PR and the head SHA it reviews, not your conclusion:
    brief it with the template `reviewer-brief.md` next to this skill (spec verdict first, then quality; your report as claims to
-   check; files expected versus changed; the spec's risks to cover; a "declined to judge" list).
-   A second round follows only a correctness defect and re-reads the changed functions whole; a class sweep per defect fixed
-   (`before-ready` items 9 to 11). Tests follow rule `test-quality` (`rules/test-quality.instructions.md`): a new test is red on
+   check; files expected versus changed; the spec's risks to cover; a "declined to judge" list; on a story's PR, its AC lines,
+   which the round checks against the evidence).
+   **Second reviewer** (`review.second`): before round 1, standing on the pushed head, `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/second_review.py" origin/<base branch>`
+   prints `run: <why>` or `skip: <why>`. On `run`, while the round-1 agent runs, run the built-in `/code-review` at effort `high` on the
+   same pushed head yourself, never with `--comment` or `--fix`. Check each of its findings on the code before you fix it (about a third
+   are wrong or only cleanups); the fixes of both lists go into one commit. The round-1 comment carries a line
+   `Second reviewer: /code-review high — <n> findings; only it found: <ids, or none>`. It is no round of its own; rounds 2 and 3 and the
+   fix check do not run it.
+   A finding is a defect only with a reach line (who writes that input, with what, through which entry; or real data); any other
+   is a hardening note that opens no round. A second round follows only a reached correctness defect and re-reads the changed
+   functions whole; a third only a reached defect of the second, named with its reach in its comment; a defect of the third gets
+   one fix check, not a round, and a reached defect the fix check finds stops the PR; a class sweep per defect fixed
+   (`before-ready` items 9 to 11; the `pr-evidence` gate counts the rounds). Tests follow rule `test-quality` (`rules/test-quality.instructions.md`): a new test is red on
    the base and green on the head; never revert the fix to see it red.
+   **Known limits.** The round comment that found them lists the hardening notes and the unfixed low-severity defects, each
+   with its `would be real if:` or `reach:` line; the PR body's summary names them in one line (how many, and that comment), so
+   the summary stays within `pr.body.summary_max_lines`. Work left for later goes to an issue, never into a follow-up
+   PR that holds only an earlier PR's known limits unless the owner said yes to it.
    If the read fails, use the plugin default (the same command with `--default`), tell the person what
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/kb.py" config check` names, and do not edit the config for them; if the
    `--default` read fails too, ask the person which model to use.

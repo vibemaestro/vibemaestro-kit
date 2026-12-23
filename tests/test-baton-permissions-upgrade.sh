@@ -14,6 +14,10 @@
 #       changed after the run is left alone (rc 5)
 #   [R] refused at rehearse, nothing written: no old rule, an old rule in the project's settings, a link, a finding the swap
 #       cannot clear; the engine edited after signing or a plan with another engine sha256: refused, nothing written
+#   [N] a second profile (CLAUDE_CONFIG_DIR=~/.claude-two) whose plugins and settings.json link to ~/.claude's: the swap lands in
+#       the real file, the link stays, both profiles' check rc 0; a settings link outside every ~/.claude*: refused, real path named
+#   [P] the engine sha256 covers the package baton_parts beside baton.py: the files it hashes, in path order; a byte more in a
+#       file of the package after the plan: the engine's write and baton's run are refused, nothing written
 # Assertions read exit codes, files, sha256 and JSON; of the output only REFUSE, LEAVE, PLAN and the baton verdict lines.
 # =============================================================================
 set -uo pipefail
@@ -52,13 +56,13 @@ SETTINGS() { printf '%s' "$M/home/.claude/settings.json"; }
 # the plugin's guard hook first (owner_asked), as in a session whose owner clicks the dialog.
 b() {
   [ "${1:-} ${2:-} ${3:-}" = "sign --by owner" ] && owner_asked "$MP" "$M/proj" "$M/state" s-owner "${@:2}" >/dev/null
-  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="$M/home/.claude" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
+  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="${TWO:-$M/home/.claude}" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
       CLAUDE_CODE_SESSION_ID=s-owner python3 "$MP/scripts/baton.py" "$@" ) > "$OUT" 2>&1
   echo $?
 }
 # gate <args...> — rc of the machine's own engine, called directly as a session could; the output is in $OUT
 gate() {
-  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="$M/home/.claude" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
+  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="${TWO:-$M/home/.claude}" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
       python3 -I -B "$MP/gates/permissions_upgrade.py" "$@" ) > "$OUT" 2>&1
   echo $?
 }
@@ -71,9 +75,19 @@ owner_run() {
   printf '%s/%s' "$s" "$(b run "$K")"
 }
 printed() {
-  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="$M/home/.claude" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
+  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="${TWO:-$M/home/.claude}" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
       python3 "$MP/scripts/baton.py" permissions --print ) 2>/dev/null
 }
+# list_sha <file>... — the engine sha256 over that list: the sha256 of each file's sha256 line, in the order given
+list_sha() {
+  python3 -c 'import hashlib, sys
+h = hashlib.sha256()
+for p in sys.argv[1:]:
+    h.update(hashlib.sha256(open(p, "rb").read()).hexdigest().encode() + b"\n")
+print(h.hexdigest())' "$@"
+}
+# plan_sha — the engine sha256 of the plan line in $OUT
+plan_sha() { sed -n 's/^  PLAN upgrade .*, engine sha256 \([0-9a-f]\{64\}\)$/\1/p' "$OUT"; }
 jq_() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2"; }
 # old_block — the user settings as a machine set up before the anchored rules holds them: the printed allow and deny rules, the old ask list
 # (the launcher's two prefix rules, `baton mode`, and the seven broad patterns), and keys and rules of the user's own
@@ -212,7 +226,48 @@ fam_order() {  # [B] the old block that also lacks a rule: kit:bootstrap adds it
   eq "$(b permissions --check)" 0 "[B] …permissions --check: rc 0"
 }
 
-FAMILIES="fam_swap fam_undo fam_refused fam_order"
+# fam_package: the plugin's own scripts/baton_parts files (none today) come from find, in byte order; the scratch files go under
+# zz_scratch/, which sorts after every one of them.
+fam_package() {
+  local P=$1 k s before seal n old
+  machine "$P"; old_block; k="$MP/scripts/baton_parts/zz_scratch"; s=$(sha_of "$(SETTINGS)")
+  old=("$MP/gates/permissions_upgrade.py" "$MP/scripts/baton.py")
+  while IFS= read -r n; do old+=("$n"); done < <(find "$MP/scripts/baton_parts" -name '*.py' 2>/dev/null | LC_ALL=C sort)
+  b rehearse "$K" >/dev/null
+  eq "$(plan_sha)" "$(list_sha "${old[@]}")" "[P] the plugin as shipped: the engine sha256 is over the engine, baton.py and its package's own files, in that order"
+  mkdir -p "$k/app" "$k/domain"
+  printf 'Z = 1\n' > "$k/app/z.py"; printf 'B = 1\n' > "$k/b.py"; printf 'C = 1\n' > "$k/domain/c.py"; printf 'not code\n' > "$k/app/notes.txt"
+  b rehearse "$K" >/dev/null; before=$(plan_sha)
+  eq "$before" "$(list_sha "${old[@]}" "$k/app/z.py" "$k/b.py" "$k/domain/c.py")" \
+     "[P] three more *.py under baton_parts: each follows, in path order (app/z.py before b.py), and no other file"
+  sed -n 's/^  PLAN \(upgrade .*\)$/\1/p' "$OUT" > "$TMP/pkg.plan"; seal=$(sed -n 's/^seal \([^ ]*\) .*/\1/p' "$OUT")
+  eq "$(b sign --by owner --seal "${seal:-none}" "$K")" 0 "[P] that plan signed by the owner"
+  printf '#' >> "$k/domain/c.py"  # not a break: one byte more in a file this test made
+  eq "$(gate do --expect-plan "$TMP/pkg.plan")/$(sha_of "$(SETTINGS)")" "3/$s" \
+     "[P] one byte more in a file of the package after the plan: the engine's write refused (rc 3), nothing written"
+  eq "$(b run "$K")/$(sha_of "$(SETTINGS)")" "3/$s" "[P] …and baton's run of the signed plan: refused (rc 3), nothing written"
+  b rehearse "$K" >/dev/null
+  eq "$(plan_sha)" "$(list_sha "${old[@]}" "$k/app/z.py" "$k/b.py" "$k/domain/c.py")" "[P] …a new rehearse binds the package as it is now: another engine sha256, over the file with its new byte"
+  eq "$(owner_run)" "0/0" "[P] rehearsed and signed again with the package as it is now: run, rc 0 (the baton and the engine hash the same files)"
+}
+
+# a second profile: TWO=~/.claude-two (CLAUDE_CONFIG_DIR), a real directory whose plugins and settings.json link to ~/.claude's
+fam_linked() {
+  local P=$1 TWO="" s
+  machine "$P"; old_block
+  TWO="$M/home/.claude-two"; mkdir -p "$TWO"; ln -s ../.claude/plugins "$TWO/plugins"; ln -s ../.claude/settings.json "$TWO/settings.json"
+  eq "$(owner_run)" "0/0" "[N] a second profile whose settings.json links (relative) to ~/.claude/settings.json: signed and run, rc 0"
+  eq "$(readlink "$TWO/settings.json")|$(ls -A "$TWO" | tr '\n' ' ')" "../.claude/settings.json|plugins settings.json " "[N] …the link kept, no file written beside it"
+  eq "$(b permissions --check)/$(TWO='' b permissions --check)" "0/0" "[N] …the old rules swapped in the real file: permissions --check rc 0 in both profiles"
+  TWO=""; machine "$P"; old_block; s=$(sha_of "$(SETTINGS)")
+  TWO="$M/home/.claude-two"; mkdir -p "$TWO" "$M/elsewhere"; ln -s ../.claude/plugins "$TWO/plugins"
+  printf '{}\n' > "$M/elsewhere/settings.json"; ln -s "$M/elsewhere/settings.json" "$TWO/settings.json"
+  eq "$(b rehearse "$K")" 1 "[N] a link to a settings file outside every ~/.claude*: rehearse fails"
+  has "$(cat "$OUT")" "REFUSE $TWO/settings.json is a symbolic link to $M/elsewhere/settings.json, not the settings.json of another Claude config directory of this user" "[N] …refused, the real path named"
+  eq "$(sha_of "$(SETTINGS)")/$(cat "$M/elsewhere/settings.json")" "$s/{}" "[N] …nothing written to either file"
+}
+
+FAMILIES="fam_swap fam_undo fam_refused fam_order fam_package fam_linked"
 echo "== the real plugin =="
 REAL="$TMP/real"; mk_plugin_copy "$REAL"
 for f in $FAMILIES; do echo "-- $f"; "$f" "$REAL"; done

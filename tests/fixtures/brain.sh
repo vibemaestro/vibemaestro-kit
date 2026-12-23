@@ -20,7 +20,8 @@ brain_kit() {  # brain_kit <src root> — copies the brain and sdlc into $TMP/ki
   # depend on the machine it is launched from, so the copy reads the scratch tree's managed settings and account home, and
   # stops its ancestor walk at the suite's own shell (SUITE_PID, on Windows that shell's Windows process id): only the
   # processes a case starts are its ancestors. The suites re-exec without CLAUDE_CONFIG_DIR, because a forked subshell shows
-  # the suite shell's initial environment.
+  # the suite shell's initial environment. It also turns LINEAGE off (a case has no Claude Code process to bind a record to);
+  # brain_lineage_kit turns it back on in a copy of its own.
   MANAGED="$TMP/managed"; ACCOUNT="$TMP/account"; mkdir -p "$MANAGED" "$ACCOUNT"
   local me=$$; [ "${OS:-}" != Windows_NT ] || me=$(cat "/proc/$$/winpid")
   python3 - "$BROOT/scripts/brain_store.py" "$MANAGED" "$ACCOUNT" "$me" <<'PY' || { bad "brain_kit: a line to isolate was not found in the copy"; return 1; }
@@ -31,7 +32,8 @@ subs = ((r"(?m)^MANAGED_SETTINGS = .*$", 'MANAGED_SETTINGS = ("%s/managed-settin
         (r"(?m)^        return (?:win_profile\(\) if WINDOWS else )?pwd\.getpwuid\(os\.getuid\(\)\)\.pw_dir$", '        return "%s"' % a),
         (r"(?m)^        if pid <= 1:$", "        if pid <= 1 or pid == SUITE_PID:"),
         (r"(?m)^    chain = win_chain\(os\.getpid\(\), table, _win_info, bridge=_msys_bridge\(\)\)$",
-         "    chain = win_chain(os.getpid(), table, _win_info, SUITE_PID, bridge=_msys_bridge())"))
+         "    chain = win_chain(os.getpid(), table, _win_info, SUITE_PID, bridge=_msys_bridge())"),
+        (r"(?m)^LINEAGE = True ", "LINEAGE = False "))
 for pat, new in subs:
     s, n = re.subn(pat, lambda _: new, s)
     if n != 1:
@@ -41,10 +43,23 @@ PY
   export PYTHONDONTWRITEBYTECODE=1
 }
 
+brain_lineage_kit() {  # brain_lineage_kit — a copy of KIT with LINEAGE back on (the copy's constant, not a break); sets LROOT
+  LROOT="$KIT.lineage/plugins/vibemaestro-brain"
+  rm -rf "$KIT.lineage"; cp -R "$KIT" "$KIT.lineage"
+  python3 - "$LROOT/scripts/brain_store.py" <<'PY' || { bad "brain_lineage_kit: LINEAGE = False not found in the copy"; return 1; }
+import re, sys
+s = open(sys.argv[1], encoding="utf-8").read()
+s, n = re.subn(r"(?m)^LINEAGE = False ", "LINEAGE = True ", s)
+if n != 1:
+    sys.exit(1)
+open(sys.argv[1], "w", encoding="utf-8", newline="").write(s)
+PY
+}
+
 # Windows (Git Bash running Windows' own Python): Python ends a printed line with CR LF, so every python3 a suite runs is read
 # without the CR (the rc stays Python's: pipefail); br and hk drop it from what they capture. The suites' own helpers run in
 # UTF-8 mode (they read and write files without naming an encoding); -X is not handed to a child and nothing is exported, so
-# the brain itself (bin/brain, a hook, what they start) runs in the system code page, as on a person's machine.
+# the brain itself (scripts/brain, a hook, what they start) runs in the system code page, as on a person's machine.
 if [ "${OS:-}" = Windows_NT ]; then
   python3() { command python3 -X utf8 "$@" | sed 's/\r$//'; }
 fi
@@ -52,7 +67,7 @@ hookpy() {  # hookpy <script> <args…> — a hook script as pyrun.sh runs it: o
   if [ "${OS:-}" = Windows_NT ]; then PYTHONIOENCODING="${PYTHONIOENCODING:-utf-8}" command python3 "$@"; else command python3 "$@"; fi
 }
 wargs() {  # wargs <arg>… — WARGS: the arguments, each path in the scratch tree in the form a Windows session types (C:/…);
-  # the brain takes its arguments as typed there (bin/brain), as guard-owner reads them
+  # the brain takes its arguments as typed there (scripts/brain), as guard-owner reads them
   local a; WARGS=()
   for a in "$@"; do
     # only the prefix: cygpath would also resolve a .. the argument must keep, as a person types it
@@ -85,7 +100,8 @@ newp() {  # newp — a fresh git project and a fresh state root; cd into the pro
 
 br() {  # br <args…> — run the brain of BROOT as session SID; sets OUT (stdout+stderr) and RC
   wargs "$@"
-  OUT=$(CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/bin/brain" ${WARGS[@]+"${WARGS[@]}"} 2>&1); RC=$?
+  local cmd="$BROOT/scripts/brain"; [ -f "$cmd" ] || cmd="$BROOT/bin/brain"   # an older brain's copy (from git history) has bin/brain
+  OUT=$(CLAUDE_CODE_SESSION_ID="$SID" /bin/sh "$cmd" ${WARGS[@]+"${WARGS[@]}"} 2>&1); RC=$?   # the documented command
   OUT=$(nocr "$OUT")
 }
 

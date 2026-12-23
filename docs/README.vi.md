@@ -8,7 +8,9 @@ Mọi tài liệu của kit, mỗi tài liệu một dòng. Tiếng Anh là mặ
 
 | Tài liệu | Cho bạn điều gì |
 |---|---|
-| [README](../README.vi.md) | Kit là gì, hai plugin, yêu cầu, cách cài, dùng lần đầu, luồng làm việc, brain, đóng góp. |
+| [README](../README.vi.md) | Kit giúp bạn điều gì, cách cài, dùng lần đầu, đóng góp. |
+| [Cài đặt và cập nhật](install.vi.md) | Từng phần cần gì, cài từ shell hay bản clone, cập nhật và lời nhắc cập nhật, Windows và VS Code, phát hành. |
+| [Dùng kit](using-the-kit.vi.md) | Luồng làm việc từng bước, hỏi đáp, phần nào đọc ở đâu, ba luật dùng được khi không có kit. |
 | [DEVELOPMENT](../DEVELOPMENT.vi.md) | Làm việc trên kit từ một bản checkout hay một bản fork: bố cục, test, hợp đồng với bên dùng, phát hành. |
 
 ## Các plugin
@@ -29,6 +31,7 @@ Mọi tài liệu của kit, mỗi tài liệu một dòng. Tiếng Anh là mặ
 
 | Tài liệu | Cho bạn điều gì |
 |---|---|
-| [Nghiên cứu BatonRun](research/batonrun.vi.md) | Điều đã biết về chi phí và giới hạn của BatonRun, và điều các phép thử chưa cho thấy. |
+| [Nghiên cứu giá trị kit](research/kit-value.vi.md) | Kit so với Claude Code thuần, từng đợt: bàn giao, an toàn, quy trình git, chi phí, và điều mỗi đợt chưa cho thấy; số đếm từ việc tự dùng. |
+| [Nghiên cứu BatonRun](research/batonrun.vi.md) | BatonRun tốn bao nhiêu, một phiên có kit làm gì khi baton có sẵn đã phủ lần ghi, và điều các phép thử chưa cho thấy. |
 | [Nghiên cứu brain](research/brain.vi.md) | Điều đã biết về lợi ích của brain, và điều các phép thử chưa cho thấy. |
 | [Nghiên cứu sdlc](research/sdlc.vi.md) | Plugin sdlc tốn bao nhiêu và đem lại gì trên việc của app, đem lại gì khi câu trả lời chỉ được ghi trong `kb/`, và điều các phép đo chưa cho thấy. |

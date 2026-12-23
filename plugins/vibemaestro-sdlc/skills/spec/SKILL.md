@@ -1,6 +1,6 @@
 ---
 name: spec
-description: "Use when: the intent of an app repo is recorded (kb/intent/<date>-<slug>.md, branch intent/<date>-<slug>) and there is no approved spec yet — create kb/specs/<date>-<slug>.md in the spec shape (goal, constraints, behaviour-level criteria pointing to the story's AC, risks to cover, open points), commit it to the intent branch, then ask for approval (session-ask in a sandbox, ask directly in a solo session) BEFORE editing code."
+description: "Use when: the intent of an app repo is recorded (kb/intent/YYYY-MM-DD-slug.md, branch intent/YYYY-MM-DD-slug) and there is no approved spec yet — create kb/specs/YYYY-MM-DD-slug.md in the spec shape (goal, constraints, behaviour-level criteria pointing to the story's AC, risks to cover, open points), commit it to the intent branch, then ask for approval (session-ask in a sandbox, ask directly in a solo session) BEFORE editing code."
 ---
 
 # spec — derive the spec from the intent and get it approved before code
@@ -46,7 +46,11 @@ If not, do `intake` first.
    - `## Acceptance criteria`: behaviour, written as "when … then …" (vi: "khi … thì …"), each ending `→ AC<n>[, AC<m>]`; every AC
      of the story has at least one. No command, unless the command is the behaviour (a CLI's output); no evidence line (the PR's
      evidence section is the `ship` skill's).
-   - `## Risks to cover`: the inputs and failures the tests must cover, chosen by risk, about 10 at most: the hostile input
+   - `## Risks to cover`: first an actors line (`Actors:`, vi `Tác nhân:`): who can write each input of the change, with what tool
+     (the user, an AI assistant and its guard, the repo, another pod, Claude Code for transcripts), and a layer line (`Layer: normal`,
+     `security` or `trust`, and why; a file matching `merge.deny_globs` makes it security). A review finding counts as a defect
+     only through an actor listed there (rule `before-ready` item 9); `kb.py check spec` warns on a new spec with no actors line.
+     Then the inputs and failures the tests must cover, chosen by risk, about 10 at most: the hostile input
      (injection, a path outside the tree, a huge or binary value), the odd one (unicode, spaces, a symlink), the empty one, the
      oversized one, two runs at once, a failure half way, the wrong type. Most review defects are an input nobody listed. How a good
      test looks: rule `test-quality` of the plugin (`rules/test-quality.instructions.md`).

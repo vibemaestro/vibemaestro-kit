@@ -602,7 +602,107 @@ fam_forge() {
   noforge "[forge] …no line starts with owner: (pack from kit:)"
 }
 
-FAMILIES="fam_keep fam_refuse fam_sandbox fam_okrun fam_copy fam_stops fam_evolve fam_retire fam_move fam_parallel fam_worktrees fam_forge"
+# ── log --stats: runs by class, new bytes against bytes seen before, the same bytes under other names ─────────────────────────
+# stats_log <file> — a log.tsv shaped like the issue's count: 459 runs (kit 282, kind 18, kept 103, session 56), 87 of new bytes,
+# 6 groups of the same bytes with 8 extra names; plus lines that are no run: refused, stopped before the run, a sign, a run-start,
+# and one run line written before the `baton` field
+stats_log() { python3 - "$1" <<'EOF'
+import hashlib, sys
+h = lambda s: hashlib.sha256(s.encode()).hexdigest()
+L = []
+def run(baton, name="-", result="ok", ev="run"):
+    L.append("\t".join(["2026-10-20T10:00:00Z", ev, name, "-", "-", "[]", "/w", "owner", "auto", result, "-", "-", baton]))
+for i in range(282):
+    run("kit:merge-pr@" + h("kit%d" % (i % 3)))         # three kit shas, each run often: never written bytes
+for i in range(18):
+    run("kind:settings-merge@" + h("kind"))
+groups = [["owner-merge-pr", "owner-merge-kit370"], ["plugin-update-kit", "plugin-update-kit-v2", "plugin-update-kit-c06fdb3"],
+          ["wf-dispatch", "wf-dispatch-viz111", "wf-dispatch-viz113"], ["wf-dispatch-1", "wf-dispatch-2"],
+          ["viz-upgrade-v5", "viz-upgrade-3d87913"], ["node-join-b", "node-join-c"]]
+for k in range(32):                                     # 32 kept shas, each first run new
+    run("project:lib%d@%s" % (k, h("k%d" % k)) if k >= 6 else "project:%s@%s" % (groups[k][0], h("k%d" % k)))
+for k, g in enumerate(groups):                          # 8 runs of the same bytes under another kept name
+    for n in g[1:]:
+        run("user:%s@%s" % (n, h("k%d" % k)))
+for i in range(62):                                     # 63 runs again under the same name, one from another place (a move)
+    run("project:lib6@" + h("k6"))
+run("user:lib6@" + h("k6"))
+run("scratch@" + h("s0"), "s0.sh")
+for i in range(1, 55):
+    run("scratch@" + h("s%d" % i), "s%d.sh" % i)
+run("scratch@" + h("s0"), "s0-again.sh")               # the session's one run of bytes seen before: a fresh path, no group
+run("scratch@" + h("x1"), "x1.sh", result="refused")
+run("scratch@" + h("x2"), "x2.sh", result="secrets-before-run")
+run("scratch@" + h("x3"), "x3.sh", result="signed", ev="sign")
+run("scratch@" + h("x4"), "x4.sh", result="-", ev="run-start")
+L.append("\t".join(["2026-10-01T10:00:00Z", "run", "old.sh", "-", "-", "[]", "/w", "owner", "auto", "ok", "-", "-"]))
+open(sys.argv[1], "w").write("\n".join(L) + "\n")
+EOF
+}
+fam_stats() {
+  local P=$1; setup "$P"; rm -f "$(bdir)/log.tsv"
+  eq "$(bt "$P" "$W" log --stats)" 0 "[stats] log --stats with no log.tsv: rc 0"
+  has "$(out)" "runs 0: kit 0, kind 0, kept 0, session 0; and 0 runs" "[stats] …counts nothing"
+  stats_log "$(bdir)/log.tsv"; local H; H=$(shaf "$(bdir)/log.tsv")
+  eq "$(bt "$P" "$W" log --stats)" 0 "[stats] log --stats over a log shaped like the issue's count: rc 0"
+  has "$(out)" "runs 459: kit 282, kind 18, kept 103, session 56; and 1 runs with no baton field, not counted" \
+      "[stats] …runs by class; refused, stopped before the run, sign and run-start lines are no run"
+  has "$(out)" "written bytes (kept and session) 159: new 87, seen before 72" "[stats] …87 runs of new bytes, kit and kind never written"
+  has "$(out)" "same bytes under other kept names: 6 groups, 8 extra names" "[stats] …6 groups, 8 extra names"
+  has "$(out)" ": plugin-update-kit, plugin-update-kit-c06fdb3, plugin-update-kit-v2" "[stats] …a group lists its kept names"
+  has "$(out)" ": node-join-b, node-join-c" "[stats] …names from both places, without the place"
+  hasnt "$(out)" "lib6" "[stats] …bytes run again under one name, from another place too (a move), make no group"
+  hasnt "$(out)" "s0" "[stats] …a session file run again under another path makes no group"
+  eq "$(grep -c '^  [0-9a-f]\{12\}: ' "$BT_OUT")" 6 "[stats] …one line per group"
+  eq "$(shaf "$(bdir)/log.tsv")" "$H" "[stats] …the log is read, not written"
+}
+
+# ── check and go warn when a session script copies a kept baton: its bytes, or its whole Purpose line ──────────────────────────
+fam_copywarn() {
+  local P=$1; setup "$P"; mk "$P" "$W/s.sh"
+  okrun "$P" "$W" "$W/s.sh" >/dev/null; bt "$P" "$W" pack "$W/s.sh" user:a >/dev/null
+  mk "$P" "$W/z.sh" "# z"; okrun "$P" "$W" "$W/z.sh" >/dev/null; bt "$P" "$W" pack "$W/z.sh" user:0z >/dev/null   # its Purpose only
+  cp "$W/s.sh" "$W/c.sh"                                # a session copy of user:a's bytes: the input the warning must report
+  eq "$(capped bt "$P" "$W" check "$W/c.sh")" 0 "[copywarn] check of a session copy of user:a's bytes: rc 0, a warning is no refusal"
+  has "$(out)" "check: warning: $W/c.sh has the bytes of the kept baton user:a: run that one" \
+      "[copywarn] …names user:a by its bytes, before user:0z that only shares the Purpose"
+  eq "$(o=$(fresh); capped bt "$P" "$W" go "$W/c.sh" "$(D "$o")")" 0 "[copywarn] go of it: rc 0"
+  has "$(out)" "go: warning: $W/c.sh has the bytes of the kept baton user:a" "[copywarn] …go warns too"
+  mk "$P" "$W/p.sh" "# other bytes"
+  capped bt "$P" "$W" check "$W/p.sh" >/dev/null
+  has "$(out)" "has the Purpose of the kept baton user:0z" "[copywarn] other bytes, the same Purpose line: the warning names the Purpose"
+  has "$(out)" "to evolve it, pack these bytes as user:0z once they ran ok, never under another name" \
+      "[copywarn] …and tells an evolve in place to keep the same name"
+  mk "$P" "$W/q.sh" "# q"; sed -i.bak 's/^# Purpose: a test baton$/# Purpose: a test baton too/' "$W/q.sh"   # not a break: builds the input
+  eq "$(capped bt "$P" "$W" check "$W/q.sh")" 0 "[copywarn] a Purpose that only holds user:a's Purpose: rc 0"
+  hasnt "$(out)" "warning" "[copywarn] …no warning (the whole line, never a part)"
+  eq "$(bt "$P" "$W" check user:a)" 0 "[copywarn] check of the kept baton itself: rc 0"
+  hasnt "$(out)" "warning" "[copywarn] …no warning"
+  local K n=0
+  for K in '# Purpose: install one file, byte for byte, into a directory that may be read-only' \
+           '# Purpose: create one file in a running pod over kubectl exec, holding the text of an input file' \
+           '# Purpose: example act, replace it: create one file holding the bytes of an input file'; do
+    n=$((n+1))                                          # a callable kind, a kind only `new --from` writes, the skeleton
+    mk "$P" "$W/k$n.sh" "# k$n"; sed -i.bak "s/^# Purpose: a test baton\$/$K/" "$W/k$n.sh"   # not a break: a shipped Purpose
+    okrun "$P" "$W" "$W/k$n.sh" >/dev/null; bt "$P" "$W" pack "$W/k$n.sh" "user:k$n" >/dev/null
+    mk "$P" "$W/l$n.sh" "# l$n"; sed -i.bak "s/^# Purpose: a test baton\$/$K/" "$W/l$n.sh"   # not a break: builds the input
+    eq "$(capped bt "$P" "$W" check "$W/l$n.sh")" 0 "[copywarn] a session script with the Purpose the plugin ships ($n), as user:k$n kept it: rc 0"
+    hasnt "$(out)" "warning" "[copywarn] …no warning: new copies a shipped Purpose ($n)"
+  done
+  setup "$P"; mk "$P" "$W/r.sh"; sed -i.bak 's/^# Purpose: a test baton$/# Purpose: a baton to retire/' "$W/r.sh"   # not a break: builds the input
+  okrun "$P" "$W" "$W/r.sh" >/dev/null; bt "$P" "$W" pack "$W/r.sh" user:r >/dev/null; cp "$W/r.sh" "$W/r2.sh"
+  capped bt "$P" "$W" check "$W/r2.sh" >/dev/null
+  has "$(out)" "has the bytes of the kept baton user:r" "[copywarn] a session copy of user:r's bytes warns while they are pinned"
+  bt "$P" "$W" pack --retire user:r "$(shaf "$W/r.sh")" >/dev/null
+  eq "$(capped bt "$P" "$W" check "$W/r2.sh")" 0 "[copywarn] …once that sha is retired: rc 0"
+  hasnt "$(out)" "warning" "[copywarn] …and no warning: those bytes no longer run there, and no other kept baton matches"
+  local R; R=$(fresh); repo "$R"; mk "$P" "$W/j.sh" "# j"; okrun "$P" "$W" "$W/j.sh" >/dev/null
+  bt "$P" "$R" pack "$W/j.sh" project:j >/dev/null; cp "$W/j.sh" "$W/j2.sh"
+  eq "$(capped bt "$P" "$R" check "$W/j2.sh")" 0 "[copywarn] in a repository, a session copy of project:j's bytes: rc 0"
+  has "$(out)" "has the bytes of the kept baton project:j" "[copywarn] …names project:j"
+}
+
+FAMILIES="fam_stats fam_copywarn fam_keep fam_refuse fam_sandbox fam_okrun fam_copy fam_stops fam_evolve fam_retire fam_move fam_parallel fam_worktrees fam_forge"
 
 echo "== the real plugin =="
 REAL="$TMP/real"; mk_plugin_copy "$REAL"

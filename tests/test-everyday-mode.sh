@@ -140,6 +140,13 @@ DREP="kb/decisions/d-report.md"; [ "${OS:-}" = Windows_NT ] && DREP='kb\\decisio
 has "$(hk "$TMP/p1" PreToolUse Edit "$(p_edit "$(sid)" "$TMP/p1/src/report.html")")" "$DREP" "[E4] the folder's own decisions are still reminded"
 hasnt "$(hk "$TMP/p1" PreToolUse Bash "$(p_bash "$(sid)" "lenh-bay now")")" "PL-LUAT-LENH-BAY" "[E5] a command is not reminded of the plugin's rules"
 has "$(hk "$TMP/r1" PreToolUse Bash "$(p_bash "$(sid)" "lenh-bay now")")" "PL-LUAT-LENH-BAY" "[E5] control: in a developer repository it is"
+# the real plugin: token-thrift is the one plugin rule everyday mode keeps (a person using the kit alone gets it, AC11)
+hkr() { local c; while IFS= read -r c; do [ -n "$c" ] || continue
+  (cd "$1" && p_bash "$(sid)" "$2" | CLAUDE_PLUGIN_ROOT="$PLUGIN" CLAUDE_PROJECT_DIR="$1" bash -c "$c" 2>/dev/null)
+  done < <(hook_cmds "$PLUGIN/hooks/hooks.json" PreToolUse Bash); }
+has "$(hkr "$TMP/p1" "cat src/report.html")" "token-thrift.instructions.md" "[E5] everyday mode: a command that prints a whole file is reminded of token-thrift"
+hasnt "$(hkr "$TMP/p1" "git commit -m x")" "pr-no-leaks.instructions.md" "[E5] everyday mode: …and still not of another plugin command rule"
+has "$(hkr "$TMP/r1" "git commit -m x")" "pr-no-leaks.instructions.md" "[E5] control: in a developer repository that rule is reminded"
 mkdir -p "$TMP/p1/.vibemaestro/rules"
 printf '{"schema": 1, "rules": {"dirs": [".vibemaestro/rules"]}}\n' > "$TMP/p1/.vibemaestro/sdlc.json"
 printf -- '---\napplyWhen: "xoa-het"\nlevel: block\ndescription: "REPO-CHAN-XOA-HET"\n---\n\n# x\n' > "$TMP/p1/.vibemaestro/rules/r-xoa.instructions.md"

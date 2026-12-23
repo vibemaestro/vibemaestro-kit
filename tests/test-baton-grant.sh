@@ -189,8 +189,8 @@ fam_removed() {  # [X] the plan grants were removed: a record left from before i
   has "$(out)" "$G  not in force  (grant $G is a plan grant: grants were removed, so it is never in force)" \
       "[X] …the grant, signed and unexpired, is listed not in force, the removal named"
   hasnt "$(out)" "Step 1" "[X] …none of its steps is shown"
-  bt "$P" "$W" log --digest >/dev/null
-  has "$(out)" "approvals in force: none" "[X] log --digest: it is not among the approvals in force"
+  bt "$P" "$W" log --digest --full >/dev/null
+  has "$(out)" "approvals in force: none" "[X] log --digest --full: it is not among the approvals in force"
   hasnt "$(out)" "$G" "[X] …nor named anywhere in the digest"
   eq "$(bt "$P" "$W" go --grant "$G" "$HERE/fixtures/baton-positional.sh" "$W/a.txt" hello)/$([ -e "$W/a.txt" ] && echo ran || echo none)" \
      "64/none" "[X] go --grant <its id> <baton> <args>: rc 64, nothing ran"
@@ -291,9 +291,22 @@ Intent: kb/intent/i.md · Spec: kb/specs/s.md · Issue: #1
 | R1 | r | run kit:branch-delete Stops: irreversible-delete | — |
 | R2 | r | run project:copy Stops: secrets | — |
 | R3 | r | run user:x Stops: none | — |
+| RT1 | r | run kit:script-run Stops: secrets | — |
+| RT2 | r | run kit:vault-put-text path=secret/../x Stops: secrets | — |
+| RT3 | r | run kit:script-run repo=github.com/acme/ops script=bin/s.sh commit=0123 Stops: secrets | — |
+| RT4 | r | run kit:script-run-upload repo=github.com/acme/ops repo=github.com/acme/x script=s.sh Stops: secrets | — |
+| RT5 | r | run kit:credential-import path=secret/x Stops: secrets | — |
+| RT6 | r | run kit:script-run repo=acme/ops script=bin/s.sh Stops: secrets | — |
 | Q | q | baton batons/q.sh Stops: publish | — |
 | T | t | test src/ | — |
 | RM | rm | baton batons/q.sh Stops: removed | — |
+| K | k | boundary clusters/c1 apps/Deployment shop/web privileged; unjudged clusters/c1 helm.toolkit.fluxcd.io/HelmRelease shop/web; boundary clusters/c1 Namespace shop namespace-label (signs again) | — |
+| X1 | x | unjudged clusters/c1 bitnami.com/sealedsecret shop/x | — |
+| X2 | x | boundary clusters/c1 Secret shop/x privileged | — |
+| X3 | x | boundary clusters/c1 apps/Deployment shop/web privileged; boundary clusters/c1 apps/Deployment shop/web privileged | — |
+| X4 | x | boundary clusters/c1 apps/Deployment shop/web | — |
+| X5 | x | unjudged clusters/c1 ConfigMap shop/x privileged | — |
+| X6 | x | boundary plugins/p/.claude-plugin apps/Deployment shop/web privileged | — |
 EOF
   cat > "$W/kb/plans/c.md" <<'EOF'
 # Plan C
@@ -306,7 +319,7 @@ Intent: kb/intent/i.md · Spec: kb/specs/s.md
 |---|---|---|---|
 | A | a | workflow .github/workflows/x.yml; PRs: 3 | — |
 | B | b | baton batons/b.sh Stops: secrets | — |
-| V | v | run kit:vault-put-text Stops: secrets runs: 5; run kit:script-run Stops: secrets | — |
+| V | v | run kit:vault-put-text path=secret/app Stops: secrets runs: 5; run kit:script-run repo=github.com/acme/ops script=bin/s.sh Stops: secrets | — |
 | S | s | config .vibemaestro/sdlc.json (signs again); run kit:branch-delete Stops: irreversible-delete (signs again); workflow .github/workflows/d.yml (signs again) | — |
 | O | o | other src/notes.txt; test tests/fixtures/ | — |
 | G | g | workflow .github/workflows/g.yml | dropped: not needed |
@@ -390,8 +403,20 @@ print(g["kind"], g["v"], g["dir"], [r["row"] for r in g["rows"]], g["rows"][0]["
            "R1|run kit:branch-delete is the floor, never covered by a plan signature: its Stops hold irreversible-delete, which sign again at every run; mark it (signs again)" \
            "R2|run project:copy is the floor, never covered by a plan signature: a secrets run of a baton outside the kit batons a plan covers (vault-put-text, vault-put-file, credential-import, credential-upload, kubeconfig-install, script-run, script-run-upload)" \
            "R3|run user:x Stops: none: a run touch names one kit: or project: baton, never a user: baton" \
+           "RT1|run kit:script-run Stops: secrets: a run of kit:script-run names its target: repo= script= missing" \
+           "RT2|the target field path=secret/../x is not in its engine's grammar" \
+           "RT3|commit=0123 is not a target field of kit:script-run (repo= script=)" \
+           "RT4|the target field repo= is given twice" \
+           "RT5|kit:credential-import names no target (only kit:script-run, kit:script-run-upload, kit:vault-put-file, kit:vault-put-random, kit:vault-put-text do)" \
+           "RT6|the target field repo=acme/ops is not in its engine's grammar" \
            "Q|baton batons/q.sh is the floor, never covered by a plan signature: its Stops drop no-way-back, which the default branch holds" \
-           "T|test src/: test names test data"; do
+           "T|test src/: test names test data" \
+           "X1|unjudged clusters/c1 bitnami.com/sealedsecret shop/x: unjudged names a secret" \
+           "X2|boundary clusters/c1 Secret shop/x privileged: boundary names a secret" \
+           "X3|boundary clusters/c1 apps/Deployment shop/web privileged: declared twice: each boundary touch is used once" \
+           "X4|boundary clusters/c1 apps/Deployment shop/web: boundary names one render root and one object as the gate labels it" \
+           "X5|unjudged clusters/c1 ConfigMap shop/x privileged: unjudged names one render root and one object as the gate labels it" \
+           "X6|boundary plugins/p/.claude-plugin apps/Deployment shop/web privileged: a .claude-plugin path is the floor"; do
     aspec "$W/d.json" "$C" "${r%%|*}"
     eq "$(aask "$P" "$W/d.json")/$(asked_n)" "deny/0" "[A] row ${r%%|*}: the dialog is denied, no record"
     has "$(reason)" "${r#*|}" "[A] …named: ${r#*|}"
@@ -404,6 +429,18 @@ print(g["kind"], g["v"], g["dir"], [r["row"] for r in g["rows"]], g["rows"][0]["
   eq "$RC/$(grants_n)" "64/1" "[A] the spec rewritten after the dialog to a glob row: sign rc 64, no record"
   has "$(out)" "the path is exact and relative" "[A] …the rule named"
   aspec "$W/d.json" "$C" "B"; eq "$(aask "$P" "$W/d.json")" ask "[A] a row with Trust touches none is approvable"
+  # boundary and unjudged touches: a line of their own each, used once, under the row's touches; a marked one signs again
+  aspec "$W/d.json" "$C" "K"; eq "$(aask "$P" "$W/d.json")" ask "[A] a row of boundary and unjudged touches is approvable"
+  has "$(reason)" "  Row K:
+            boundary acme/app:clusters/c1 apps/Deployment shop/web privileged
+            unjudged acme/app:clusters/c1 helm.toolkit.fluxcd.io/HelmRelease shop/web
+            boundary acme/app:clusters/c1 Namespace shop namespace-label (signs again)
+  Signs again (an owner merge, or the owner's dialog at each run; never under this signature):
+    row K: boundary acme/app:clusters/c1 Namespace shop namespace-label (signs again): the plan marks it
+  Once each (else the owner signs it again at every PR; here the owner reads its path and object, never the diff):
+    row K: boundary acme/app:clusters/c1 apps/Deployment shop/web privileged: one merge
+    row K: unjudged acme/app:clusters/c1 helm.toolkit.fluxcd.io/HelmRelease shop/web: one merge; its content is not checked (the gate could not judge it)" \
+    "[A] …the card: each boundary and unjudged touch on a line of its own, once, an unjudged one's content not checked"
   printf '{"repo": "acme/app", "api": {}}\n' > "$W.fx.json"
   eq "$(aask "$P" "$W/d.json")/$(asked_n)" "deny/0" "[A] a plan the API cannot serve: denied, no record (and the open one voided)"
   has "$(reason)" "acme/app kb/plans/p.md @ ${C:0:12} cannot be read at its commit: not found" "[A] …named"
@@ -414,14 +451,14 @@ print(g["kind"], g["v"], g["dir"], [r["row"] for r in g["rows"]], g["rows"][0]["
 drow() { printf '%s\t%s\t%s\t-\t-\t-\t-\t%s\t-\t%s\t%s\t%s\t-\n' "$1" "$2" "$3" "$4" "$5" "$6" "${7:--}" >> "$(bdir)/log.tsv"; }
 ago() { python3 -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - int(sys.argv[1]))))' "$1"; }
 
-fam_grant_digest() {  # [D] log --digest lists what anyone but the owner signed in the window, hiding none of it
+fam_grant_digest() {  # [D] log --digest --full lists what anyone but the owner signed in the window, hiding none of it
   local P=$1 G=0123456789abcdef x t
   setup "$P"
   drow "$(ago 3600)" run kit:d1-grant "grant:$G/2" ok -
   drow "$(ago 1800)" run kit:d1-auto coordinator-auto ok -
   drow "$(ago 600)" run kit:d1-owner owner ok -
   drow "$(ago 90000)" run kit:d1-old coordinator-auto ok -
-  eq "$(bt "$P" "$W" log --digest)" 0 "[D1] log --digest: rc 0"
+  eq "$(bt "$P" "$W" log --digest --full)" 0 "[D1] log --digest --full: rc 0"
   has "$(out)" "kit:d1-grant	grant:$G/2	ok	-" "[D1] …the grant run, with its time, signer, result and undone"
   has "$(out)" "kit:d1-auto	coordinator-auto	ok	-" "[D1] …the coordinator-auto run"
   eq "$(grep -c '	ok	' "$BT_OUT")" 2 "[D1] …exactly two run lines"
@@ -433,42 +470,42 @@ fam_grant_digest() {  # [D] log --digest lists what anyone but the owner signed 
   drow "$(ago 500)" sign kit:d1-signed owner signed -
   drow "$(ago 400)" grant - owner signed -
   drow "$(ago 300)" queue kit:d1-queued owner signed -
-  bt "$P" "$W" log --digest >/dev/null
+  bt "$P" "$W" log --digest --full >/dev/null
   has "$(out)" "owner signatures in the window, any act: plan dialogs 1, per-run 1 (merges through kit:merge-pr 0), queued 1" "[D1] …the owner's signatures appear by kind"
   hasnt "$(out)" "d1-signed" "[D1] …and are not listed as runs"
-  eq "$(bt "$P" "$W" log --digest --since 30h)/$(grep -c '	ok	' "$BT_OUT")" "0/3" "[D1] --since 30h: the 25 h old run joins"
-  eq "$(bt "$P" "$W" log --digest --since 2d)/$(grep -c '	ok	' "$BT_OUT")" "0/3" "[D1] --since 2d: the same three"
-  eq "$(bt "$P" "$W" log --digest --since "$(ago 1000)")/$(grep -c '	ok	' "$BT_OUT")" "0/0" "[D1] --since a UTC time: only what came after"
+  eq "$(bt "$P" "$W" log --digest --full --since 30h)/$(grep -c '	ok	' "$BT_OUT")" "0/3" "[D1] --since 30h: the 25 h old run joins"
+  eq "$(bt "$P" "$W" log --digest --full --since 2d)/$(grep -c '	ok	' "$BT_OUT")" "0/3" "[D1] --since 2d: the same three"
+  eq "$(bt "$P" "$W" log --digest --full --since "$(ago 1000)")/$(grep -c '	ok	' "$BT_OUT")" "0/0" "[D1] --since a UTC time: only what came after"
   # refused attempts and markers are not runs
   drow "$(ago 100)" run kit:d2-refused coordinator-auto refused -
   drow "$(ago 100)" run kit:d2-cut coordinator-auto interrupted-before-run -
   drow "$(ago 100)" grant kit:d2-used "grant:$G/1" used -
   drow "$(ago 100)" sign kit:d2-sign coordinator-auto ok -
-  bt "$P" "$W" log --digest >/dev/null
+  bt "$P" "$W" log --digest --full >/dev/null
   hasnt "$(out)" "d2-" "[D2] a refused run, one cut before its run phase, a grant use marker and a sign line: none listed"
   has "$(out)" "signers: coordinator-auto 1, grant:$G/2 1" "[D2] …none counted"
   # a signer of an unknown shape is shown, not hidden
   drow "$(ago 100)" run kit:d3-near coordinator-auto2 ok -
   drow "$(ago 100)" run kit:d3-grant "grant:xyz/1" run-failed yes
-  bt "$P" "$W" log --digest >/dev/null
+  bt "$P" "$W" log --digest --full >/dev/null
   has "$(out)" "kit:d3-near	coordinator-auto2	ok	-" "[D3] a signer that is not owner or a known shape: listed as written"
   has "$(out)" "kit:d3-grant	grant:xyz/1	run-failed	yes" "[D3] …a malformed grant signer too, with its result and undone"
   has "$(out)" "signers: coordinator-auto 1, coordinator-auto2 1, grant:$G/2 1, grant:xyz/1 1" "[D3] …and counted"
   # a time the window cannot place
   drow "garbage" run kit:d4-time coordinator-auto ok -
   printf 'junk%s\trun\tkit:d4-glued\t-\t-\t-\t-\tcoordinator-auto\t-\tok\t-\t-\t-\n' "$(ago 5000000)" >> "$(bdir)/log.tsv"
-  bt "$P" "$W" log --digest >/dev/null
+  bt "$P" "$W" log --digest --full >/dev/null
   has "$(out)" "garbage	kit:d4-time	coordinator-auto" "[D4] a run line whose time cannot be read: listed with the time as written"
   has "$(out)" "kit:d4-glued	coordinator-auto" "[D4] a run line with a fragment glued before it: listed, its fields read from the end"
   # the window start is inclusive
   drow 2026-01-01T00:00:10Z run kit:d5-at coordinator-auto ok -
   drow 2026-01-01T00:00:09Z run kit:d5-before coordinator-auto ok -
-  bt "$P" "$W" log --digest --since 2026-01-01T00:00:10Z >/dev/null
+  bt "$P" "$W" log --digest --full --since 2026-01-01T00:00:10Z >/dev/null
   has "$(out)" "kit:d5-at	" "[D5] a run at the start second: listed"
   hasnt "$(out)" "d5-before" "[D5] a run one second before: not listed"
   # control characters never redraw a line
   drow "$(ago 100)" run "$(printf 'kit:d6-\033[31mred\r\\u{1b}é')" coordinator-auto ok -
-  bt "$P" "$W" log --digest >/dev/null
+  bt "$P" "$W" log --digest --full >/dev/null
   eq "$(grep -c 'kit:d6-' "$BT_OUT")" 1 "[D6] a name with an escape and a carriage return: one output line"
   has "$(out)" 'kit:d6-\u{1b}[31mred\u{d}\u{1b}é' "[D6] …both written as \\u{…}, the non-ASCII letter kept"
   eq "$(grep -c "$(printf '\033')" "$BT_OUT")" 0 "[D6] …no raw escape in the output"
@@ -476,15 +513,15 @@ fam_grant_digest() {  # [D] log --digest lists what anyone but the owner signed 
   for x in "--since 0h" "--since 5m" "--since h" "--since 24" "--since -5h" "--since 10000h" "--since 2026-11-04" \
            "--since 2026-11-04T00:00:00+07:00" "--since 2026-11-04t00:00:00z" "--since 2026-1-4T0:0:0Z" "--since ２０２６-11-04T00:00:00Z" "--since 1h --since 2h" "--since" "extra" "--since 1h extra"; do
     # shellcheck disable=SC2086
-    eq "$(bt "$P" "$W" log --digest $x)/$(grep -c 'digest since' "$BT_OUT")" "64/0" "[D7] log --digest $x: rc 64, nothing printed"
+    eq "$(bt "$P" "$W" log --digest --full $x)/$(grep -c 'digest since' "$BT_OUT")" "64/0" "[D7] log --digest --full $x: rc 64, nothing printed"
   done
   has "$(out)" "usage: baton.py log --digest [--since <N>h|<N>d|YYYY-MM-DDTHH:MM:SSZ]" "[D7] …the usage line"
   # nothing to list
   setup "$P"; drow "$(ago 100)" run kit:d8-now coordinator-auto ok -
-  eq "$(bt "$P" "$W" log --digest --since 2999-01-01T00:00:00Z)/$(grep -c '	ok	' "$BT_OUT")" "0/0" "[D8] --since in the future: rc 0, no run line"
+  eq "$(bt "$P" "$W" log --digest --full --since 2999-01-01T00:00:00Z)/$(grep -c '	ok	' "$BT_OUT")" "0/0" "[D8] --since in the future: rc 0, no run line"
   has "$(out)" "signers: none" "[D8] …signers: none"
   rm -f "$(bdir)/log.tsv"                            # no log: an input, not a break
-  eq "$(bt "$P" "$W" log --digest)" 0 "[D8] no log.tsv: rc 0"
+  eq "$(bt "$P" "$W" log --digest --full)" 0 "[D8] no log.tsv: rc 0"
   has "$(out)" "signers: none" "[D8] …signers: none"
   # the approvals in force
   setup_a "$P"; approved "$P"; x=$GID
@@ -492,7 +529,7 @@ fam_grant_digest() {  # [D] log --digest lists what anyone but the owner signed 
   approved "$P" B 3; eq "$RC" 0 "[D9] a third approval, of 3 s"; sleep 4                                   # a third, expired
   oldgrant fedcba9876543210                                                                              # a plan grant left from before
   approved "$P"; poke 'g["rows"][0]["row"] = "A"'                                                         # a fifth, rewritten: damaged
-  bt "$P" "$W" log --digest >/dev/null
+  bt "$P" "$W" log --digest --full >/dev/null
   eq "$(grep -c '^approvals in force:' "$BT_OUT")/$(grep -c '^grants in force:' "$BT_OUT")" "1/0" "[D9] one approvals line, no grants line"
   has "$(out)" "approvals in force: $x until " "[D9] the approval in force is listed with its expiry"
   hasnt "$(out)" "$GID" "[D9] the damaged one is not listed"
@@ -508,7 +545,7 @@ fam_grant_digest() {  # [D] log --digest lists what anyone but the owner signed 
   drow "$(ago 80)" run-start kit:d11-cut coordinator-auto - - "$W/runs/c.log"
   drow "$(ago 70)" run kit:d11-cut coordinator-auto interrupted-before-run - "$W/runs/c.log"
   drow "$(ago 60)" run-start kit:d11-owner owner - - "$W/runs/o.log"
-  bt "$P" "$W" log --digest >/dev/null
+  bt "$P" "$W" log --digest --full >/dev/null
   has "$(out)" "kit:d11-killed	coordinator-auto	unfinished	-" "[D11] a coordinator-auto start with no end line: listed as unfinished"
   has "$(out)" "kit:d11-grant-killed	grant:$G/1	unfinished	-" "[D11] …a grant start too"
   eq "$(grep -c 'kit:d11-done' "$BT_OUT")" 1 "[D11] a start that has its run line: listed once, by the run line"
@@ -518,7 +555,7 @@ fam_grant_digest() {  # [D] log --digest lists what anyone but the owner signed 
   has "$(out)" "signers: coordinator-auto 2, grant:$G/1 1" "[D11] …the unfinished runs are counted"
   # reading changes nothing
   printf 'no newline' >> "$(bdir)/log.tsv"; x=$(shaf "$(bdir)/log.tsv"); t=$(tree_hash "$ST")
-  eq "$(bt "$P" "$W" log --digest)/$(bt "$P" "$W" log --digest)" "0/0" "[D10] twice, the log ending in an unended line: rc 0"
+  eq "$(bt "$P" "$W" log --digest --full)/$(bt "$P" "$W" log --digest --full)" "0/0" "[D10] twice, the log ending in an unended line: rc 0"
   eq "$(tail -c 10 "$(bdir)/log.tsv")" "no newline" "[D10] …the unended line is left as it was"
   eq "$(shaf "$(bdir)/log.tsv")/$(tree_hash "$ST")" "$x/$t" "[D10] …log.tsv and the whole state tree are byte-identical"
 }
@@ -538,8 +575,8 @@ fam_card() {  # [K] one dialog signs every row of a plan: the card shows the int
   Row B:
             baton acme/app:batons/b.sh Stops: secrets (default branch: none)
   Row V:
-            run kit:vault-put-text Stops: secrets runs: 5
-            run kit:script-run Stops: secrets runs: 1
+            run kit:vault-put-text path=secret/app Stops: secrets runs: 5
+            run kit:script-run repo=github.com/acme/ops script=bin/s.sh Stops: secrets runs: 1
   Row S:
             config acme/app:.vibemaestro/sdlc.json (signs again)
             run kit:branch-delete Stops: irreversible-delete runs: 1 (signs again)
@@ -598,7 +635,7 @@ fam_json() {  # [J] log --grants --json: each grant once, from the reader the te
   eq "$(je "$a" '(e["plans"], e["rows"])')" \
      "([{'commit': '$AC', 'path': 'kb/plans/p.md', 'repo': 'acme/app'}], [{'merged': 0, 'plan': {'commit': '$AC', 'path': 'kb/plans/p.md', 'repo': 'acme/app'}, 'prs': 1, 'row': 'B'}])" \
      "[J] …its plan {repo, path, commit} and its row with one PR allowed and none merged"
-  hasnt "$(out)" "focus" "[J] …no charter key on an approval"
+  hasnt "$(out)" "focus" "[J] …no focus key on an approval"
   logline touches used owner "acme/app:kb/plans/p.md@$AC#b"                      # a merge used the row: an input
   bt "$P" "$W" log --grants --json >/dev/null; eq "$(je "$a" 'e["rows"][0]["merged"]')" 1 "[J] …after a merge used its row: merged 1"
   approved "$P" B 3; b=$GID; sleep 4
@@ -638,7 +675,30 @@ print(e["state"], e["error"], e["rows"][0]["prs"])' "$BT_OUT" "$a")" "not in for
   has "$(out)" "$a  in force  approval, signed " "[J] the text lists the first approval in force, as the JSON does"
   has "$(out)" "$c  revoked  approval, signed " "[J] …and the revoked one"
 }
-FAMILIES="fam_store fam_removed fam_usage fam_grant_digest fam_approve fam_card fam_json"
+fam_digest_short() {  # [K] log --digest without --full: what needs action is listed, the acts that ended ok are counted on one line
+  local P=$1 G=0123456789abcdef
+  setup "$P"
+  drow "$(ago 3600)" run kit:k1-fine coordinator-auto ok -
+  drow "$(ago 1800)" run kit:k1-fine2 "grant:$G/2" ok -
+  drow "$(ago 900)" touches kit:k1-touch "approval:$G" used 1
+  drow "$(ago 600)" run kit:k1-failed coordinator-auto run-failed yes
+  eq "$(bt "$P" "$W" log --digest)" 0 "[K1] log --digest: rc 0"
+  has "$(out)" "kit:k1-failed	coordinator-auto	run-failed	yes" "[K1] …a failed run that was undone is listed"
+  hasnt "$(out)" "k1-fine" "[K1] …the runs that ended ok are not listed"
+  hasnt "$(out)" "k1-touch" "[K1] …nor a touch used"
+  has "$(out)" "3 act(s) that ended ok not listed (all: log --digest --full)" "[K1] …one line counts the three and names --full"
+  has "$(out)" "signers: approval 1, coordinator-auto 2, grant:$G/2 1" "[K1] …the count per signer still counts every act"
+  bt "$P" "$W" log --digest --full >/dev/null
+  has "$(out)" "kit:k1-fine	coordinator-auto	ok	-" "[K1] --full: the run that ended ok is listed"
+  hasnt "$(out)" "not listed (all:" "[K1] …and there is no count line"
+  setup "$P"
+  drow "$(ago 100)" run kit:k2-failed coordinator-auto run-failed yes
+  bt "$P" "$W" log --digest >/dev/null
+  has "$(out)" "kit:k2-failed" "[K2] only a failed run: listed"
+  hasnt "$(out)" "not listed (all:" "[K2] …nothing ended ok: no count line"
+}
+
+FAMILIES="fam_store fam_removed fam_usage fam_grant_digest fam_digest_short fam_approve fam_card fam_json"
 echo "== the real plugin =="
 REAL="$TMP/real"; mk_plugin_copy "$REAL"
 for f in $FAMILIES; do echo "-- $f"; "$f" "$REAL"; done

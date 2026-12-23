@@ -62,8 +62,7 @@ UNKNOWN_NOTE = "unknown key (ignored; a newer plugin may know it)"
 DEPRECATED = {
     "pr.flow": {"since": "2026-10-20", "use": None,
                 "note": "PR bodies have no flow checklist; the pr-evidence gate checks the review and E2E evidence pinned to the head"},
-    "pr.tester_exempt": {"since": "2026-10-20", "use": None,
-                         "note_key": "config.tester_exempt_note"},
+    "pr.tester_exempt": {"since": "2026-10-20", "use": None, "note_key": "config.tester_exempt_note"},
     "kb.spec_warn_bytes": {"since": "2026-11-17", "use": None,
                            "note": "a spec is judged by kb.spec_max_bytes (32768 by default): a warning from 80 percent, red over it"},
 }
@@ -162,8 +161,8 @@ DEFAULTS = {
     "pr": {
         "title": {"pattern": None, "max_len": None, "intent_form": "allow"},
         # the cap on a PR body (gates/pr_body.py, also run by open_pr.py): characters in all, non-empty lines of the summary and of
-        # the evidence section; 0 turns one limit off. On by default: the owner's rule, not an option a repo has to find.
-        "body": {"max_chars": 3000, "summary_max_lines": 10, "evidence_max_lines": 30},
+        # the evidence section, characters of the tail section (out of those three); 0 turns one off. On by default: the owner's rule.
+        "body": {"max_chars": 3000, "summary_max_lines": 10, "evidence_max_lines": 30, "tail_max_chars": 4000},
         "draft": False,
         "flow": DEFAULT_FLOW,
         "tester_exempt": None,
@@ -229,7 +228,8 @@ DEFAULTS = {
     # carries when the repository has it; when it does not, the title starts with `[<label>] ` instead (infra_mark). Never created
     "infra": {"label": None},
     # the model a skill passes to the Agent tool, by the subagent's job (see the skills that spawn agents)
-    "agents": {"review_model": "opus", "search_model": "haiku", "worker_model": "sonnet"},
+    "agents": {"review_model": "opus", "search_model": "haiku", "worker_model": "opus"},
+    "review": {"second": "off", "second_paths": ["plugins/*/scripts/**", "plugins/*/gates/**", "plugins/*/hooks/**"]},  # second_review.py
     # the byte limits `kb.py check` holds the story (kb/intent), the spec and the plan to: bytes of the whole file, UTF-8; a warning
     # from 80 percent, red over 100 percent on a file the change touches. spec_warn_bytes is deprecated (DEPRECATED): it is still read
     # without error and does nothing
@@ -429,7 +429,7 @@ SCHEMA_TREE = {
         "body": ("obj", {
             "max_chars": ("int", 0),
             "summary_max_lines": ("int", 0),
-            "evidence_max_lines": ("int", 0),
+            "evidence_max_lines": ("int", 0), "tail_max_chars": ("int", 0),
         }),
         "draft": ("bool",),
         "flow": ("flow",),
@@ -491,8 +491,8 @@ SCHEMA_TREE = {
     "intake": ("obj", {"focus": ("enum", ("required", "warn", "off"))}),
     "issue": ("obj", {"code": ("codenull",)}),
     "infra": ("obj", {"label": ("labelnull",)}),
-    "agents": ("obj", {"review_model": ("enum", MODEL_ALIASES), "search_model": ("enum", MODEL_ALIASES),
-                       "worker_model": ("enum", MODEL_ALIASES)}),
+    "agents": ("obj", {k: ("enum", MODEL_ALIASES) for k in ("review_model", "search_model", "worker_model")}),
+    "review": ("obj", {"second": ("enum", ("off", "high_risk", "always")), "second_paths": ("globsnull",)}),
     "kb": ("obj", {"spec_warn_bytes": ("intnull", 1), "intent_max_bytes": ("int", 1), "spec_max_bytes": ("int", 1),
                    "plan_max_bytes": ("int", 1)}),
     "tokens": ("obj", {
@@ -515,8 +515,8 @@ GLOB_BAD_CHARS = "[]{}\\"
 # the deny globs a new config gets from `kb.py init` (the list the init-kb skill proposes), and the floor the guarded merge adds to
 # the deny globs of a config a repo's first PR brings (bootstrap), so that PR cannot empty its own list. `.vibemaestro/` is named
 # file by file and directory by directory, leaving out `batons/`: a project baton merges through the guard like other code (BatonRun
-# Q2a). A config that sets merge.deny_globs keeps its own list
-MERGE_DENY_DEFAULT = (".github/workflows/**", ".vibemaestro/*", ".vibemaestro/gates/**", ".vibemaestro/rules/**", "**/*secret*")
+# Q2a); Claude Code's project settings and MCP file steer later sessions. A config that sets merge.deny_globs keeps its own list
+MERGE_DENY_DEFAULT = (".github/workflows/**", ".vibemaestro/*", ".vibemaestro/gates/**", ".vibemaestro/rules/**", "**/*secret*", ".claude/**", ".mcp.json")
 
 
 def merge_deny_floor(rules_dirs):

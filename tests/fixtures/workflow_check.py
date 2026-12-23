@@ -4,7 +4,7 @@
     workflow_check.py build <work dir> <plugin dir>                       build the scratch repos and fixtures once
     workflow_check.py check <work dir> <plugin dir> <kind> <workflow.yml>  print one `FAIL ...` line per problem; rc 1 when there is any
 
-kind: commit-discipline | pr-title | pr-body | pr-sensitive | dead-branches | signing-rules.
+kind: commit-discipline | pr-title | pr-body (the steps of pr-gates.yml) | pr-sensitive | dead-branches | signing-rules.
 
 The structure is read with a YAML parser, not grep: a mutation that moves a line to another key must be seen. Structure problems stop the
 check before anything runs (the run would only repeat them). The run is the step's own shell block, executed with the shell Actions uses
@@ -30,13 +30,16 @@ except ImportError:
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNNER_VAR, RUNNER_DEFAULT = "CI_RUNNER", "ubuntu-latest"
 PR_TYPES = {"opened", "edited", "synchronize", "reopened", "ready_for_review"}
+# pr-gates.yml: pr-title, pr-body and commit-discipline are steps of its one job, which every edit of what one of them reads runs
+PR_GATES_IF = ("github.event.pull_request.draft == false && (github.event.action != 'edited' || github.event.changes.title || "
+               "github.event.changes.body || github.event.changes.base)")
 SPEC = {
     "commit-discipline": {"events": {"pull_request": PR_TYPES}, "ref": "github.event.pull_request.base.ref", "depth0": True,
-                          "script": "commit_discipline.py", "if": {"github.event.pull_request.draft == false && (github.event.action != 'edited' || github.event.changes.base || github.event.changes.body && (contains(github.event.changes.body.from, 'COMMIT EXCEPTION:') || contains(github.event.pull_request.body, 'COMMIT EXCEPTION:')))"}, "config_ref": True},
+                          "script": "commit_discipline.py", "if": {PR_GATES_IF}, "config_ref": True},
     "pr-title": {"events": {"pull_request": PR_TYPES}, "ref": "github.event.pull_request.base.ref", "depth0": False,
-                 "script": "pr_title.py", "if": {"github.event.pull_request.draft == false && (github.event.action != 'edited' || github.event.changes.title || github.event.changes.base)"}, "config_ref": True},
+                 "script": "pr_title.py", "if": {PR_GATES_IF}, "config_ref": True},
     "pr-body": {"events": {"pull_request": PR_TYPES}, "ref": "github.event.pull_request.base.ref", "depth0": False,
-                "script": "pr_body.py", "if": {"github.event.pull_request.draft == false && (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)"}, "config_ref": True},
+                "script": "pr_body.py", "if": {PR_GATES_IF}, "config_ref": True},
     "pr-sensitive": {"events": {"pull_request": PR_TYPES, "issue_comment": {"created", "edited"}, "pull_request_review": {"submitted", "edited"},
                                 "pull_request_review_comment": {"created", "edited"}},
                      "ref": "github.event.repository.default_branch", "depth0": False, "script": "pr_sensitive.py",

@@ -85,7 +85,7 @@ must() { "$@"; [ "$RC" = 0 ] || bad "setup: $* → rc $RC: ${OUT:0:200}"; }
 mode_of() { python3 -c 'import os, sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)[2:])' "$1"; }
 bad_in() {  # bad_in <brain args…> — the brain given a bad input it must refuse, through capped (a checker's input, not a break)
   wargs "$@"
-  OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped "$BROOT/bin/brain" ${WARGS[@]+"${WARGS[@]}"} 2>&1); RC=$?
+  OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped "$BROOT/scripts/brain" ${WARGS[@]+"${WARGS[@]}"} 2>&1); RC=$?
   OUT=$(nocr "$OUT")
 }
 jq_() { python3 -c 'import json, sys; b = json.load(open(sys.argv[1], encoding="utf-8")); print(eval(sys.argv[2]))' "$@"; }
@@ -310,7 +310,7 @@ PY
   if [ "${OS:-}" = Windows_NT ]; then c_skip "[a] the bundle is 0600" "Windows has no mode bits"; else c_eq "$(mode_of "$f")" 600 "[a] the bundle is 0600"; fi
   bad_in export --out "$f"; c_rc 1 "[a] an existing file is refused"; c_has "$OUT" "exists" "[a] … saying so"
   bad_in export --out "$d/x.json"; c_rc 1 "[a] a file in the state root is refused"; c_has "$OUT" "state root" "[a] … saying so"
-  OUT=$("$BROOT/bin/brain" export --out "$(wpath "$TMP/a-$NP-nosession.json")" 2>&1); RC=$?
+  OUT=$("$BROOT/scripts/brain" export --out "$(wpath "$TMP/a-$NP-nosession.json")" 2>&1); RC=$?
   c_rc 0 "[a] export needs no Claude Code session (a scheduler may run it)"
   # this machine's paths become placeholders, the changed line carried with its original hash
   np
@@ -465,6 +465,11 @@ case_import() {
   np; br import "$f" --only TF; c_rc 0 "[d] --only TF"
   c_eq "$(items_of | cut -d' ' -f1 | tr '\n' ' ')" "F1 T1 " "[d] … lands the traps and facts only"
   SID=sB br import "$f"; c_rc 3 "[d] a session that is not the writer is refused"
+  np; must br op add --kind now --text "day one"
+  hk session-end "$(hin session_id=sA cwd="$P" hook_event_name=SessionEnd reason=prompt_input_exit)"
+  SID=sB br import "$f" --only TF; c_rc 0 "[d] the writer's conversation ended cleanly: the next session imports with no take-over"
+  c_eq "$(bpy 'print([(o["by"]["session"], o.get("after")) for o in s.verify(s.state_dir())[1] if o["op"] == "claim"][-1])')" \
+       "('sB', 'sA')" "[d] … its claim names the writer it followed"
   # bad content in a well-chained bundle refuses it whole
   np; fill; f="$TMP/d-$NP.json"; must br export --out "$f"
   local s; s=$(jq_ "$f" '[e["seq"] for e in b["log"] if "fact" in e["line"] and "add" in e["line"]][0]')

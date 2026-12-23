@@ -4,6 +4,9 @@
     concurrency_check.py <workflow.yml>...      one line per finding (`FAIL <file>: <why>`) and one `ok <file>` per clean file; rc 1
                                                 on any finding
     concurrency_check.py --eval-if <workflow.yml> <scenario>
+    concurrency_check.py --count <scenario> <workflow.yml>...
+                                                `<file>/<job>` per job the scenario's event starts (the workflow is triggered by
+                                                that event and action, and the job's `if` is true), then `jobs=<n>`: runners per event
                                                 `<job> true|false` per job: its `if` for one named event (SCENARIOS), so a suite
                                                 can assert what a gate runs on
 
@@ -85,6 +88,8 @@ SCENARIOS = {
     "draft-public": ("pull_request", "synchronize", {"draft": True}, None, None, False),
     "draft-private": ("pull_request", "synchronize", {"draft": True}, None, None, True),
     "ready": ("pull_request", "ready_for_review", {}, None, None, True),
+    "push": ("pull_request", "synchronize", {}, None, None, True),
+    "edit-label": ("pull_request", "edited", {}, None, {}, True),
     "comment-draft-private": ("issue_comment", "created", None, {"draft": True}, None, True),
     "comment-draft-public": ("issue_comment", "created", None, {"draft": True}, None, False),
     "comment-ready": ("issue_comment", "created", None, {"draft": False}, None, True),
@@ -298,6 +303,19 @@ def main(argv):
         for jid, job in (doc.get("jobs") or {}).items():
             gh = dict(scenario(argv[2]), workflow=doc.get("name") or "w", run_id=1)
             sys.stdout.write("%s %s\n" % (jid, "true" if job_if(job, gh) else "false"))
+        return 0
+    if argv[:1] == ["--count"] and len(argv) >= 2:
+        n, sc = 0, scenario(argv[1])
+        for p in argv[2:]:
+            doc = load(p)
+            if not any(ctx["event_name"] == sc["event_name"] and ctx["event"]["action"] == sc["event"]["action"]
+                       for _l, ctx in events(triggers(doc))):
+                continue
+            for jid, job in (doc.get("jobs") or {}).items():
+                if job_if(job, dict(sc, workflow=doc.get("name") or "w", run_id=1)):
+                    n += 1
+                    sys.stdout.write("%s/%s\n" % (os.path.basename(p), jid))
+        sys.stdout.write("jobs=%d\n" % n)
         return 0
     bad = 0
     for p in argv:

@@ -548,6 +548,16 @@ def baton():
     spec.loader.exec_module(mod)
     return mod
 
+def home(cfg):
+    """The Claude config directory whose plugins `cfg` reads: through an accepted `plugins` link the one it leads to (baton's
+    linked_home); a refused link is refused here, naming its real path."""
+    if not os.path.islink(os.path.join(cfg, "plugins")):
+        return cfg
+    d, why = baton().linked_home(cfg, "plugins")
+    if why:
+        refuse(why)
+    return d
+
 def pending(cfg, own, plugins, args):
     """What this update would void: a signed run or a queued item of a kit baton of a plugin it moves that has not run (a signature
     binds the baton to its plugin's versioned directory). A signature whose run has started (a run-start of its binding at or after
@@ -592,24 +602,24 @@ if mode in ("-h", "--help"):
     print(__doc__.strip())
     sys.exit(0)
 if mode == "layout":
-    layout(sys.argv[2])
+    layout(home(sys.argv[2]))
 elif mode == "tree":
-    tree(sys.argv[2], sys.argv[3], sys.argv[4:])
+    tree(home(sys.argv[2]), sys.argv[3], sys.argv[4:])
 elif mode == "installed":
-    installed(sys.argv[2], sys.argv[3:])
+    installed(home(sys.argv[2]), sys.argv[3:])
 elif mode == "check":
-    check(sys.argv[2], sys.argv[3], sys.argv[4])
+    check(home(sys.argv[2]), sys.argv[3], sys.argv[4])
 elif mode == "left":
-    left(sys.argv[2], sys.argv[3])
+    left(home(sys.argv[2]), sys.argv[3])
 elif mode == "others":
-    others(sys.argv[2], sys.argv[3])
+    others(home(sys.argv[2]), sys.argv[3])
 elif mode == "entry":
-    print(json.dumps(user_entries(load(registry(sys.argv[2]), "installed_plugins.json"), sys.argv[3]), sort_keys=True))
+    print(json.dumps(user_entries(load(registry(home(sys.argv[2])), "installed_plugins.json"), sys.argv[3]), sort_keys=True))
 elif mode == "gone":
     gone(sys.argv[2])
 elif mode == "pending":
     try:                                                     # exit 1 means pending: any other failure is a refusal, never a wait
-        pending(sys.argv[2], sys.argv[3], sys.argv[4].split(","), sys.argv[5:])
+        pending(home(sys.argv[2]), sys.argv[3], sys.argv[4].split(","), sys.argv[5:])
     except Exception as e:
         refuse("the signed runs and queued items cannot be read: %s" % (getattr(e, "strerror", None) or type(e).__name__))
 else:

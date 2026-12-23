@@ -83,7 +83,9 @@ fam_defaults() {
   eq "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import sdlc_config as C; print(C.defaults()["ci"]["runner_default"])' "$PLX/scripts")" "ubuntu-latest" "[D3] the default runner label is still ubuntu-latest (the self-hosted-only form is opt-in)"
   eq "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import sdlc_config as C; print(C.defaults()["commits"]["round_pattern"])' "$PLX/scripts")" '\bround\s*(\d+)\b' "[D3] the default round pattern is the English 'round N' (group 1 = the number)"
   eq "$(python3 -c 'import json,sys; sys.path.insert(0, sys.argv[1]); import sdlc_config as C; print(C.defaults()["current_state"]["limits"]["lines"], C.defaults()["current_state"]["limits"]["bytes"], C.defaults()["current_state"]["limits"]["line_chars"])' "$PLX/scripts")" "120 12000 200" "[D3] the effective current-state limits are today's (120, 12000, 200)"
-  eq "$(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.review_model --root "$(fresh)") $(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.search_model --root "$(fresh)") $(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.worker_model --root "$(fresh)")" "opus haiku sonnet" "[D4] no config: sdlc_config.py get agents.* prints the review, search and worker defaults (opus, haiku, sonnet)"
+  eq "$(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.review_model --root "$(fresh)") $(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.search_model --root "$(fresh)") $(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.worker_model --root "$(fresh)")" "opus haiku opus" "[D4] no config: sdlc_config.py get agents.* prints the review, search and worker defaults (opus, haiku, opus: no Sonnet writes code)"
+  eq "$(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get review.second --root "$(fresh)")|$(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get review.second_paths --root "$(fresh)")" \
+    'off|["plugins/*/scripts/**", "plugins/*/gates/**", "plugins/*/hooks/**"]' "[D5] no config: review.second is off and review.second_paths the three default high-risk globs"
   R=$(fresh); put_cfg "$R" '{"agents": {"review_model": "fable"}}'
   eq "$(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.review_model --root "$R") $(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.search_model --root "$R")" "fable haiku" "[D4] …a repo value wins for its key and the others keep their defaults"
   R=$(fresh); put_cfg "$R" '{"agents": {"review_model": "fable"}, "pr": {"title": {"pattern": "("}}}'
@@ -218,6 +220,14 @@ fam_validate() {
   vcase "agents: null where an alias is due" '{"agents": {"review_model": null}}' agents.review_model
   vcase "agents: a list instead of the object" '{"agents": ["opus"]}' agents
   vcase "agents: an unknown key" '{"agents": {"plan_model": "opus"}}' 'warn:agents.plan_model: unknown key'
+  vcase "review.second: each of the three modes" '{"review": {"second": "high_risk", "second_paths": ["src/**"]}}' ok
+  vcase "review.second: always" '{"review": {"second": "always"}}' ok
+  vcase "review.second: a mode the kit lacks" '{"review": {"second": "sometimes"}}' review.second
+  vcase "review.second: a boolean" '{"review": {"second": true}}' review.second
+  vcase "review.second_paths: an empty list (high_risk then never runs)" '{"review": {"second_paths": []}}' ok
+  vcase "review.second_paths: null (none)" '{"review": {"second_paths": null}}' ok
+  vcase "review.second_paths: a glob with a .. segment" '{"review": {"second_paths": ["../x/**"]}}' 'review.second_paths[0]'
+  vcase "review.second_paths: a string instead of a list" '{"review": {"second_paths": "src/**"}}' review.second_paths
   R=$(fresh); put_cfg "$R" '{"pr": {"draft": 1, "title": {"pattern": "("}}}'
   out=$(chk "$R" 2>&1); has "$out" pr.draft "[V] two problems: the first is listed"; has "$out" pr.title.pattern "[V] …and the second"
   R=$(fresh); mkdir -p "$R/.vibemaestro"; python3 -c 'import sys; sys.stdout.write("[" * 100000)' > "$R/.vibemaestro/sdlc.json"
@@ -701,7 +711,50 @@ print(json.dumps(got[len(base):]) if got[:len(base)] == base else "not the defau
   eq "$(fl '5')|$(fl '"x"')|$(fl '[5, null, ""]')" "[]|[]|[]" "[M] floor: rules.dirs that is not a list of paths adds nothing and does not crash"
 }
 
-FAMILIES="fam_defaults fam_validate fam_merge fam_exit fam_activation fam_hooks_warn fam_rules fam_check fam_knobs fam_timing"
+# ── [S] second reviewer ──────────────────────────────────────────────────────────────────────────────
+# sr <config JSON> <paths, one per line> [mv] — a repository whose base commit holds plugins/x/hooks/guard.py and a second commit that
+# adds each path (with mv: moves guard.py to the one path given); what second_review.py prints for HEAD~1, then "rc <n>"
+sr() {
+  local R p out rc; R=$(fresh); git_ init -q "$R"; put_cfg "$R" "$1"
+  mkdir -p "$R/plugins/x/hooks"; echo 'print(1)' > "$R/plugins/x/hooks/guard.py"
+  git_ -C "$R" add plugins; git_ -C "$R" commit -q -m base
+  if [ "${3:-}" = mv ]; then
+    mkdir -p "$R/$(dirname "$2")"; git_ -C "$R" mv plugins/x/hooks/guard.py "$2"
+  else
+    while IFS= read -r p; do [ -n "$p" ] || continue; mkdir -p "$R/$(dirname "$p")"; echo x > "$R/$p"; git_ -C "$R" add -- "$p"; done <<<"$2"
+  fi
+  git_ -C "$R" commit -q --allow-empty -m change
+  out=$(cd "$TMP" && cenv python3 "$PLX/scripts/second_review.py" HEAD~1 --root "$R" 2>&1); rc=$?; printf '%s rc %s' "$out" "$rc"
+}
+fam_second() {
+  PLX=$1; local R out rc CODE=$'kb/specs/a.md\nplugins/x/scripts/a.py' ALW='{"review": {"second": "always"}}' HR='{"review": {"second": "high_risk"}}'
+  local NOCODE="skip: review.second is always and no changed file is code (only kb/ or Markdown) rc 0"
+  local NOHIT="skip: review.second is high_risk and no code file matches review.second_paths rc 0"
+  eq "$(sr '{}' "$CODE")" "skip: review.second is off rc 0" "[S] no config: off, skip even for a script"
+  eq "$(sr "$ALW" "$CODE")" "run: review.second is always and plugins/x/scripts/a.py is code rc 0" "[S] always + a script: run, naming the file"
+  eq "$(sr "$ALW" $'docs/x.md\ntests/test-a.sh')" "run: review.second is always and tests/test-a.sh is code rc 0" "[S] always + a test script: run"
+  eq "$(sr "$ALW" $'kb/specs/a.md\nREADME.vi.md\ndocs/X.MD')" "$NOCODE" "[S] always + only kb/ and Markdown (any case of .md): skip"
+  eq "$(sr "$ALW" "")" "$NOCODE" "[S] always + a commit that changes nothing: skip"
+  eq "$(sr "$ALW" 'kb/data.json')" "$NOCODE" "[S] always + a non-Markdown file under kb/: skip (kb/ is records)"
+  eq "$(sr "$ALW" 'kb/decisions/bộ-luật ghi chú.md')" "$NOCODE" "[S] always + a kb/ Markdown name outside ASCII, with a space: skip (git does not C-quote it into code)"
+  eq "$(sr "$HR" "$CODE")" "run: review.second is high_risk and plugins/x/scripts/a.py matches review.second_paths rc 0" "[S] high_risk + a script under the default globs: run"
+  eq "$(sr "$HR" 'plugins/x/scripts/tệp.py')" "run: review.second is high_risk and plugins/x/scripts/tệp.py matches review.second_paths rc 0" "[S] high_risk + a script named outside ASCII: run, not a silent skip"
+  eq "$(sr "$HR" 'lib/guard.py' mv)" "run: review.second is high_risk and plugins/x/hooks/guard.py matches review.second_paths rc 0" "[S] high_risk + a hook moved out of hooks/: run (the old path counts, no rename folding)"
+  eq "$(sr "$HR" $'tests/test-a.sh\nplugins/x/skills/a/SKILL.md\nplugins/x/scripts/notes.md')" "$NOHIT" "[S] high_risk + code outside the globs, Markdown inside them: skip"
+  eq "$(sr '{"review": {"second": "high_risk", "second_paths": []}}' "$CODE")" "$NOHIT" "[S] high_risk + an empty review.second_paths: skip, no error"
+  eq "$(sr '{"review": {"second": "high_risk", "second_paths": null}}' "$CODE")" "$NOHIT" "[S] high_risk + review.second_paths null: skip, no error"
+  eq "$(sr '{"review": {"second": "high_risk", "second_paths": ["src/**"]}}' 'src/a b/c.py')" "run: review.second is high_risk and src/a b/c.py matches review.second_paths rc 0" "[S] high_risk + the repo's own glob, a path with a space: run"
+  case "$(sr '{"review": {"second": "sometimes"}}' "$CODE")" in *"review.second"*" rc 64") ok "[S] a broken review.second: rc 64 naming the key, never a silent skip";; *) bad "[S] a broken review.second: not refused";; esac
+  R=$(fresh); git_ init -q "$R"; git_ -C "$R" commit -q --allow-empty -m base
+  out=$(cd "$TMP" && cenv python3 "$PLX/scripts/second_review.py" no-such-ref --root "$R" 2>&1); rc=$?
+  case "$rc:$out" in "64:second_review: git diff no-such-ref...HEAD failed: "*) ok "[S] a base git cannot diff: rc 64 naming it, never a silent skip";; *) bad "[S] a bad base: rc $rc, $out";; esac
+  for a in "" "--nope" "--root $R" "HEAD extra"; do
+    out=$(cd "$TMP" && cenv python3 "$PLX/scripts/second_review.py" $a 2>&1); rc=$?
+    case "$rc:$out" in "64:usage: "*) ok "[S] arguments '$a': rc 64 with the usage line";; *) bad "[S] arguments '$a': rc $rc, $out";; esac
+  done
+}
+
+FAMILIES="fam_defaults fam_validate fam_second fam_merge fam_exit fam_activation fam_hooks_warn fam_rules fam_check fam_knobs fam_timing"
 PL0="$TMP/plugin-real"; mk_plugin_copy "$PL0"
 [ -f "$PL0/scripts/sdlc_config.py" ] && ok "instrument: the plugin copy has the loader" || bad "instrument: the loader is missing from the copy"
 [ -f "$SHAPED/.vibemaestro/sdlc.json" ] && ok "instrument: the hub-shaped fixture has its config" || bad "instrument: the fixture is incomplete"

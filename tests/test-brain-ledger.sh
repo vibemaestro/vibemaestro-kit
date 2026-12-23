@@ -17,7 +17,7 @@
 #       value refuses writes, an unknown key warns
 #   [e] a goal's progress: `brain op progress G1` writes ledger data, the goal's item stays the owner's byte for byte; the card's
 #       goal line carries the measure
-#   [g] the review card: the ledger lines in order (one line per goal, dormant, the record due, the live work with no focus),
+#   [g] the review card: the ledger lines in order (the record due, the live work with no focus, one line per goal, dormant),
 #       ≤ 1,000 units, and no drift, promotion, SOUL or gate line (those are an extension's); `brain ledger` still marks drift and promote?; doctor prints them
 #   [h] the monthly record: `brain ledger --record` counts the rules, the crossings, progress, dormant items, capacity and
 #       compactions of the period, and logs it; the card's due line 30 days after the last one
@@ -412,12 +412,12 @@ case_card() {
       'broke:[S07]:60:S1' 'held:[S07]:5:S2'
   startall compact; card=$(card_of)
   c_eq "$(printf '%s\n' "$card" | sed -n '2,7p' | sed -E 's/^- (G[0-9]|dormant|ledger) .*/\1/')" \
-       "G1
+       "ledger
+- work with no focus: X1, S1
+G1
 G2
 dormant
-ledger
-- work with no focus: X1, S1
-- P1: not counted yet" "[g] the ledger lines in order: one line per goal, dormant, the record due, the live work with no focus, then the focus counts, and nothing else"
+- P1: not counted yet" "[g] the ledger lines in order: what needs action first (the record due, the live work with no focus), then one line per goal, dormant, the focus counts, and nothing else"
   c_has "$card" "- G1 review in 12 d · focus P1 · progress \"2 of 4 rows merged\" (" "[g] a goal's line: its review, focus and progress"
   c_has "$card" "- G2 review in 40 d · no focus · no progress yet" "[g] a goal with none of them"
   c_hasnt "$card" "sessions" "[g] no sessions part: counting a goal's sessions is an extension's"

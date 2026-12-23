@@ -116,8 +116,8 @@ eq "$(cd "$VR" && PYTHONIOENCODING=cp1252 "$PY" "$SDLC/scripts/sdlc_config.py" g
    "[P7] a script Claude runs directly (sdlc_config.py) prints Vietnamese under the system code page (main: a traceback)"
 
 echo "== [P8] the brain command on Windows: Python found as the hooks find it; none found is said, and fails =="
-# bin/brain is a command, not a hook: a write that silently did nothing would be taken as done
-BB="$BRAIN/bin/brain"
+# scripts/brain is a command, not a hook: a write that silently did nothing would be taken as done
+BB="$BRAIN/scripts/brain"
 bb() {  # bb <PATH> <args…> — the brain command as a Windows session runs it; stdout and stderr, then rc=<n>
   local p=$1; shift
   (cd "$APP" && env PATH="$p" OS=Windows_NT XDG_STATE_HOME="$TMP/st-bb" /bin/sh "$BB" "$@" 2>&1; echo "rc=$?")
@@ -138,7 +138,7 @@ eq "$(bb "$BBW" --help | tail -n 1)" "rc=0" "[P8] …with its exit code"
 BBA=$(bindir bba dirname)
 fake "$BBA" cygpath 'printf "%s(%s)\n" "$1" "$2"'
 fake "$BBA" python '[ "$1" = -c ] && exit 0; printf "%s\n" "$@"; printf "excl=%s set=%s was=%s\n" "${MSYS2_ARG_CONV_EXCL-}" "${BRAIN_ARG_CONV_SET-}" "${BRAIN_ARG_CONV_WAS-none}"'
-eq "$(bb "$BBA" op add --text "/clear wipes the context")" "$(printf -- '-w(%s)\nop\nadd\n--text\n/clear wipes the context\nexcl=* set=1 was=none\nrc=0' "$BRAIN/bin/../scripts/brain.py")" \
+eq "$(bb "$BBA" op add --text "/clear wipes the context")" "$(printf -- '-w(%s)\nop\nadd\n--text\n/clear wipes the context\nexcl=* set=1 was=none\nrc=0' "$BRAIN/scripts/brain.py")" \
    "[P8] Windows' Python gets the script path in its own form (cygpath -w) and each argument as typed (main: a /c/… path it cannot open)"
 eq "$(MSYS2_ARG_CONV_EXCL='--prefix=' bb "$BBA" --help | tail -n 2 | head -n 1)" "excl=* set=1 was=--prefix=" "[P8] the person's own MSYS2_ARG_CONV_EXCL is kept, to be put back"
 eq "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import brain
@@ -147,7 +147,7 @@ for e in ({"BRAIN_ARG_CONV_SET": "1", "MSYS2_ARG_CONV_EXCL": "*"},
           {"MSYS2_ARG_CONV_EXCL": "--own="}):
     brain.arg_conv_back(e)
     print(sorted(e.items()))' "$BRAIN/scripts" | tr -d '\r')" "$(printf "[]\n[('MSYS2_ARG_CONV_EXCL', '--prefix=')]\n[('MSYS2_ARG_CONV_EXCL', '--own=')]")" \
-   "[P8] brain.py puts back what bin/brain replaced: none, or the person's value; a value bin/brain did not set is left alone"
+   "[P8] brain.py puts back what scripts/brain replaced: none, or the person's value; a value scripts/brain did not set is left alone"
 
 if [ "${OS:-}" = Windows_NT ]; then
   echo "  SKIP [P3]-[P6]: they swap Python and Git for stand-ins on a PATH of links, read the execute bit and compare argv paths, none of"
@@ -178,8 +178,8 @@ for f in sys.argv[1:]:
     for blocks in json.load(open(f))["hooks"].values():
         for b in blocks:
             for h in b["hooks"]: print(f + "\t" + h["command"])' "$SH" "$BH")
-eq "$(printf '%s\n' "$ALL" | cut -f2 | grep -cE "$SHAPE")" 38 "[P3] all 38 commands (sdlc 12, brain 26) have the finder's shape"
-eq "$(printf '%s\n' "$ALL" | cut -f2 | old_form | grep -c '^python3 "${CLAUDE_PLUGIN_ROOT}/scripts/')" 38 "instrument: each turns back into its python3 form"
+eq "$(printf '%s\n' "$ALL" | cut -f2 | grep -cE "$SHAPE")" 37 "[P3] all 37 commands (sdlc 12, brain 25: no CwdChanged) have the finder's shape"
+eq "$(printf '%s\n' "$ALL" | cut -f2 | old_form | grep -c '^python3 "${CLAUDE_PLUGIN_ROOT}/scripts/')" 37 "instrument: each turns back into its python3 form"
 same=0 differ=""
 for in in "$START" "$EDIT" "$BASH_IN" "$GUARD" '{"session_id":"sP2","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"brain owner pin --text x"}}' 'not json'; do
   while IFS=$'\t' read -r f c; do
@@ -190,7 +190,7 @@ for in in "$START" "$EDIT" "$BASH_IN" "$GUARD" '{"session_id":"sP2","hook_event_
     [ "${a//st-new/st}" = "${b//st-old/st}" ] && same=$((same+1)) || differ="$differ | $c on ${in:0:60}"   # a path may name the state dir
   done <<< "$ALL"
 done
-eq "$same" 228 "[P3] all 228 runs (38 commands × 6 payloads) print the same stdout and stderr, with the same exit code, as their python3 form${differ:+ (differ:$differ)}"
+eq "$same" 222 "[P3] all 222 runs (37 commands × 6 payloads) print the same stdout and stderr, with the same exit code, as their python3 form${differ:+ (differ:$differ)}"
 
 echo "== [P4] Windows: a Store shortcut is skipped, python and py -3 are found =="
 WIN=$(bindir win git ps)
@@ -231,5 +231,57 @@ has "$(sysm "$(printf '%s\n' "$G" | sed -n 2p)")" "this machine has no Git" "[P5
 has "$(ctx "$(printf '%s\n' "$G" | sed -n 2p)")" "the way to install it that fits this machine best" "[P5] …and asks Claude to propose the install for this machine"
 eq "$(printf '%s\n' "$G" | grep -c 'this machine has no Git')" 1 "[P5] only the core hook says it, not the other session-start hooks"
 hasnt "$(sysm "$(CASE_PATH="$WIDE" hooks "$SH" "$SDLC" SessionStart "" "$START" | sed -n 2p)")" "no Git" "[P5] with Git there, no word of it"
+
+echo "== [P9] an install whose text files are CRLF (Claude Code desktop on Windows): every hook runs as from the LF install =="
+# Both plugins copied twice to paths of the same length: lf/ as they are (the control), cr/ with every text file's line ends
+# turned to CRLF, as that app syncs them. Each command of both hooks.json runs from each copy, under dash and under bash, on the
+# same payloads; stdout, stderr and the exit code must match (main: every CRLF run exits 2, `pyrun.sh: 23: Syntax error`, and
+# exit 2 of a UserPromptSubmit hook blocks every prompt).
+for v in lf cr; do mkdir -p "$TMP/$v"; cp -R "$SDLC" "$BRAIN" "$TMP/$v/"; done
+find "$TMP/cr" -type f -exec python3 -c 'import sys
+for f in sys.argv[1:]:
+    b = open(f, "rb").read()
+    if b"\0" not in b: open(f, "wb").write(b.replace(b"\n", b"\r\n"))' {} +   # the installed shape, an input: not a break
+NTXT=$(find "$TMP/cr" -type f | grep -cv '\.png$')
+eq "$(grep -rlI $'\r' "$TMP/cr" | wc -l | tr -d ' ')/$(grep -rlI $'\r' "$TMP/lf" | wc -l | tr -d ' ')" "$NTXT/0" \
+   "instrument: every text file of the cr copy (all but the two icons) holds a CR, none of the lf copy"
+ne "$NTXT" 0 "instrument: …and there are text files to count"
+eq "$(bash -n "$TMP/cr/vibemaestro-sdlc/scripts/pyrun.sh" >/dev/null 2>&1; echo $?)" 2 "instrument: the CRLF finder, read whole, does not parse"
+SHELLS="bash"; command -v dash >/dev/null 2>&1 && SHELLS="dash bash" || echo "  SKIP [P9] under dash: this machine has none"
+CRALL=$(printf '%s\n' "$ALL" | sed "s#^$SRC_ROOT/plugins/##")   # <plugin>/hooks/hooks.json<TAB><command>
+runs=0 same=0 rc2=0 differ=""
+for in in "$START" "$GUARD" "$BASH_IN" '{"session_id":"sP9","hook_event_name":"UserPromptSubmit","prompt":"hi"}'; do
+  while IFS=$'\t' read -r f c; do
+    for sh in $SHELLS; do
+      r=()
+      for v in lf cr; do
+        o=$(cd "$APP" && printf '%s' "$in" | XDG_STATE_HOME="$TMP/st-$v" TMPDIR="$TMP/st-$v" CLAUDE_PLUGIN_ROOT="$TMP/$v/${f%%/*}" CLAUDE_PROJECT_DIR="$APP" \
+            bash -c "${c/#\/bin\/sh/$sh}" 2>&1; echo "rc=$?")
+        r+=("${o//$TMP\/$v/ROOT}")
+      done
+      runs=$((runs+1))
+      [ "${r[1]##*rc=}" = 2 ] && rc2=$((rc2+1))
+      [ "${r[0]//st-lf/st}" = "${r[1]//st-cr/st}" ] && same=$((same+1)) || differ="$differ | $sh $c on ${in:0:50}"
+    done
+  done <<< "$CRALL"
+done
+eq "$runs" "$((37 * 4 * $(echo $SHELLS | wc -w)))" "instrument: every command ran on every payload under each shell"
+eq "$rc2" 0 "[P9] no CRLF hook run exits 2, the code that blocks a prompt (main: all of them)"
+eq "$same" "$runs" "[P9] every CRLF run prints the same stdout and stderr, with the same exit code, as the LF run${differ:+ (differ:$differ)}"
+O=$(cd "$APP" && printf '%s' "$START" | CLAUDE_PLUGIN_ROOT="$TMP/cr/vibemaestro-sdlc" CLAUDE_PROJECT_DIR="$APP" /bin/sh "$TMP/cr/vibemaestro-sdlc/scripts/pyrun.sh" --say scripts/session-start.py core)
+has "$(ctx "$O")" "The general way of working" "[P9] from the CRLF install, the core hook delivers the process core"
+# the CRLF install runs the finder again through tr, which every Linux, macOS and Git Bash has: the cases' PATHs gain it
+CRW=$(bindir crw python3 git ps tr); CRP=$(bindir crp git ps tr); CRN=$(bindir crn git tr)
+fake "$CRP" python3 'exit 9009'
+fake "$CRP" py "[ \"\$1\" = -3 ] || exit 9; shift; exec \"$PY\" \"\$@\""
+has "$(CASE_PATH="$CRW" hooks "$TMP/cr/vibemaestro-sdlc/hooks/hooks.json" "$TMP/cr/vibemaestro-sdlc" PreToolUse Write "$GUARD")" '"permissionDecision": "deny"' \
+    "[P9] …and the settings guard still refuses an allow rule written into the settings"
+W=$(CASE_OS=Windows_NT CASE_PATH="$CRP" hooks "$TMP/cr/vibemaestro-sdlc/hooks/hooks.json" "$TMP/cr/vibemaestro-sdlc" PreToolUse Write "$GUARD")
+eq "${W//$TMP\/cr\/vibemaestro-sdlc/$SDLC}" "$D1" "[P9] Windows with only py -3, from the CRLF install: the same refusal (its own plugin path aside)"
+N=$(CASE_PATH="$CRN" hooks "$TMP/cr/vibemaestro-sdlc/hooks/hooks.json" "$TMP/cr/vibemaestro-sdlc" SessionStart "" "$START"; CASE_PATH="$CRN" hooks "$TMP/cr/vibemaestro-brain/hooks/hooks.json" "$TMP/cr/vibemaestro-brain" SessionStart "" "$START")
+eq "$(printf '%s\n' "$N" | grep '^rc=' | sort -u | tr '\n' ' ')/$(lines "$N")" "rc=0 /1" "[P9] no Python, from the CRLF install: every session-start hook exits 0, and one line says why"
+O=$(cd "$APP" && printf '%s' "$START" | env PATH="$NOPY" CLAUDE_PLUGIN_ROOT="$TMP/cr/vibemaestro-brain" "$(command -v bash)" -c '/bin/sh "$CLAUDE_PLUGIN_ROOT/scripts/pyrun.sh" scripts/brain_hook.py prompt' 2>&1; echo "rc=$?")
+eq "$(printf '%s\n' "$O" | tail -n 1)/$(printf '%s\n' "$O" | grep -c .)" "rc=0/2" "[P9] no tr either: the hook lets the prompt through (rc 0) with one line on stderr"
+has "$O" "tr: " "[P9] …a line that names tr (dash: \`16: tr: not found\`, bash as sh: \`line 16: tr: command not found\`)"
 
 summary

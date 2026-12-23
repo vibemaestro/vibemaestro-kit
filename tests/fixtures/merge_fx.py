@@ -306,6 +306,13 @@ def fx_deny_none(fx, _a):
     set_cfg(fx, cfg)
 
 
+def fx_sensitive_allow(fx, a):
+    """the base config's sensitive.allowlist is `a`."""
+    cfg = cfg_of(fx)
+    cfg["sensitive"] = {"allowlist": a}
+    set_cfg(fx, cfg)
+
+
 def fx_stale_green(fx, _a):
     """unit: green at 10:00, then a rerun red at 11:00 (the latest)."""
     add_runs(fx, run(203, "unit", "failure", "2026-10-16T11:00:00Z"))
@@ -941,6 +948,13 @@ def fx_baton_head(fx, a):
     """`<path>:<stops>`: the PR modifies the baton <path>, whose Stops line at the head says <stops>."""
     path, _sep, stops = a.partition(":")
     add_file(fx, path, status="modified")
+    fx["api"][R + "contents/%s?ref=%s" % (path, H)] = "#!/usr/bin/env bash\n# Purpose: a baton\n# Stops: %s\necho hi\n" % stops
+
+
+def fx_baton_add(fx, a):
+    """`<path>:<stops>`: the PR adds the baton <path>, whose Stops line at the head says <stops>."""
+    path, _sep, stops = a.partition(":")
+    add_file(fx, path)
     fx["api"][R + "contents/%s?ref=%s" % (path, H)] = "#!/usr/bin/env bash\n# Purpose: a baton\n# Stops: %s\necho hi\n" % stops
 
 

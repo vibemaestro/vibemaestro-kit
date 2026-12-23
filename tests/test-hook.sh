@@ -335,6 +335,181 @@ silent "git log --grep=x...y" measurement-commands
 silent 'git log -- a/../b' measurement-commands
 silent 'git rev-list HEAD' measurement-commands
 silent 'gh label view x' measurement-commands
+# token-thrift (AC9): a command whose output reaches the session unfiltered reminds; the rule reads the command with the kit's
+# command reader (`applyWhen: "reader:prints-long"`), never a regex on the whole line. The cases of the regex this replaces first.
+fires 'cat plugins/x/README.md' token-thrift
+fires 'cd /x && cat a.py' token-thrift
+fires 'gh api repos/o/r/pulls/3' token-thrift
+fires 'gh run view 12 --log' token-thrift
+fires 'gh run view 12 --log-failed' token-thrift
+fires 'git log' token-thrift
+fires 'git -C /x log --stat' token-thrift
+fires 'cat -n big.py' token-thrift
+fires 'git --no-pager log' token-thrift
+fires 'git -c k=v log --stat' token-thrift
+fires 'gh api repos/o/r \\\n  /pulls' token-thrift
+fires 'gh api repos/o/r 2>&1' token-thrift
+fires 'git log 2>&1' token-thrift
+fires 'gh run view 1 --log 2>&1' token-thrift
+fires 'gh api x 2>/dev/null' token-thrift
+fires 'cat a.py 2>/dev/null' token-thrift
+fires '(cat a.py)' token-thrift
+fires 'echo x; (cat a.py)' token-thrift
+fires 'cat a.py 2>&1' token-thrift
+silent 'cat a.py | head -50' token-thrift
+silent 'cat > out.txt' token-thrift
+silent 'cat <<EOF' token-thrift
+silent 'cat -A a.py | grep x' token-thrift
+silent 'gh api repos/o/r/pulls/3 --jq .title' token-thrift
+silent 'gh api repos/o/r/pulls/3 -q .title' token-thrift
+silent 'gh api repos/o/r/pulls/3 | jq .title' token-thrift
+silent 'gh run view 12' token-thrift
+silent 'gh run view 12 --log-failed | tail -50' token-thrift
+silent 'git log --oneline -20' token-thrift
+silent 'git log -n 5' token-thrift
+silent 'git log --since=2.days' token-thrift
+silent 'git log | head' token-thrift
+silent 'git status' token-thrift
+silent 'gh api repos/o/r \\\n  --jq .name' token-thrift
+silent 'git log \\\n --oneline -5' token-thrift
+silent 'gh run view 1 --log \\\n | tail -5' token-thrift
+silent 'git commit -m \"use gh api to read\"' token-thrift
+silent 'git commit -m \"fix git log parsing\"' token-thrift
+silent 'V=$(cat VERSION)' token-thrift
+silent 'gh pr create --body \"$(cat body.md)\"' token-thrift
+silent 'gh api repos/o/r > out.json' token-thrift
+silent 'git log > out.txt' token-thrift
+silent 'git log 2>&1 | head' token-thrift
+silent 'gh api x 2>&1 | jq .a' token-thrift
+silent 'gh api x &> out.json' token-thrift
+silent 'git log >> log.txt' token-thrift
+silent 'cat a.py 2>&1|head' token-thrift
+silent 'cat a.py 2>/dev/null>f' token-thrift
+silent 'echo \"(cat a.py)\"' token-thrift
+silent 'git commit -m \"fix (gh api x) call\"' token-thrift
+silent '(cat a.py) | head' token-thrift
+silent '(cat a.py) > f' token-thrift
+# what the reader adds: a heredoc body is data, `||` is not a pipe and `|&` is, `>&2` still prints, a comment and a backtick are
+# not commands, a pipe after nested groups filters them all, a limit written short counts, a file on stdin prints
+silent 'cat <<EOF\ngit log\nEOF' token-thrift
+silent 'cat <<-EOF\n\tgh api x\n\tEOF' token-thrift
+silent "cat <<'EOF'\ngit log\nEOF" token-thrift
+fires 'cat <<EOF\nx\nEOF\ngit log' token-thrift
+fires 'git log || true' token-thrift
+silent 'git log |& head' token-thrift
+silent 'git log 2>&1 > f' token-thrift
+fires 'git log >&2' token-thrift
+silent '# git log' token-thrift
+silent 'x=`git log`' token-thrift
+silent '( (cat a) ) | head' token-thrift
+fires '( (cat a) )' token-thrift
+silent 'git log -1' token-thrift
+silent 'git log -n3' token-thrift
+silent 'gh api x --jq=.a' token-thrift
+fires 'cat < a.py' token-thrift
+silent 'echo \"unclosed' token-thrift
+silent 'V=$(git log' token-thrift
+# review round 1: a command after a shell keyword, `{`, `!` or a wrapper is read (D2); `(( ))` is arithmetic, and a heredoc or a
+# comment inside `$( )` does not swallow what follows (D3)
+fires 'for f in a b; do cat $f; done' token-thrift
+fires 'if true; then git log; fi' token-thrift
+fires '{ cat a; }' token-thrift
+fires '! git log' token-thrift
+fires 'time git log' token-thrift
+fires 'env X=1 cat a' token-thrift
+fires 'sudo cat a' token-thrift
+fires 'command gh api x' token-thrift
+silent 'for f in a b; do cat $f | head; done' token-thrift
+fires '(( n = 1 << 3 ))\ngit log' token-thrift
+silent '(( n = 1 << 3 ))' token-thrift
+fires 'git commit -m \"$(cat <<'"'"'EOF'"'"'\nDon'"'"'t do it\nEOF\n)\"\ngit log' token-thrift
+silent 'git commit -m \"$(cat <<'"'"'EOF'"'"'\nDon'"'"'t do it\nEOF\n)\"' token-thrift
+fires 'V=$(x # it'"'"'s\n)\ngit log' token-thrift
+# review round 2: one lexer reads `$( )` and backticks as it reads the rest, and `if … fi`, `for`/`while … done`, `case … esac` and
+# `{ … }` are groups like `( )`: a pipe or a redirect after the closer filters the commands inside (N1); `(( ))` inside a group
+# closes nothing (N2); `<<<` and an arithmetic `<<` inside `$( )` are not heredocs (N3); a `case` pattern's `)` closes nothing
+silent 'for f in a b; do cat $f; done | wc -l' token-thrift
+silent 'for f in a; do cat $f; done > out' token-thrift
+silent 'while read f; do cat \"$f\"; done < list | head' token-thrift
+silent 'if true; then git log; fi | head' token-thrift
+silent '{ git log; } > f' token-thrift
+silent '{ cat a; } 2>/dev/null | head' token-thrift
+silent '{ cat a; } | head' token-thrift
+silent '( (( i++ )); cat a ) | head' token-thrift
+silent '( (( i++ )); git log ) > f' token-thrift
+silent '(case x in a) cat f;; esac) | head' token-thrift
+silent 'case x in a) cat f;; esac | head' token-thrift
+silent 'x=$(if a; then git log; fi)' token-thrift
+silent 'x=`if a; then git log; fi`' token-thrift
+silent 'echo \"$(for f in a; do cat $f; done)\"' token-thrift
+silent 'y=$(( 2 << 1 ))' token-thrift
+silent 'V=$(git log' token-thrift
+fires 'x=$(\n tr a b <<< \"$x\"\n)\ngit log' token-thrift
+fires 'x=$(\n y=$(( 2 << 1 ))\n)\ngit log' token-thrift
+fires 'x=$(cat <<<'"'"'it'"'"''"'"'s'"'"'\n)\ngit log' token-thrift
+fires 'for f in a b; do cat $f; done' token-thrift
+fires 'if true; then git log; fi' token-thrift
+fires 'case x in a) cat f;; esac' token-thrift
+fires '{ cat a; }' token-thrift
+fires 'x=$(if a; then git log; fi); git log' token-thrift
+fires 'x=`for a in b; do :; done`\ncat a' token-thrift
+fires 'git commit -m \"$(cat <<'"'"'EOF'"'"'\nDon'"'"'t\nEOF\n)\"\ngit log' token-thrift
+fires '( (( i++ )); cat a )' token-thrift
+# it reminds and never blocks; a second matching command of the same session says nothing (AC9); another rule still matches
+S=$(sid); TT1=$(CLAUDE_PROJECT_DIR="$APP" CLAUDE_PLUGIN_ROOT="$PLUGIN" run_cmds "$HOOKS" PreToolUse Bash "$(p_bash "$S" 'cat a.py')")
+TT2=$(CLAUDE_PROJECT_DIR="$APP" CLAUDE_PLUGIN_ROOT="$PLUGIN" run_cmds "$HOOKS" PreToolUse Bash "$(p_bash "$S" 'git log')")
+has "$(ctx "$TT1")" token-thrift.instructions.md "token-thrift: the first matching command of a session reminds"
+ne "$(dec "$TT1")" deny "token-thrift: …and does not block it"
+hasnt "$(ctx "$TT2")" token-thrift.instructions.md "token-thrift: the second matching command of the same session does not remind again"
+TT3=$(ctx "$(realbash 'git log main..feature')")
+has "$TT3" token-thrift.instructions.md "token-thrift: git log main..feature reminds token-thrift"
+has "$TT3" measurement-commands.instructions.md "token-thrift: …and measurement-commands, whose regex still matches"
+# a long command through the hook: 40,000 spaces after cat, then a pipe (the regex this replaces took seconds on such a run)
+LONG="cat a$(printf '%*s' 40000 '')|x"; T0=$(date +%s)
+hasnt "$(ctx "$(realbash "$LONG")")" "token-thrift.instructions.md" "token-thrift: cat, 40000 spaces, then a pipe: does not remind"
+T1=$(date +%s); [ $((T1 - T0)) -le 5 ] && ok "token-thrift: …decided in $((T1 - T0)) s (max 5)" || bad "token-thrift: …decided in $((T1 - T0)) s (max 5)"
+# the time limit through the hook: about 2 MB of nested groups ending in `cat a` (which reminds when read to the end, the control
+# below) is more than the reader reads within its 0.5 s: the rule stays silent, nothing is blocked, and the hook ends within 5 s
+BIG=$(python3 -c 'import sys; sys.stdout.write("( " * 1000000 + "cat a")'); T0=$(date +%s); OB=$(realbash "$BIG"); T1=$(date +%s)
+hasnt "$(ctx "$OB")" "token-thrift.instructions.md" "token-thrift: a command past the reader's time limit does not remind"
+ne "$(dec "$OB")" deny "token-thrift: …blocks nothing"
+[ $((T1 - T0)) -le 5 ] && ok "token-thrift: …and the hook ends in $((T1 - T0)) s (max 5; its timeout is 10)" || bad "token-thrift: …and the hook ends in $((T1 - T0)) s (max 5; its timeout is 10)"
+# the reader itself: inputs of about 100 KB decided within 1 s each (each would be quadratic or worse to a regex that backtracks),
+# and a reader whose time limit has run out gives up and matches nothing; an unknown reader name matches nothing
+RD=$(python3 - "$PLUGIN/scripts" <<'PY'
+import sys, time
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import command_reader as CR
+for name, c in (("spaces", "cat a" + " " * 100000 + "|x"), ("newlines", "\n" * 100000 + "a"),
+                ("newlines-cat", "\n" * 100000 + "cat a"), ("parens", "( " * 50000 + "cat a"), ("arithmetic", "(" * 100000 + "cat a"),
+                ("substitutions", "$(" * 50000), ("quote", '"' + "$(" * 50000), ("backslashes", "\\" * 100001 + "x"),
+                ("heredocs", "cat <<E\n" * 20000), ("mixed", '(cat a 2>&1 | "x" $(y) `z` ; ' * 4000),
+                ("assignments", "a= " * 40000 + "cat f"), ("keywords", "! " * 50000 + "cat f")):
+    t = time.monotonic()
+    r = CR.reader_matches("prints-long", c, 10)        # the decision with room to spare; the time is what is checked
+    d = time.monotonic() - t
+    print(name, r, "fast" if d <= 1.0 else "slow %.2f s" % d)
+print("late", CR.reader_matches("prints-long", "cat a.py", -1), CR.reader_matches("prints-long", "cat a.py"))
+print("unknown", CR.reader_matches("no-such-reader", "cat a.py"))
+print("big", CR.reader_matches("prints-long", "( " * 1000000 + "cat a", 300))   # the control: read to the end, it matches
+PY
+)
+eq "$RD" "spaces False fast
+newlines False fast
+newlines-cat True fast
+parens True fast
+arithmetic False fast
+substitutions False fast
+quote False fast
+backslashes False fast
+heredocs False fast
+mixed False fast
+assignments True fast
+keywords True fast
+late False True
+unknown False
+big True" "token-thrift: the reader decides 100 KB inputs within 1 s each, gives up past its time limit, and knows only its own names"
 # Rule-match gap 1: a quoted range and a range with one side empty (silent on 1.1.1); `\"` is a double quote inside the JSON payload
 fires 'git log \"$A..$B\"' measurement-commands
 fires "git log '\$A..\$B'" measurement-commands
@@ -568,18 +743,18 @@ VPB=$(awk 'f==2{print} /^---$/{f++}' "$PLUGIN/rules/version-policy.instructions.
 [ "$VPB" -le 10 ] && ok "version-policy: the body is $VPB non-empty lines (max 10)" || bad "version-policy: the body is $VPB non-empty lines (max 10)"
 
 # the catalogue lists every new rule
-for r in commit-unit pr-body-shape document-precedence measurement-commands docs-final test-quality; do
+for r in commit-unit pr-body-shape document-precedence measurement-commands docs-final test-quality token-thrift; do
   has "$RBC" "$r.instructions.md" "C6: the session catalogue lists the rule $r"
 done
 
-# budget: a rule that is long is skimmed. New rules at most 40 lines, all rules together at most 363, the measured total of the rules directory (300 until the rule version-policy, whose 13 lines raised it to 313: no sdlc rule had a superseded bump line to drop; then the rules docs-final, 14 lines, public-tree, 13 lines, and config-compat, 12 lines: no rule text they supersede; then coordinated-work, 15 lines, which took 3 lines net out of workflow-core: 363; then one line in batonrun, at the moment of exit 8 a session must not sign as the owner: 364; then one line in coordinated-work, the first step of a brief built from a plan row: 365; then the rule test-quality, 17 lines, three items of before-ready (re-review of a fix round, class sweep, stop at the second fix of a class) and the precedence sentence of workflow-core, no rule text they supersede: 388).
-NEW_RULES="commit-unit pr-body-shape document-precedence measurement-commands docs-final public-tree config-compat coordinated-work test-quality"
+# budget: a rule that is long is skimmed. New rules at most 40 lines, all rules together at most 363, the measured total of the rules directory (300 until the rule version-policy, whose 13 lines raised it to 313: no sdlc rule had a superseded bump line to drop; then the rules docs-final, 14 lines, public-tree, 13 lines, and config-compat, 12 lines: no rule text they supersede; then coordinated-work, 15 lines, which took 3 lines net out of workflow-core: 363; then one line in batonrun, at the moment of exit 8 a session must not sign as the owner: 364; then one line in coordinated-work, the first step of a brief built from a plan row: 365; then the rule test-quality, 17 lines, three items of before-ready (re-review of a fix round, class sweep, stop at the second fix of a class) and the precedence sentence of workflow-core, no rule text they supersede: 388; then the rule token-thrift, 16 lines, the conventions a session judges at the moment it runs a command that prints long: no rule text it supersedes: 404).
+NEW_RULES="commit-unit pr-body-shape document-precedence measurement-commands docs-final public-tree config-compat coordinated-work test-quality token-thrift"
 for r in $NEW_RULES; do
   n=$(wc -l < "$PLUGIN/rules/$r.instructions.md" | tr -d ' ')
   [ "$n" -le 40 ] && ok "C6 budget: $r is $n lines (max 40)" || bad "C6 budget: $r is $n lines (max 40)"
 done
 TOTAL=$(cat "$PLUGIN"/rules/*.instructions.md | wc -l | tr -d ' ')
-[ "$TOTAL" -le 388 ] && ok "C6 budget: all rules together are $TOTAL lines (max 388)" || bad "C6 budget: all rules together are $TOTAL lines (max 388)"
+[ "$TOTAL" -le 404 ] && ok "C6 budget: all rules together are $TOTAL lines (max 404)" || bad "C6 budget: all rules together are $TOTAL lines (max 404)"
 # control for the instrument: the count sees a rule that grows
 printf '%s\n' $(seq 1 60) > "$TMP/long.md"; [ "$(wc -l < "$TMP/long.md" | tr -d ' ')" -gt 40 ] && ok "C6 budget: control, a 60-line file is over the cap" || bad "C6 budget: the line count does not see a long file"
 
@@ -1033,6 +1208,64 @@ d=$(mktemp -d "$TMP/f.XXXXXX"); mk_idx_app "$d/app" "$IDXON" $'# State\n\n- IDX-
 O=$(s_idx "$IPX" "$d/app" startup); eq "$?" 0 "[I17] the index code raises → rc 0"
 has "$(ctx "$O")" 'the current-state index could not be injected (RuntimeError)' "[I17] …one warning naming the failure"
 has "$(ctx "$O")" 'read kb/current-state.md first' "[I17] …telling the session to read the file"
+
+echo "== K: SessionStart after a compaction: no catalogue row a hook reminds, the flow in one line; startup and resume as before =="
+# The real hook commands of hooks.json on a plugin copy with one rule that has no trigger, and an app with a repo rule that has one.
+PLK="$TMP/plugin-k"; mk_plugin "$PLK"; rule "$PLK" r-none.instructions.md - - - 'PL-LUAT-KHONG-TRIGGER'
+APK="$TMP/app-k"; mkdir -p "$APK/policy/rules" "$APK/.vibemaestro"
+printf '{"schema": 1, "rules": {"dirs": ["policy/rules"]}}' > "$APK/.vibemaestro/sdlc.json"
+printf -- '---\napplyTo: "src/**"\ndescription: "REPO-LUAT-SRC"\n---\n\n# r\n' > "$APK/policy/rules/repo-src.instructions.md"
+mk_app "$APK"
+s_core() {  # s_core <source> — the whole output of the core command (loi)
+  local c; c=$(hook_cmds "$HOOKS" SessionStart "" | sed -n 1p)
+  printf '{"session_id":"%s","hook_event_name":"SessionStart","source":"%s"}' "$(sid)" "$1" | CLAUDE_PROJECT_DIR="$APK" CLAUDE_PLUGIN_ROOT="$PLK" bash -c "$c" 2>/dev/null
+}
+KS=$(s_cat "$PLK" "$APK" startup); KC=$(s_cat "$PLK" "$APK" compact)
+for d in PL-LUAT-MOI-FILE PL-LUAT-CLUSTERS PL-LUAT-LENH-BAY PL-LUAT-CHAN-NGUY-HIEM REPO-LUAT-SRC PL-LUAT-KHONG-TRIGGER; do
+  has "$KS" "$d" "[K1] startup: the catalogue has the row $d"
+done
+has "$KS" "the catalogue below is only so you know they exist:" "[K1] startup: the catalogue's head as before"
+for d in PL-LUAT-MOI-FILE PL-LUAT-CLUSTERS PL-LUAT-LENH-BAY PL-LUAT-CHAN-NGUY-HIEM REPO-LUAT-SRC; do
+  hasnt "$KC" "$d" "[K2] compact: no row of a rule a hook reminds ($d)"
+done
+has "$KC" "r-none.instructions.md — PL-LUAT-KHONG-TRIGGER" "[K2] compact: the rule with no trigger keeps its row"
+has "$KC" "is not listed again; the rules with neither:" "[K3] compact: one line says the reminded rules are not listed again"
+KDIR=$(printf '%s\n' "$KC" | sed -n "s/^The plugin's common rules are in \(.*\); a repo's rules and a rule pack's are reminded the same way\..*/\1/p")
+eq "$KDIR" "$PLK/rules" "[K3] compact: the line names the plugin's rules directory"
+[ -d "$KDIR" ] && [ -f "$KDIR/r-all.instructions.md" ] && ok "[K3] …a directory that exists and holds the rules" || bad "[K3] the named directory '$KDIR' does not exist"
+has "$KS" "The work flow in an app repo — the plugin's process WINS" "[K4] startup: the flow block as before"
+hasnt "$KC" "The work flow in an app repo — the plugin's process WINS" "[K4] compact: not the whole flow block"
+KF=$(printf '%s\n' "$KC" | grep -c "^Work flow in an app repo (this plugin's process wins over the third-party process plugin): a change request starts with \`vibemaestro-sdlc:intake\`")
+eq "$KF" 1 "[K4] compact: the flow is one line, starting with intake"
+KF=$(printf '%s\n' "$KC" | grep "^Work flow in an app repo")
+for s in '`brainstorming`' '`writing-plans`' '`finishing-a-development-branch`' 'call the skill BEFORE you read code' '`vibemaestro-sdlc:ship`'; do
+  has "$KF" "$s" "[K4] compact: the flow line keeps $s"
+done
+PLK0="$TMP/plugin-k0"; cp -r "$PLK" "$PLK0"; rm -rf "$PLK0/skills"     # not a break: an install with no skill of the chain
+hasnt "$(s_cat "$PLK0" "$APK" compact)" "Work flow in an app repo" "[K4] compact, no skill of the chain present: no flow line at all"
+# more rules with no trigger than the size cap fits: the line for the rest says where to read them, never "reminded"
+APK2="$TMP/app-k2"; mkdir -p "$APK2/policy/rules" "$APK2/.vibemaestro"
+printf '{"schema": 1, "rules": {"dirs": ["policy/rules"]}}' > "$APK2/.vibemaestro/sdlc.json"
+for i in $(seq 100 499); do   # 400 rows of about 50 characters even without their description: over the 9,000 cap
+  printf -- '---\ndescription: "REPO-NOTRIG-%s"\n---\n\n# r\n' "$i" > "$APK2/policy/rules/repo-rule-with-no-trigger-$i.instructions.md"
+done
+mk_app "$APK2"
+KM=$(s_cat "$PLK" "$APK2" compact | grep '^- \.\.\. ')
+has "$KM" "more rule(s) not listed here (hook size cap); they have no trigger, read them in their rules folder (this plugin's above, the repo's \`policy/rules\`" "[K8] compact over the cap: the rows left out are named by their folder"
+hasnt "$KM" "reminded on its own trigger" "[K8] …never said to be reminded on a trigger they do not have"
+has "$(s_cat "$PLK" "$APK2" startup | grep '^- \.\.\. ')" "each is still reminded on its own trigger" "[K8] startup over the cap: the line as before"
+eq "$(s_cat "$PLK" "$APK" resume)" "$KS" "[K5] resume: the catalogue command prints what startup prints"
+KCO=$(ctx "$(s_core compact)")
+has "$KCO" "CUOI-LOI-QUY-TRINH-DA-DEN-NOI" "[K6] compact: the core command prints the general way of working to its last line"
+eq "$KCO" "$(ctx "$(s_core startup)" | grep -v '^baton permissions')" "[K6] …the same text as at startup, but the baton permission line"
+# the deprecated worker pair: its note and system message at startup, neither again at a compaction
+KW=$(INTENT_SLUG=x SEAT=y s_cat "$PLK" "$APK" startup)
+has "$KW" "Deprecated: this session is a worker session because INTENT_SLUG and SEAT" "[K7] startup, the old worker pair: the note"
+hasnt "$(INTENT_SLUG=x SEAT=y s_cat "$PLK" "$APK" compact)" "Deprecated: this session is a worker session" "[K7] compact: no note again"
+k_sys() { local c; c=$(hook_cmds "$HOOKS" SessionStart "" | sed -n 2p)
+  sysm "$(printf '{"session_id":"%s","hook_event_name":"SessionStart","source":"%s"}' "$(sid)" "$1" | INTENT_SLUG=x SEAT=y CLAUDE_PROJECT_DIR="$APK" CLAUDE_PLUGIN_ROOT="$PLK" bash -c "$c" 2>/dev/null)"; }
+has "$(k_sys startup)" "deprecated worker signal INTENT_SLUG + SEAT" "[K7] startup: the system message names the old pair"
+hasnt "$(k_sys compact)" "deprecated worker signal" "[K7] compact: no system message about it again"
 
 echo "== G2: plugin không ghi vào repo app / cây plugin =="
 # Plugin và repo app DỰNG MỚI cho phần này: cây đã chạy hook nhiều lần ở trên thì __pycache__ (nếu có) đã nằm sẵn

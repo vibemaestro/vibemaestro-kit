@@ -890,9 +890,9 @@ fam_state_place() {
 # rule_ctx <plugin> <command> — what the plugin's PreToolUse Bash hook (the command of hooks.json, as Claude Code runs it) adds before
 # that command in the app repo; a fresh session id per call, so the once-per-session dedup never hides a case. Commands carry no
 # double quote (p_bash puts them in a JSON string). The same form as tests/test-hook.sh section C6, kept here so that suite is not
-# touched.
+# touched. The state is a scratch one: the guard hook of the same event records a baton call the main session types.
 RAPP="$TMP/app"; mk_app "$RAPP"
-rule_ctx() { ctx "$(CLAUDE_PROJECT_DIR="$RAPP" CLAUDE_PLUGIN_ROOT="$1" run_cmds "$1/hooks/hooks.json" PreToolUse Bash "$(p_bash "$(sid)" "$2")")"; }
+rule_ctx() { ctx "$(XDG_STATE_HOME="$TMP/rule-state" CLAUDE_PROJECT_DIR="$RAPP" CLAUDE_PLUGIN_ROOT="$1" run_cmds "$1/hooks/hooks.json" PreToolUse Bash "$(p_bash "$(sid)" "$2")")"; }
 fam_rule() {
   local P=$1 c
   fires()  { has "$(rule_ctx "$P" "$1")" batonrun.instructions.md "[rule] '$1' reminds batonrun"; }
@@ -2584,6 +2584,13 @@ carries "$SK" 'Never the baton in a heredoc on `go -`: Claude Code blocks it' "C
 carries "$AC" 'Run the `--reuse` command only after reading that sha256 and Purpose' "C2 --reuse only after reading what go printed"
 carries "$SK" 'Independent batons of one task go in the same response' "C7 independent batons in one response"
 carries "$MO" 'it reports the one line `go: ok' "C1 the auto-mode report is the one line"
+carries "$MO" '**auto (recommended):** Claude approves the ordinary ones itself' "the mode question recommends auto and says what it does"
+carries "$MO" 'It still asks you before it deletes something for good' "the mode question says what still comes to the person"
+carries "$MO" 'files of yours that have no copy' "the mode question names the person's own files"
+carries "$MO" 'Claude is the one who says which kind a run is; a check catches' "the mode question does not oversell the check"
+carries "$MO" 'holds a choice made with an older version: name it and ask only to confirm it' "an older version's choice is confirmed, not asked from scratch"
+carries "$MO" '**manual:** you approve every run, the ordinary ones too' "the mode question says what manual means"
+carries "$SK" 'files outside the repository with no copy' "irreversible-delete names files outside the repository"
 carries "$KI" 'go kind:ci-rerun-failed <owner/name> <run id>' "C3 the callable kinds"
 carries skills/batonrun/kits.md 'It never reads `CLAUDE_CONFIG_DIR` or `HOME`, which a session can set' "S8 a dependent plugin's kit: the registry beside the running copy"
 carries skills/batonrun/kits.md "a name that sdlc and a dependent plugin both ship, or that two dependent plugins ship" "S8 a kit name is unique"

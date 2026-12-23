@@ -23,8 +23,14 @@ repo đang làm việc — nguồn sự thật là script ấy, ở đây không
 Dùng:
     open_pr.py --title T --summary-file F --evidence-file F
                [--head BR] [--base main] [--crit-file F] [--fixes "98 96"]
-               [--closes "123"] [--repo OWNER/NAME] [--payload-out P]
+               [--closes "123"] [--part-of "123"] [--tail-file F] [--repo OWNER/NAME] [--payload-out P]
                [--draft] [--dry-run]
+
+`--tail-file` is a block written verbatim at the end of the body, after the evidence (blank lines around it dropped), never
+turned into checkboxes as `--crit-file` lines are; unreadable, rc 66. A line `<!-- pr-body:tail -->` above it opens its own section:
+out of pr.body.max_chars and the line counts, capped by pr.body.tail_max_chars (gates/pr_body.py). `--part-of N` writes `Part of #N`
+where `--closes` writes `Closes #N`; a body whose closing keyword names an issue with a `type: story` intent here is refused, rc 2
+(pr_body.story_closes).
 
 `--draft` mở PR ở trạng thái draft — PR của một intent (xem docstring `intent_branch.py`: một intent = một branch = một PR
 draft). Chỉ thêm khoá `draft` vào payload khi cờ có mặt, nên payload của PR thường không đổi.
@@ -58,6 +64,7 @@ import kb_plan  # noqa: E402
 import messages  # noqa: E402
 import pr_body  # noqa: E402
 import sdlc_config  # noqa: E402
+from kb_parts.domain import shapes  # noqa: E402
 
 MAX_EV_LINES = 80          # body PR của GitHub trần 65536 ký tự
 KEEP_HEAD, KEEP_TAIL = 10, 70
@@ -150,16 +157,39 @@ def worktree_why(lang="vi"):
 # ---------------------------------------------------------------------------
 # Thân PR — khuôn 4 mục, dựng ở ĐÚNG MỘT chỗ
 # ---------------------------------------------------------------------------
-def plan_row_line(root, head, slug=""):
-    """The one `Plan row:` line for the PR of `intent/<stem>` (or the key branch `intent/<key>-<slug>`) when its intent has
-    `plan: <file>#<row>`, else "". It is for people: `kb.py plan status` finds the PR by its branch, never by this line."""
-    rel = kb_plan.intent_of_branch(root, head[len("intent/"):]) if head.startswith("intent/") else None
+def head_intent(root, head, prefix="intent/"):
+    """(path, text, frontmatter) of the intent of `<prefix><stem>` (or the key branch `<prefix><key>-<slug>`) in the working tree,
+    `prefix` being `branch.intent_prefix`; (None, "", {}) for any other branch or an intent that does not read."""
+    rel = kb_plan.intent_of_branch(root, head[len(prefix):]) if head.startswith(prefix) else None
     if not rel:
-        return ""
+        return None, "", {}
     try:
         with open(os.path.join(root, rel), encoding="utf-8") as f:
-            fm = kb_index.front_block(f.read().split("\n"))[0]
+            text = f.read()
     except (OSError, UnicodeDecodeError):
+        return None, "", {}
+    return rel, text, kb_index.front_block(text.split("\n"))[0]
+
+
+def story_criteria(root, head, prefix="intent/"):
+    """The criteria lines of a story's PR, one `AC<n> <text>` per AC of its intent, in the story's order; "" for any other intent.
+    The ids come from `story_ac_ids`, the text from `story_acs` (a story of the first card has no parser for the text: its id only)."""
+    _rel, text, fm = head_intent(root, head, prefix)
+    if fm.get("type") != "story":
+        return ""
+    texts = shapes.story_acs(text)[0] if shapes.story_is_v2(text) else {}
+    out = []
+    for n in shapes.story_ac_ids(text):
+        t = re.sub(r"^AC%s\b[\s:.)-]*" % n, "", texts.get(n, ""))
+        out.append(("AC%s %s" % (n, t)).strip())
+    return "\n".join(out)
+
+
+def plan_row_line(root, head, slug="", prefix="intent/"):
+    """The one `Plan row:` line for the PR of `intent/<stem>` (or the key branch `intent/<key>-<slug>`) when its intent has
+    `plan: <file>#<row>`, else "". It is for people: `kb.py plan status` finds the PR by its branch, never by this line."""
+    rel, _text, fm = head_intent(root, head, prefix)
+    if not rel:
         return ""
     ref = kb_plan.parse_plan_ref(fm.get("plan"))
     if not ref:
@@ -169,18 +199,11 @@ def plan_row_line(root, head, slug=""):
     return "Plan row: `%s` of `%s`" % (ref[1], ref[0])
 
 
-def story_gate(root, head):
+def story_gate(root, head, prefix="intent/"):
     """(rc, msg) of the kb checks a story's PR passes under `--strict` (`intent/<stem>` or the key branch `intent/<key>-<slug>`,
     whose intent says `type: story`): its intent, then the spec its `spec:` names. rc 0 for any other branch; 6 with the check's
     output when one is red."""
-    rel = kb_plan.intent_of_branch(root, head[len("intent/"):]) if head.startswith("intent/") else None
-    if not rel:
-        return 0, ""
-    try:
-        with open(os.path.join(root, rel), encoding="utf-8") as f:
-            fm = kb_index.front_block(f.read().split("\n"))[0]
-    except (OSError, UnicodeDecodeError):
-        return 0, ""
+    rel, _text, fm = head_intent(root, head, prefix)
     if fm.get("type") != "story":
         return 0, ""
     kb = os.path.join(os.path.dirname(os.path.realpath(__file__)), "kb.py")
@@ -195,7 +218,7 @@ def story_gate(root, head):
     return 0, ""
 
 
-def build_body(summary, evidence, crit="", fixes="", root="", closes="", cfg=None, plan=""):
+def build_body(summary, evidence, crit="", fixes="", root="", closes="", cfg=None, plan="", tail="", part=""):
     """Thuần: không đụng git, không đọc env. Test offline được. `cfg` là config hiệu lực (mặc định = hành vi cũ)."""
     cfg = cfg or sdlc_config.defaults()
     tk = cfg["tokens"]
@@ -253,6 +276,7 @@ def build_body(summary, evidence, crit="", fixes="", root="", closes="", cfg=Non
             seen_c.add(n)
             close_nums.append(n)
     close_block = "".join("%s #%s\n" % (cfg["pr"]["closing"]["keyword"], n) for n in close_nums)
+    close_block += "".join("Part of #%s\n" % n for n in re.findall(r"\d+", part or ""))
     if close_block:
         close_block += "\n"
     if plan:                                 # the plan row of the intent (plan_row_line): one line, above the summary
@@ -260,8 +284,10 @@ def build_body(summary, evidence, crit="", fixes="", root="", closes="", cfg=Non
 
     # No flow checklist: its ticks were claims nothing checked. The pr-evidence gate checks the review and E2E evidence pinned to
     # the head instead (`pr.flow` and `pr.tester_exempt` are deprecated: sdlc_config.DEPRECATED).
-    return ("%s%s## %s\n\n%s\n\n%s## %s\n\n%s%s\n%s\n%s\n"
-            % (fix_block, close_block, tk["summary_heading"], summ, crit_block, tk["evidence_heading"], head_note, fence, ev, fence))
+    tail = re.sub(r"\A\s*\n|\s+\Z", "", (tail or "").replace("\r\n", "\n"))   # verbatim, less the blank lines around it
+    return ("%s%s## %s\n\n%s\n\n%s## %s\n\n%s%s\n%s\n%s\n%s"
+            % (fix_block, close_block, tk["summary_heading"], summ, crit_block, tk["evidence_heading"], head_note, fence, ev, fence,
+               "\n%s\n%s\n" % (pr_body.TAIL_MARK, tail) if tail else ""))
 
 
 def evidence_fence(text):
@@ -437,6 +463,8 @@ def main(argv):
     ap.add_argument("--crit-file", default="")
     ap.add_argument("--fixes", default="")
     ap.add_argument("--closes", default="")
+    ap.add_argument("--part-of", default="")
+    ap.add_argument("--tail-file", default="")
     ap.add_argument("--payload-out", default="")
     ap.add_argument("--draft", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
@@ -496,6 +524,11 @@ def main(argv):
     crit = ""
     if a.crit_file:
         crit = read_file(a.crit_file, "crit_file") or ""
+    tail = ""
+    if a.tail_file:
+        tail = read_file(a.tail_file, "tail_file")
+        if tail is None:
+            return 66
 
     # ── head ────────────────────────────────────────────────────────────────
     head = a.head.strip()
@@ -513,8 +546,19 @@ def main(argv):
     # ── thân PR ─────────────────────────────────────────────────────────────
     # `top` đã tính ở khối config: dòng `Tester: E2E` cần đọc `package.json` và
     # file quyết định trên cây để biết có điền sẵn miễn trừ được không.
+    prefix = cfg["branch"]["intent_prefix"]
+    story = story_criteria(top or cwd, head, prefix)        # a story's PR always carries its ACs; --crit lines follow them
     try:
-        body = build_body(summary, evidence, crit, a.fixes, top or cwd, a.closes, cfg, plan_row_line(top or cwd, head, a.repo.strip()))
+        plan = plan_row_line(top or cwd, head, a.repo.strip(), prefix)
+        body = build_body(summary, evidence, (story + "\n" + crit) if story else crit, a.fixes, top or cwd, a.closes, cfg, plan, tail, a.part_of)
+        if story and pr_body.check_body(body, cfg):
+            # the ACs' text alone can fill the cap, and the gate needs only `AC<n>`: their ids, when that fits
+            ids = "\n".join(ln.split(" ", 1)[0] for ln in story.split("\n"))
+            short = build_body(summary, evidence, ids + "\n" + crit, a.fixes, top or cwd, a.closes, cfg, plan, tail, a.part_of)
+            if not pr_body.check_body(short, cfg):
+                body = short
+                err("note: the story's AC texts do not fit pr.body.max_chars with this summary and evidence: the criteria lines carry "
+                    "their ids only")
     except ValueError as e:
         err(str(e))
         return 2
@@ -523,9 +567,19 @@ def main(argv):
     over = pr_body.check_body(body, cfg)
     if over:
         err("the PR body is over its cap — NOT opening the PR.\n%s\n"
-            "       the summary file has %d non-empty lines, the evidence file %d (the body adds its own headings and fences)."
+            "       the summary file has %d non-empty lines, the evidence file %d%s (the body adds its own headings and fences)."
             % (pr_body.report(over, cfg), sum(1 for ln in summary.splitlines() if ln.strip()),
-               sum(1 for ln in evidence.splitlines() if ln.strip())))
+               sum(1 for ln in evidence.splitlines() if ln.strip()),
+               ", the tail file %d characters (its own section, pr.body.tail_max_chars)" % len(tail.strip()) if tail.strip() else ""))
+        return 2
+
+    try:
+        closes_story = pr_body.story_closes(body, top or cwd, [None], a.repo.strip())
+    except pr_body.gc.Infra as e:
+        err("cannot read the intents to check the closing lines: %s" % e)
+        return 2
+    if closes_story:
+        err("a closing keyword names a story — NOT opening the PR.\n" + "\n".join("  - " + v for v in closes_story))
         return 2
 
     # ── (b) cổng sổ hiện trạng — sau khi có body, vì miễn trừ nằm TRONG body ─
@@ -534,7 +588,7 @@ def main(argv):
         err("the current-state gate refuses: the PR is NOT opened.\n" + cs_msg)
         return 4
     print("current-state gate: %s" % cs_msg, file=sys.stderr)
-    st_rc, st_msg = story_gate(top or cwd, head)
+    st_rc, st_msg = story_gate(top or cwd, head, prefix)
     if st_rc:
         err("a story's kb check refuses (--strict): the PR is NOT opened.\n" + st_msg)
         return st_rc

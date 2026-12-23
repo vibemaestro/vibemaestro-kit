@@ -74,6 +74,7 @@ fam_evidence() {  # rc 3, rc 2, rc 66 and the not-run exemption
   prd --summary-file "$F/none.md" >/dev/null 2>&1; eq "$?" 66 "[P2] summary file that does not exist: rc 66"
   prd --summary-file "$F/sum-empty.md" --evidence-file "$F/ev-empty.txt" >/dev/null 2>&1; eq "$?" 2 "[P2] summary is judged before evidence (both empty: rc 2)"
   prd --crit-file "$F/none.txt" >/dev/null 2>&1; eq "$?" 0 "[P2] an unreadable criteria file is ignored: rc 0"
+  prd --tail-file "$F/none.txt" >/dev/null 2>&1; eq "$?" 66 "[P2] an unreadable tail file: rc 66, not ignored (a missing block is a broken body)"
   prd --payload-out "$F/no-such-dir/p.json" >/dev/null 2>&1; eq "$?" 66 "[P2] --payload-out that cannot be written: rc 66"
 }
 
@@ -182,6 +183,40 @@ fam_body() {  # the shape of the body
   hasline "$B" "## $TOK_CRITERIA" "[P5] criteria: the section is present"
   for s in first second third fourth; do hasline "$B" "- [ ] $s" "[P5] criteria: '$s' is an open checkbox"; done
   eq "$(printf '%s\n' "$B" | grep -c -F -e '- [x]' | tr -d ' ')" 0 "[P5] criteria: no ticked checkbox"
+  # tail: a block written verbatim at the end of the body, after the evidence fence; never a checkbox, even next to --crit
+  local TAILB=$'Rules applied: D10, T42\nRule answers:\nD10: not-applicable — no code; evidence: file kb/x.md\nT42: applied — read; evidence: commit abc1234'
+  printf '\r\n\n%s\r\n\n' "${TAILB//$'\n'/$'\r\n'}" > "$F/tail.txt"
+  printf 'ran it\n```\nfenced output\n```\n' > "$F/ev-fence.txt"
+  B=$(pj "$(prd --crit-file "$F/crit.txt" --tail-file "$F/tail.txt" --evidence-file "$F/ev-fence.txt" 2>/dev/null)" body)
+  eq "$(printf '%s\n' "$B" | tail -n 7)" $'````\n\n<!-- pr-body:tail -->\n'"$TAILB" "[P5] tail: its lines end the body as written (CRLF and blank lines around it dropped), under the marker, after the closing evidence fence"
+  # the readers of a rules block: `Rules applied:` at the start of a line outside a fence; `Rule answers:` then one line per code up
+  # to the first blank line
+  rd() { python3 -c '
+import re, sys
+fence, codes, ans, on = None, [], [], False
+for ln in sys.stdin.read().split("\n"):
+    m = re.match(r" {0,3}(`{3,}|~{3,})(.*)$", ln)
+    if m:
+        fence = m.group(1) if fence is None else (None if m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip() else fence)
+        continue
+    if fence:
+        continue
+    if ln.startswith("Rules applied:"):
+        codes += [c.strip() for c in ln[14:].split(",")]
+    if on:
+        on = bool(ln.strip())
+        if on:
+            ans.append(ln.split(":")[0])
+    on = on or ln.rstrip() == "Rule answers:"
+print(" ".join(codes) + " | " + " ".join(ans))'; }
+  eq "$(printf '%s\n' "$B" | rd)" "D10 T42 | D10 T42" "[P5] tail: a body built with the marker reads as the block of the file (2 codes, 2 answers)"
+  eq "$(printf '%s\n' "$B" | grep -c -F -e '- [ ] Rule' | tr -d ' ')" 0 "[P5] tail: no line of it is a checkbox"
+  hasline "$B" "- [ ] first" "[P5] tail: --crit lines next to it are still checkboxes"
+  B=$(pj "$(prd --tail-file "$HERE/fixtures/rules-block-22.txt" --evidence-file "$F/ev-fence.txt" 2>/dev/null)" body)
+  eq "$(printf '%s\n' "$B" | rd)" "D10 D18 T42 T65 T66 T69 T77 T79 T85 F6 F15 F31 F37 F47 F54 F57 F63 F79 F80 F82 F85 F86 | D10 D18 T42 T65 T66 T69 T77 T79 T85 F6 F15 F31 F37 F47 F54 F57 F63 F79 F80 F82 F85 F86" "[P5] tail: a real-size block of 22 codes reads whole (22 codes, 22 answers)"
+  B0=$(pj "$(prd 2>/dev/null)" body); printf ' \n\n' > "$F/tail-blank.txt"
+  eq "$(pj "$(prd --tail-file "$F/tail-blank.txt" 2>/dev/null)" body)" "$B0" "[P5] tail: a blank file leaves the body as without it"
+  eq "$(printf '%s\n' "$B0" | grep -c -F 'pr-body:tail' | tr -d ' ')" 0 "[P5] tail: a body without --tail has no marker"
 }
 
 fam_tester() {  # `pr.flow` and `pr.tester_exempt` are deprecated: a config that sets them changes no body, and is warned about
@@ -291,6 +326,26 @@ fam_bodycap() {  # the cap on the body: pr.body.max_chars, summary_max_lines, ev
   out=$(prd --evidence-file "$F/ev31.txt" 2>"$F/err.txt"); rc=$?
   eq "$rc" 2 "[P12] an evidence of 31 lines: rc 2"; has "$(cat "$F/err.txt")" "pr.body.evidence_max_lines (30)" "[P12] …names the key and the limit"
   has "$(cat "$F/err.txt")" "the evidence file 31" "[P12] …and the size of the evidence file"
+  lines t 29 > "$F/tail29.txt"; printf 'ran it\nok\n' > "$F/ev2.txt"
+  prd --evidence-file "$F/ev2.txt" --tail-file "$F/tail29.txt" >/dev/null 2>&1; eq "$?" 0 "[P12] a tail of 29 lines after an evidence of 2: rc 0 (the tail is its own section, not evidence lines)"
+  python3 -c 'print("word " * 700)' > "$F/tail-long.txt"
+  prd --tail-file "$F/tail-long.txt" >/dev/null 2>&1; eq "$?" 0 "[P12] a one-line tail of 3500 characters: rc 0 (out of pr.body.max_chars, under its own cap)"
+  python3 -c 'print("word " * 820)' > "$F/tail-over.txt"
+  out=$(capped prd --tail-file "$F/tail-over.txt" 2>"$F/err.txt"); rc=$?
+  eq "$rc" 2 "[P12] a one-line tail of 4100 characters: rc 2 (the tail is not cut to fit)"; empty "$out" "[P12] …and no payload"
+  has "$(cat "$F/err.txt")" "over pr.body.tail_max_chars (4000)" "[P12] …names its own key and the limit"
+  has "$(cat "$F/err.txt")" "the tail file 4099 characters" "[P12] …and the size of the tail file, in the unit of its cap"
+  # a 10-line summary and 12 lines of evidence (about 1800 characters) with a real-size block of 22 rule answers (2506 characters)
+  python3 -c 'print("\n".join("summary line %02d " % i + "s" * 54 for i in range(10)))' > "$F/sum-real.md"
+  python3 -c 'print("\n".join("$ check %02d -> ok " % i + "e" * 60 for i in range(12)))' > "$F/ev-real.txt"
+  prd --summary-file "$F/sum-real.md" --evidence-file "$F/ev-real.txt" --tail-file "$HERE/fixtures/rules-block-22.txt" >/dev/null 2>"$F/err.txt"
+  eq "$?" 0 "[P12] a 10-line summary, 12 lines of evidence and a real-size block of 22 rule answers: rc 0"
+  python3 -c 'print("\n".join("summary line %02d " % i + "s" * 200 for i in range(10)))' > "$F/sum-big.md"
+  capped prd --summary-file "$F/sum-big.md" --evidence-file "$F/ev-real.txt" --tail-file "$HERE/fixtures/rules-block-22.txt" >/dev/null 2>"$F/err.txt"
+  eq "$?" 2 "[P12] …with 10 summary lines of 217 characters: rc 2, the rest is over 3000 with or without the block"
+  has "$(cat "$F/err.txt")" "over pr.body.max_chars (3000)" "[P12] …names pr.body.max_chars"
+  lines t 28 > "$F/tail28.txt"
+  prd --evidence-file "$F/ev2.txt" --tail-file "$F/tail28.txt" >/dev/null 2>&1; eq "$?" 0 "[P12] a tail of 28 lines after an evidence of 2: rc 0"
   printf '%s no database\n' "$TOK_NOT_RUN" > "$F/ev-nr.txt"; lines e 29 >> "$F/ev-nr.txt"
   prd --evidence-file "$F/ev-nr.txt" >/dev/null 2>&1; eq "$?" 0 "[P12] an evidence of 30 lines that starts with the not-run token: rc 0 (the kit's note above the block is not counted)"
   lines e 30 >> "$F/ev-nr.txt"

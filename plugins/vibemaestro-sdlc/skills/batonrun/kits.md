@@ -100,15 +100,15 @@ The pull-request ops pin what they act on:
   not exist. The plan line names the base tip, what the path holds there (`replaces blob <sha> mode <mode>`, or `replaces
   none`) and the commit's author (the viewer's GitHub noreply address), so a base or file that moved after signing is
   refused. A directory, a link, a submodule, a path under a file, content equal to the file, and a path under
-  `.github/workflows/` or `.github/actions/` (this op writes no workflow definition) are refused. The run makes one commit on
+  `.github/workflows/` or `.github/actions/` (this op writes no workflow definition) or under `.claude/` (Claude Code's project settings) are refused. The run makes one commit on
   that tip, then the branch, then the PR. Undo closes the PR. The branch stays, because this baton never deletes, so the undo
   names the branch and the run ends with exit 5; once the owner has deleted the branch, `--recover` closes the run.
 
 Deletions (but a merged branch, or one a local clone holds whole: `kit:branch-delete` and `kit:branch-delete-recoverable` below), public repositories and anything outside these kinds stay
 hand-written batons, signed by the owner.
 
-`kit:bootstrap` sets up BatonRun on a machine (the launcher, the permission block, attribution off where a key is
-absent) in one run the owner signs (`Stops: security-boundary`); it takes no argument. Follow the skill `bootstrap`:
+`kit:bootstrap` sets up BatonRun on a machine (the launcher, the permission block, attribution off and the kit's defaults where a
+key is absent) in one run the owner signs (`Stops: security-boundary`); it takes no argument. Follow the skill `bootstrap`:
 on a new machine there is no launcher yet, so it runs through the plugin's `baton.py`, and the owner types the signature.
 A session whose sdlc is not the installed one (started before a plugin update) is refused at rehearse with one line naming both versions: restart Claude Code, then run it again.
 
@@ -358,17 +358,24 @@ one call for the whole sitting:
 
 A word that is not an option starts the next pull request; each option belongs to the pull request before it. A check name is
 percent-encoded (`internal-term%20scan`, `build%20%28linux%29`): the owner's dialog takes plain words only. `go` exits 8 with one
-card, one plan line per pull request (head, files count and hash, checks, accepted reds, admin); the owner signs one `sign --by
+card, one plan line per pull request (head, files count and hash, the guard's owner reason with every denied and floor path, checks,
+accepted reds, admin); the owner signs one `sign --by
 owner --seal …` dialog and one `run` merges them in order, each read again just before its merge and pinned with
 `--match-head-commit`. Rehearse refuses (exit 3, naming the pull request) when any one is not open, a draft, at another head, not
 mergeable, has a red check run or commit status it does not accept (read as the guarded merge reads them: every run, the latest
 per workflow and name), no check run that passed (only skipped runs or statuses), an accepted red that is absent or not red, a check run under `--no-checks`, or a
-required image missing. A later pull request of the same repository merges once GitHub reports it mergeable again (it waits while
+required image missing. It refuses too, at rehearse and again at run, a pull request the guarded merge's dry run does not fail on
+`deny`, `own-inputs` or `touches`: that one is the coordinator's merge through `kit:merge-pr`, unless it is given `--admin` and
+GitHub blocks its plain merge (merge state `BLOCKED`, as a base ruleset that restricts updates gives): then its plan line says the
+guard passes every condition (with `--behind auto` when it fails only on behind) and the owner chose to sign it, that `BLOCKED`
+names no rule and `--admin` passes over every rule that blocks it, and any review decision; the run reads both again. `merge.admin_bypass` is not read here: it is the coordinator's `--admin` in `kit:merge-pr`. A later pull request of the same repository merges once GitHub reports it mergeable again (it waits while
 GitHub answers UNKNOWN). A merge call that fails with anything but GitHub's refusal (a 5xx, a timeout, a dropped connection) may
 have landed: the PR, read back, decides (merged at the signed head and base: merged, the run goes on; still open there: one more
 call; else the state is unknown), and a stop from there leaves that PR to the owner in the undo when it is unread, open or merged
 at its signed head (no revert advice). A conflict, a moved head or a refused merge stops the run there: the merges before it stay, the run and its
-undo name each (a merge GitHub only queued too), the result says the state is unknown, and the way back is a revert PR each, told to the owner.
+undo name each (a merge GitHub only queued too), the result says the state is unknown, and the way back is a revert PR each, told to the owner. The undo refuses, with no revert advice, a pull request it reads merged or queued
+at another head or base than the `UNDO` line rehearse printed. A pull request that changes the base's `.vibemaestro/sdlc.json` goes in a
+sitting of its own: the run reads the guard again after each merge, and the next plan line would no longer be the signed one.
 
 `kit:label-create` creates new labels in one repository (`kit:gh-write`'s `issue-labels` only sets labels the repository already
 has). One call for 1 to 20 names, in mode auto it runs with no dialog (`Stops: none`):

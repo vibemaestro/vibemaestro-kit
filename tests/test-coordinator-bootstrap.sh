@@ -18,6 +18,15 @@
 #   [R] a merge that cannot reach permissions --check rc 0 is refused at rehearse; nothing written
 #   [S] a baton allow rule of another sdlc version in the user settings: the plan names it, the run removes exactly it, undo puts the
 #       file back byte for byte; none left: nothing to do; the same rule only in the project settings or in ask: refused, nothing removed
+#   [P] the engine sha256 covers the package baton_parts beside baton.py: the files it hashes, in path order; a byte more in a
+#       file of the package after the plan: each write of the engine and baton's run are refused, nothing written
+#   [N] a second profile (CLAUDE_CONFIG_DIR=~/.claude-two) whose plugins and settings.json link to ~/.claude's: signed and run,
+#       the rules land in the real file, the link stays, both profiles' permissions --check are rc 0, a second run has nothing to
+#       do; a settings link outside every ~/.claude*, to a world-writable file, dangling or to a directory: refused at rehearse,
+#       naming the real path, nothing written
+#   [D] the defaults (bashOutputMaxChars 10000): added to the user settings only when no settings scope, no `env` block and not the
+#       environment sets it and the Claude Code on PATH (a fake answering FAKE_CLAUDE_VERSION) is one that knows the key; a value
+#       already there is kept byte for byte; a machine already set up but for the key gets a plan that adds only the key
 #   [G] the report: a dependent plugin's lines only when it is installed (the fixture tests/fixtures/dependent-plugin), and only
 #       its CHECK lines; a plugin that does not declare the dependency adds none; no path under the machine's home in a CHECK line
 # Assertions read exit codes, files, sha256 and JSON; of the output only the CHECK names, REFUSE and the baton verdict lines.
@@ -42,7 +51,10 @@ H0=$(tree_hash "$SRC_ROOT")
 
 FB="$TMP/fakebin"; mkdir -p "$FB"
 printf '#!/bin/sh\n[ "$1 $2" = "auth status" ] && exit "${FAKE_GH_AUTH:-0}"\necho "fake gh: unexpected $*" >&2; exit 2\n' > "$FB/gh"
-chmod +x "$FB/gh"; PATH="$FB:$PATH"; export PATH
+chmod +x "$FB/gh"
+# a fake claude: `--version` prints FAKE_CLAUDE_VERSION when set, else fails, so the real one on the machine never decides a default
+printf '#!/bin/sh\n[ "$1" = --version ] && [ -n "${FAKE_CLAUDE_VERSION:-}" ] && { echo "$FAKE_CLAUDE_VERSION (Claude Code)"; exit 0; }\nexit 1\n' > "$FB/claude"
+chmod +x "$FB/claude"; PATH="$FB:$PATH"; export PATH
 
 OUT="$TMP/out"; M=""; MP=""
 sha_of() { python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
@@ -74,23 +86,25 @@ LAUNCHER() { printf '%s' "$M/state/vibemaestro/baton/bin/baton"; }
 # b <baton args...> — rc of the machine's own baton.py, run from its project; the output is in $OUT. A `sign --by owner` first goes
 # through the plugin's guard hook (owner_asked), as in a session whose owner clicks the dialog: no ask rule is needed for it.
 b() {
-  local BT_ENV=(HOME="$M/home" CLAUDE_CONFIG_DIR="$M/home/.claude" CLAUDE_PROJECT_DIR="$M/proj")
+  local BT_ENV=(HOME="$M/home" CLAUDE_CONFIG_DIR="${TWO:-$M/home/.claude}" CLAUDE_PROJECT_DIR="$M/proj")
   [ "${1:-} ${2:-} ${3:-}" = "sign --by owner" ] && owner_asked "$MP" "$M/proj" "$M/state" s-owner "${@:2}" >/dev/null
   [ "${1:-}" = mode ] && [ $# -gt 1 ] && mode_asked "$MP" "$M/proj" "$M/state" s-owner "${@:2}" >/dev/null
-  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="$M/home/.claude" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
-      CLAUDE_CODE_SESSION_ID=s-owner ${FIXTURE_REPORT:+FIXTURE_REPORT="$FIXTURE_REPORT"} ${FAKE_GH_AUTH:+FAKE_GH_AUTH="$FAKE_GH_AUTH"} python3 "$MP/scripts/baton.py" "$@" ) > "$OUT" 2>&1
+  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="${TWO:-$M/home/.claude}" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
+      CLAUDE_CODE_SESSION_ID=s-owner ${FIXTURE_REPORT:+FIXTURE_REPORT="$FIXTURE_REPORT"} ${FAKE_GH_AUTH:+FAKE_GH_AUTH="$FAKE_GH_AUTH"} \
+      ${FAKE_CLAUDE_VERSION:+FAKE_CLAUDE_VERSION="$FAKE_CLAUDE_VERSION"} ${ENV_BMOL:+BASH_MAX_OUTPUT_LENGTH="$ENV_BMOL"} \
+      python3 "$MP/scripts/baton.py" "$@" ) > "$OUT" 2>&1
   echo $?
 }
 # gate <args...> — rc of the machine's own engine, called directly as a session could; the output is in $OUT
 gate() {
-  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="$M/home/.claude" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
-      python3 -I -B "$MP/gates/bootstrap.py" "$@" ) > "$OUT" 2>&1
+  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="${TWO:-$M/home/.claude}" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
+      ${FAKE_CLAUDE_VERSION:+FAKE_CLAUDE_VERSION="$FAKE_CLAUDE_VERSION"} python3 -I -B "$MP/gates/bootstrap.py" "$@" ) > "$OUT" 2>&1
   echo $?
 }
 # gate_in <phase> <plan file> <args...> — gate, with BATON_PHASE and BATON_PLAN set as baton sets them for a phase
 gate_in() {
   local ph=$1 pl=$2; shift 2
-  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="$M/home/.claude" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
+  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="${TWO:-$M/home/.claude}" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
       BATON_PHASE="$ph" BATON_PLAN="$pl" python3 -I -B "$MP/gates/bootstrap.py" "$@" ) > "$OUT" 2>&1
   echo $?
 }
@@ -104,9 +118,19 @@ owner_run() {
 }
 # printed — the block `permissions --print` prints on this machine, as JSON (stdout only)
 printed() {
-  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="$M/home/.claude" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
+  ( cd "$M/proj" && cenv HOME="$M/home" CLAUDE_CONFIG_DIR="${TWO:-$M/home/.claude}" XDG_STATE_HOME="$M/state" CLAUDE_PROJECT_DIR="$M/proj" \
       python3 "$MP/scripts/baton.py" permissions --print ) 2>/dev/null
 }
+# list_sha <file>... — the engine sha256 over that list: the sha256 of each file's sha256 line, in the order given
+list_sha() {
+  python3 -c 'import hashlib, sys
+h = hashlib.sha256()
+for p in sys.argv[1:]:
+    h.update(hashlib.sha256(open(p, "rb").read()).hexdigest().encode() + b"\n")
+print(h.hexdigest())' "$@"
+}
+# plan_shas — the engine sha256 of each plan line in $OUT, one per distinct value
+plan_shas() { sed -n 's/^  PLAN bootstrap .*, engine sha256 \([0-9a-f]\{64\}\)$/\1/p' "$OUT" | sort -u; }
 # jq_ <file> <python expression over d> — one value of a JSON file
 jq_() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2"; }
 # set_up_by_hand — what a machine set up before this run holds: the launcher, and the printed block merged into the settings
@@ -153,6 +177,8 @@ fam_fresh() {
   [ -x "$(LAUNCHER)" ] && ok "[F] …the launcher is installed" || bad "[F] …the launcher is installed"
   b mode >/dev/null; eq "$(grep -v '^baton: mode ' "$OUT" | tail -n 1)" manual "[F] …the mode is still manual"
   [ ! -e "$M/state/vibemaestro/baton/mode" ] && ok "[F] …and the mode file was never written" || bad "[F] …and the mode file was never written"
+  b permissions --check >/dev/null
+  has "$(cat "$OUT")" "baton permissions: mode manual (from the default)" "[F] …the check says nobody chose the mode: the line step 5 of the skill asks on"
   printed > "$TMP/printed.json"
   eq "$(jq_ "$(SETTINGS)" 'json.dumps(d, sort_keys=True)')" "$(jq_ "$TMP/printed.json" 'json.dumps(d, sort_keys=True)')" \
      "[F] the added rules equal the printed block exactly (no rule beyond it)"
@@ -163,6 +189,9 @@ fam_fresh() {
   eq "$(b go kit:bootstrap)" 1 "[F] go again: rc 1, stopped at rehearse"
   eq "$(sha_of "$(SETTINGS)")/$(sha_of "$(LAUNCHER)")" "$s/$l" "[F] …the settings and the launcher are unchanged"
   eq "$(ls "$M/state/vibemaestro/baton/signatures" | wc -l | tr -d ' ')" "$sigs" "[F] …and nothing was signed"
+  eq "$(b mode manual)" 0 "[F] the owner answers manual, in the dialog: rc 0"
+  b permissions --check >/dev/null
+  has "$(cat "$OUT")" "baton permissions: mode manual (from the owner's choice)" "[F] …manual chosen reads otherwise than manual by default: step 5 does not ask again"
   machine "$P"
   b rehearse kit:bootstrap >/dev/null
   has "$(grep '^  PLAN bootstrap ' "$OUT")" ", engine sha256 " "[F] every plan line binds the engine's sha256"
@@ -180,6 +209,34 @@ fam_fresh() {
   [ ! -e "$(SETTINGS)" ] && [ ! -e "$(LAUNCHER)" ] && ok "[F] …and nothing written" || bad "[F] …and nothing written"
   eq "$(gate_in run "$TMP/wrong-sha.plan" plan)" 3 "[F] the run phase's plan under another engine sha256: refused (rc 3)"
   eq "$(gate_in rehearse "" plan)" 0 "[F] …control: the rehearse's plan: rc 0"
+}
+
+# fam_package: the plugin's own scripts/baton_parts files (none today) come from find, in byte order; the scratch files go under
+# zz_scratch/, which sorts after every one of them.
+fam_package() {
+  local P=$1 k before seal n old
+  machine "$P"; k="$MP/scripts/baton_parts/zz_scratch"
+  old=("$MP/gates/bootstrap.py" "$MP/templates/baton-kinds/settings-merge.sh" "$MP/scripts/baton.py" "$MP/scripts/baton-launcher.py")
+  while IFS= read -r n; do old+=("$n"); done < <(find "$MP/scripts/baton_parts" -name '*.py' 2>/dev/null | LC_ALL=C sort)
+  b rehearse kit:bootstrap >/dev/null
+  eq "$(plan_shas)" "$(list_sha "${old[@]}")" \
+     "[P] the plugin as shipped: the engine sha256 is over the engine, the kind, baton.py, the launcher template and its package's own files, in that order"
+  mkdir -p "$k/app" "$k/domain"
+  printf 'Z = 1\n' > "$k/app/z.py"; printf 'B = 1\n' > "$k/b.py"; printf 'C = 1\n' > "$k/domain/c.py"; printf 'not code\n' > "$k/app/notes.txt"
+  b rehearse kit:bootstrap >/dev/null; before=$(plan_shas)
+  eq "$before" "$(list_sha "${old[@]}" "$k/app/z.py" "$k/b.py" "$k/domain/c.py")" \
+     "[P] three more *.py under baton_parts: each follows, in path order (app/z.py before b.py), and no other file"
+  sed -n 's/^  PLAN \(bootstrap .*\)$/\1/p' "$OUT" > "$TMP/pkg.plan"; seal=$(sed -n 's/^seal \([^ ]*\) .*/\1/p' "$OUT")
+  eq "$(wc -l < "$TMP/pkg.plan" | tr -d ' ')" 2 "[P] instrument: the plan of both lines"
+  eq "$(b sign --by owner --seal "${seal:-none}" kit:bootstrap)" 0 "[P] that plan signed by the owner"
+  printf '#' >> "$k/domain/c.py"  # not a break: one byte more in a file this test made
+  eq "$(gate do settings --expect-plan "$TMP/pkg.plan")/$(gate do launcher --expect-plan "$TMP/pkg.plan")" "3/3" \
+     "[P] one byte more in a file of the package after the plan: each write of the engine refused (rc 3)"
+  eq "$(b run kit:bootstrap)" 3 "[P] …and baton's run of the signed plan: refused (rc 3)"
+  [ ! -e "$(SETTINGS)" ] && [ ! -e "$(LAUNCHER)" ] && ok "[P] …nothing written" || bad "[P] …nothing written"
+  b rehearse kit:bootstrap >/dev/null
+  eq "$(plan_shas)" "$(list_sha "${old[@]}" "$k/app/z.py" "$k/b.py" "$k/domain/c.py")" "[P] …a new rehearse binds the package as it is now: another engine sha256, over the file with its new byte"
+  eq "$(owner_run)" "0/0" "[P] rehearsed and signed again with the package as it is now: run, rc 0 (the baton and the engine hash the same files)"
 }
 
 fam_setup() {
@@ -211,6 +268,65 @@ fam_setup() {
   printf '{"model": "x"}\n' > "$(SETTINGS)"
   eq "$(owner_run)" "0/0" "[B] rules in force from the project's settings, attribution absent: signed and run, rc 0"
   eq "$(jq_ "$(SETTINGS)" 'sorted(d)')" "['attribution', 'model']" "[B] …only attribution added: no rule again, no empty permissions object"
+}
+
+fam_defaults() {
+  local P=$1 s
+  export FAKE_CLAUDE_VERSION=2.1.290
+  machine "$P"
+  eq "$(gate report)" 0 "[D] report on a fresh machine: rc 0"
+  has "$(cat "$OUT")" "CHECK default bashOutputMaxChars: absent (this run adds 10000: only a successful command's output is cut" \
+      "[D] …the default is absent and the run adds 10000, for a successful command's output only"
+  eq "$(owner_run)" "0/0" "[D] a fresh machine: signed and run, rc 0"
+  eq "$(jq_ "$(SETTINGS)" 'd["bashOutputMaxChars"]')" 10000 "[D] …bashOutputMaxChars 10000 is in the user settings"
+  eq "$(b rehearse kit:bootstrap)" 1 "[D] …run again: rehearse fails"
+  has "$(cat "$OUT")" "REFUSE nothing to do" "[D] …nothing to do: the key is there"
+  # a value of the owner's, in the user settings: kept, nothing to do
+  machine "$P"
+  printf '{"model": "x", "bashOutputMaxChars": 20000}\n' > "$(SETTINGS)"
+  set_up_by_hand; s=$(sha_of "$(SETTINGS)")
+  eq "$(gate report)" 0 "[D] a value of the owner's: report rc 0"
+  has "$(cat "$OUT")" "CHECK default bashOutputMaxChars: set (in the user settings: kept)" "[D] …the report says it is set and kept"
+  eq "$(b rehearse kit:bootstrap)" 1 "[D] …rehearse fails"
+  has "$(cat "$OUT")" "REFUSE nothing to do" "[D] …nothing to do"
+  eq "$(sha_of "$(SETTINGS)")" "$s" "[D] …the settings are byte-identical"
+  # set in the project settings, or as BASH_MAX_OUTPUT_LENGTH in an env block or the environment: never added to the user settings
+  machine "$P"; mkdir -p "$M/proj/.claude"; printf '{"bashOutputMaxChars": 5000}\n' > "$M/proj/.claude/settings.json"
+  set_up_by_hand; s=$(sha_of "$(SETTINGS)")
+  eq "$(b rehearse kit:bootstrap)/$(sha_of "$(SETTINGS)")" "1/$s" "[D] set in the project settings: nothing to do, the user settings untouched"
+  machine "$P"; printf '{"env": {"BASH_MAX_OUTPUT_LENGTH": "8000"}}\n' > "$(SETTINGS)"
+  set_up_by_hand; s=$(sha_of "$(SETTINGS)")
+  eq "$(b rehearse kit:bootstrap)/$(sha_of "$(SETTINGS)")" "1/$s" "[D] BASH_MAX_OUTPUT_LENGTH in the user settings' env: nothing to do"
+  gate report >/dev/null
+  has "$(cat "$OUT")" "CHECK default bashOutputMaxChars: set (BASH_MAX_OUTPUT_LENGTH in the env of the user settings: kept)" \
+      "[D] …the report names where it is set"
+  machine "$P"; set_up_by_hand; s=$(sha_of "$(SETTINGS)")
+  eq "$(ENV_BMOL=8000 b rehearse kit:bootstrap)/$(sha_of "$(SETTINGS)")" "1/$s" "[D] BASH_MAX_OUTPUT_LENGTH in the environment: nothing to do"
+  # a machine set up before the default existed: the plan adds only the key
+  machine "$P"; printf '{"model": "x"}\n' > "$(SETTINGS)"; set_up_by_hand
+  eq "$(b rehearse kit:bootstrap)" 0 "[D] set up by hand but for the key: rehearse rc 0, something to do"
+  has "$(cat "$OUT")" 'merge allow +0, ask +0, deny +0, attribution +0, defaults +1 {"bashOutputMaxChars": 10000}' \
+      "[D] …the plan line names only the key and its value"
+  eq "$(owner_run)" "0/0" "[D] …signed and run, rc 0"
+  eq "$(jq_ "$(SETTINGS)" 'd["bashOutputMaxChars"], d["model"]')" "(10000, 'x')" "[D] …the key added, the rest kept"
+  # a Claude Code that does not know the key, or none: not added, one CHECK line says why
+  export FAKE_CLAUDE_VERSION=2.1.289
+  machine "$P"; set_up_by_hand; s=$(sha_of "$(SETTINGS)")
+  eq "$(b rehearse kit:bootstrap)/$(sha_of "$(SETTINGS)")" "1/$s" "[D] Claude Code 2.1.289: nothing to do, nothing added"
+  gate report >/dev/null
+  has "$(cat "$OUT")" "CHECK default bashOutputMaxChars: not added (Claude Code 2.1.289 does not know the key)" "[D] …the report says why"
+  unset FAKE_CLAUDE_VERSION
+  gate report >/dev/null
+  has "$(cat "$OUT")" "CHECK default bashOutputMaxChars: not added (no Claude Code answers --version)" \
+      "[D] no Claude Code answers --version: not added"
+  # a settings file that cannot be read: the report never says absent (the plan refuses at rehearse, as before)
+  export FAKE_CLAUDE_VERSION=2.1.290
+  machine "$P"; mkdir -p "$M/proj/.claude"; printf '{"model": ' > "$M/proj/.claude/settings.json"
+  gate report >/dev/null
+  has "$(cat "$OUT")" "CHECK default bashOutputMaxChars: not added (the project settings cannot be read)" \
+      "[D] project settings that are not JSON: not added, the report names them"
+  eq "$(b rehearse kit:bootstrap)" 1 "[D] …rehearse refuses"
+  unset FAKE_CLAUDE_VERSION
 }
 
 fam_undo() {
@@ -353,6 +469,9 @@ fam_old_name() {
   eq "$(b permissions --check)" 0 "[O] …permissions --check: rc 0"
   [ -x "$(LAUNCHER)" ] && ok "[O] …the launcher is installed" || bad "[O] …the launcher is installed"
   eq "$(sed -n 2p "$P/skills/bootstrap/SKILL.md")" "name: bootstrap" "[O] the skill bootstrap is named bootstrap"
+  new=$(tr -s ' \n' '  ' < "$P/skills/bootstrap/SKILL.md")
+  has "$new" 'only when the first line of that check says `mode manual (from the default)`' "[O] the skill bootstrap asks for the approval mode only where nobody chose one"
+  has "$new" 'The question is in the section "Not chosen yet" of' "[O] …with the one question the skill batonrun holds"
   eq "$(sed -n 2p "$sk")" "name: coordinator-bootstrap" "[O] the old skill name coordinator-bootstrap is still there"
   has "$(cat "$sk")" "the old name of the skill bootstrap" "[O] …it says it is the old name"
   has "$(cat "$sk")" "vibemaestro-sdlc:bootstrap" "[O] …and points to vibemaestro-sdlc:bootstrap"
@@ -447,9 +566,49 @@ PY2
   hasnt "$(cat "$M/home/hook-phases")" "run" "[H] the hook never runs in the signed run phase"
 }
 
+# ── a second profile: TWO=~/.claude-two (CLAUDE_CONFIG_DIR), a real directory whose plugins and settings.json are links ──────
+# two <settings target> — the second profile of the machine: plugins links to ~/.claude/plugins, settings.json to the target
+two() { TWO="$M/home/.claude-two"; mkdir -p "$TWO"; ln -s "$M/home/.claude/plugins" "$TWO/plugins"; ln -s "$1" "$TWO/settings.json"; }
+# linked_refused <label> <real path> — rehearse refuses the second profile's settings link, naming its real path; nothing written
+linked_refused() {
+  local s; s=$(sha_of "$2" 2>/dev/null)
+  eq "$(b rehearse kit:bootstrap)" 1 "[N] $1: rehearse rc 1"
+  has "$(cat "$OUT")" "REFUSE \$CLAUDE_CONFIG_DIR/settings.json is a symbolic link to $2, not the settings.json of another Claude config directory of this user" "[N] …$1: refused, the real path named"
+  eq "$(sha_of "$2" 2>/dev/null)/$([ -L "$TWO/settings.json" ] && echo link)" "$s/link" "[N] …$1: nothing written, the link kept"
+}
+fam_linked() {
+  local P=$1 TWO="" s
+  machine "$P"; printf '{"model": "x"}\n' > "$(SETTINGS)"; two "$(SETTINGS)"
+  eq "$(owner_run)" "0/0" "[N] a second profile whose settings.json links to ~/.claude/settings.json: signed and run, rc 0"
+  eq "$(readlink "$TWO/settings.json")|$(ls -A "$TWO" | tr '\n' ' ')" "$(SETTINGS)|plugins settings.json " "[N] …the link still leads to the same file, no file written beside it"
+  eq "$(b permissions --check)/$(TWO='' b permissions --check)" "0/0" "[N] …permissions --check rc 0 in both profiles (one launcher, one rule set)"
+  TWO='' printed > "$TMP/printed1.json"
+  eq "$(jq_ "$(SETTINGS)" 'json.dumps({k: v for k, v in d.items() if k != "model"}, sort_keys=True)')" "$(jq_ "$TMP/printed1.json" 'json.dumps(d, sort_keys=True)')" \
+     "[N] …the real file holds exactly the first profile's printed block beside its own key (no second copy)"
+  s=$(sha_of "$(SETTINGS)")
+  eq "$(b rehearse kit:bootstrap)" 1 "[N] bootstrap again in the second profile: rehearse fails"
+  has "$(cat "$OUT")" "REFUSE nothing to do" "[N] …nothing to do"
+  eq "$(sha_of "$(SETTINGS)")" "$s" "[N] …the settings unchanged"
+  TWO=""; machine "$P"; mkdir -p "$M/elsewhere"; printf '{}\n' > "$M/elsewhere/settings.json"; two "$M/elsewhere/settings.json"
+  linked_refused "a link to a settings file outside every ~/.claude*" "$M/elsewhere/settings.json"
+  TWO=""; machine "$P"; printf '{}\n' > "$(SETTINGS)"; chmod 0666 "$(SETTINGS)"; two "$(SETTINGS)"
+  linked_refused "a link to a world-writable settings file" "$(SETTINGS)"
+  TWO=""; machine "$P"; two "$M/home/.claude-gone/settings.json"
+  linked_refused "a dangling link" "$M/home/.claude-gone/settings.json"
+  TWO=""; machine "$P"; mkdir -p "$M/home/.claude-d/settings.json"; two "$M/home/.claude-d/settings.json"
+  linked_refused "a link to a directory named settings.json" "$M/home/.claude-d/settings.json"
+  # the first profile's own settings.json shared with ~/.claude-x while its plugins stay its own: two rule sets in one file
+  TWO=""; machine "$P"; mkdir -p "$M/home/.claude-x"; printf '{}\n' > "$M/home/.claude-x/settings.json"
+  ln -s "$M/home/.claude-x/settings.json" "$(SETTINGS)"; s=$(sha_of "$M/home/.claude-x/settings.json")
+  eq "$(b rehearse kit:bootstrap)" 1 "[N] settings.json linked to ~/.claude-x's while plugins is not: rehearse rc 1"
+  has "$(cat "$OUT")" "REFUSE \$CLAUDE_CONFIG_DIR/settings.json is a symbolic link to $M/home/.claude-x/settings.json, but $M/home/.claude/plugins does not link to $M/home/.claude-x/plugins" \
+      "[N] …refused: settings are shared only with the plugins, the real path named as it is"
+  eq "$(sha_of "$M/home/.claude-x/settings.json")/$([ -L "$(SETTINGS)" ] && echo link)" "$s/link" "[N] …nothing written, the link kept"
+}
+
 echo "== the real plugin =="
 REAL="$TMP/real"; cp -R "$PLUGIN" "$REAL"; GREAL="$TMP/dependent"; cp -R "$DEP" "$GREAL"
-for fam in fam_fresh fam_setup fam_undo fam_unreachable fam_version fam_old_name fam_stale; do echo "-- $fam"; "$fam" "$REAL"; done
+for fam in fam_fresh fam_package fam_setup fam_defaults fam_undo fam_unreachable fam_version fam_old_name fam_stale fam_linked; do echo "-- $fam"; "$fam" "$REAL"; done
 echo "-- fam_report"; fam_report "$REAL" "$GREAL"
 echo "-- fam_hook"; fam_hook "$REAL" "$GREAL"
 

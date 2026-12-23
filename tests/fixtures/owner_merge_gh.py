@@ -7,8 +7,8 @@ Usage: owner_merge_gh.py <world.json> <log> <gh args...>
 The world:
   "prs": {"<owner/repo>#<n>": {"state", "isDraft", "head", "mergeable", "base", "files": [...], "renamed": {new: old},
           "added": [...], "removed": [...], "files_fail": <bool>, "pages": <n>, "page_junk": <text> (`api …/pulls/<n>/files`,
-          the runner's read under a window; a file in no list is "modified"),
-          "unknown_reads": <n>,
+          the runner's read under a window; a file in no list is "modified"; at most 3000 as GitHub lists; `pr diff` fails above 300 files as GitHub's does),
+          "unknown_reads": <n>, "mergeState": <GitHub's mergeStateStatus, default BLOCKED>, "review": <reviewDecision, default "">,
           "queue": <bool>, "on_merge": {"<owner/repo>#<n>": {field: value}}, "merge_5xx": ["landed"|"lost", ...],
           "merged_head": <sha>, "merged_base": <branch>, "late_reads": <n>, "after_call": {field: value}}}
   "view_fail": <n>   the next n `pr view` calls fail with GitHub's 502; a PR's "view_fail_after_merge": <n> sets it when it merges
@@ -18,8 +18,16 @@ The world:
   "git": {"<owner/repo>": {"commits": {<sha>: [parent sha, ...]}, "refs": {<branch>: <sha>}}}   (the back-merge lane's reads: a
           PR's "headRef" (default topic), `api repos/<o>/<r>` (default branch main), `git/ref/heads/release` (404 when absent),
           `compare/<a>...<b>` from the commit graph, `git/commits/<sha>` its parents; with "fail": true that read is HTTP 500)
+  "config": {"<owner/repo>": <text>}   the base's .vibemaestro/sdlc.json, read by the guarded merge's dry run (default: CONFIG)
+  "ahead_by": {"<a>...<b>": <n>}       a comparison's ahead_by (default 0: the guard's `behind` holds)
+  "compare_files": {"<a>...<b>": [path, ...]}   the files a comparison lists, each modified (default none)
+  "statuses_fail_after": <n>            every statuses read after the first n fails with GitHub's 502 (a read that breaks half way)
+The guarded merge's other reads: `pr view --repo … --json <fields>` prints those fields as one JSON object (a PR's "body", "url");
+`git/ref/heads/main` is the graph's main, else BASE; `git/trees/<head>?recursive=1` lists the PR's files (a PR's "modes":
+{path: mode}, default 100644); the base's trees hold one regular file, .vibemaestro/sdlc.json.
 GitHub's own answers: check-runs without `filter=all` lists only the newest run per name (GitHub's default `filter=latest`);
-`pr view` prints the kit's seven fields joined by the unit separator, and the head ref eighth when --json names headRefName; `pr merge` is refused unless the PR is OPEN, MERGEABLE and its head is --match-head-commit; then it reads MERGED with a merge
+`pr view` prints the kit's seven fields joined by the unit separator, and the head ref eighth when --json names headRefName, then
+the merge state and review decision when it names mergeStateStatus (UNKNOWN while the PR reads UNKNOWN); `pr merge` is refused unless the PR is OPEN, MERGEABLE and its head is --match-head-commit; then it reads MERGED with a merge
 commit, mergeability UNKNOWN, and the PR's on_merge changes apply to the others; a PR with "queue" is only queued (an auto-merge
 request, exit 0), as on a base that requires a merge queue. An open PR with unknown_reads > 0 reads UNKNOWN that many more
 times. "merge_5xx" serves one fault per `pr merge` call, the first first, a 5xx in the words of gh's GraphQL client
@@ -38,6 +46,8 @@ import sys
 world_path, log_path, args = sys.argv[1], sys.argv[2], sys.argv[3:]
 world = json.load(open(world_path))
 GREEN = ("success", "skipped", "neutral")
+BASE = "b0" * 20
+CONFIG = json.dumps({"schema": 1, "merge": {"deny_globs": [".github/workflows/**", ".vibemaestro/**"]}})
 
 
 def opt(name):
@@ -45,7 +55,7 @@ def opt(name):
 
 
 def pr_key():
-    return "%s#%s" % (opt("-R"), args[2])
+    return "%s#%s" % (opt("-R") or opt("--repo"), args[2])
 
 
 def fail(msg, rc=1):
@@ -105,10 +115,19 @@ if args[:2] == ["pr", "view"]:
         p["unknown_reads"] -= 1
         mergeable = "UNKNOWN"
         save()
+    if "-q" not in args:                                 # the guarded merge: the fields it names, one JSON object
+        view = {"number": int(args[2]), "state": p["state"], "isDraft": p["isDraft"], "baseRefName": p["base"],
+                "headRefName": p.get("headRef", "topic"), "headRefOid": p["head"], "mergeable": mergeable,
+                "changedFiles": len(p["files"]), "url": "https://github.com/%s" % pr_key(), "body": p.get("body", "")}
+        print(json.dumps(dict((k, view[k]) for k in opt("--json").split(","))))
+        sys.exit(0)
     print("\x1f".join([p["state"], str(p["isDraft"]).lower(), p["head"], mergeable, p["base"], p.get("mergeCommit", ""),
-                        str(bool(p.get("autoMerge"))).lower()] + ([p.get("headRef", "topic")] if "headRefName" in opt("--json") else [])))
-elif args[:1] == ["api"] and args[1].startswith("repos/"):
-    path, _, query = args[1].partition("?")
+                        str(bool(p.get("autoMerge"))).lower()] + ([p.get("headRef", "topic")] if "headRefName" in opt("--json") else [])
+                     + ([mergeable if mergeable == "UNKNOWN" else p.get("mergeState", "BLOCKED"), p.get("review", "")]
+                        if "mergeStateStatus" in opt("--json") else [])))
+elif args[:1] == ["api"] and any(a.startswith("repos/") for a in args):
+    url = next(a for a in args if a.startswith("repos/"))
+    path, _, query = url.partition("?")
     parts = path.split("/")                              # repos/<owner>/<repo>/...
     repo = "%s/%s" % (parts[1], parts[2])
     g = world.get("git", {}).get(repo, {"commits": {}, "refs": {}})
@@ -118,9 +137,21 @@ elif args[:1] == ["api"] and args[1].startswith("repos/"):
         if "release" not in g["refs"]:
             fail("gh: Not Found (HTTP 404)")
         print(json.dumps({"ref": "refs/heads/release", "object": {"sha": g["refs"]["release"], "type": "commit"}}))
+    elif parts[3:] == ["git", "ref", "heads", "main"]:
+        print(json.dumps({"ref": "refs/heads/main", "object": {"sha": g["refs"].get("main", BASE), "type": "commit"}}))
+    elif parts[3:] == ["contents", ".vibemaestro", "sdlc.json"]:
+        print(world.get("config", {}).get(repo, CONFIG))
+    elif parts[3:5] == ["git", "trees"] and query == "recursive=1":
+        pr = next(p for k, p in world["prs"].items() if k.startswith(repo + "#") and p["head"] == parts[5])
+        print(json.dumps({"truncated": False, "tree": [{"path": f, "mode": pr.get("modes", {}).get(f, "100644"), "type": "blob"}
+                                                        for f in pr["files"]]}))
+    elif parts[3:5] == ["git", "trees"]:
+        print(json.dumps({"tree": [{"path": "sdlc.json", "mode": "100644", "type": "blob", "sha": "c0" * 20}] if parts[5] == "vm" else
+                          [{"path": ".vibemaestro", "mode": "040000", "type": "tree", "sha": "vm"}]}))
     elif parts[3:4] == ["compare"]:
         a, _sep, b = parts[4].partition("...")
-        print(json.dumps({"status": compare(g, a, b)}))
+        print(json.dumps({"status": compare(g, a, b), "ahead_by": world.get("ahead_by", {}).get(parts[4], 0),
+                          "files": [{"filename": f, "status": "modified"} for f in world.get("compare_files", {}).get(parts[4], [])]}))
     elif parts[3:5] == ["git", "commits"]:
         if g.get("fail"):
             fail("gh: Server Error (HTTP 500)")
@@ -133,7 +164,7 @@ elif args[:1] == ["api"] and args[1].startswith("repos/"):
             red = any(r["conclusion"] not in GREEN for w, r in runs if w == wf)
             st = world.get("workflow_runs", {}).get("%s@%s/%s" % (repo, sha, wf), {})
             out.append({"id": 900 + n, "check_suite_id": 500 + n, "name": wf, "workflow_id": 70 + n,
-                        "path": ".github/workflows/%s.yml" % wf, "status": st.get("status", "completed"),
+                        "path": world.get("wf_paths", {}).get(wf, ".github/workflows/%s.yml" % wf), "status": st.get("status", "completed"),
                         "conclusion": st.get("conclusion", "failure" if red else "success")})
         print(json.dumps({"total_count": len(out), "workflow_runs": out}))
     elif parts[3:4] == ["commits"] and parts[5:6] == ["check-runs"]:
@@ -154,17 +185,30 @@ elif args[:1] == ["api"] and args[1].startswith("repos/"):
         status = lambda f: ("renamed" if f in ren else "added" if f in pr.get("added", ()) else "removed" if f in pr.get("removed", ())
                             else "modified")                    # "added", "removed": lists of the PR's files with that status
         rows = [dict({"filename": f, "status": status(f)}, **({"previous_filename": ren[f]} if f in ren else {})) for f in pr["files"]]
+        rows = rows[:3000]                                             # GitHub's files API lists at most 3000
         size = -(-len(rows) // n) or 1
         for k in range(n):
             print(json.dumps(rows[k * size:(k + 1) * size]))
         if "page_junk" in pr:                                          # "page_junk": one more page, printed as given
             print(pr["page_junk"])
+    elif parts[3:4] == ["issues"] and parts[5:6] == ["comments"]:   # "comments": {"<repo>#<pr>": [API comments]}; "comments_fail"
+        if world.get("comments_fail"):
+            fail("gh: HTTP 502: Bad Gateway (https://api.github.com/%s)" % url)
+        print(json.dumps(world.get("comments", {}).get("%s#%s" % (repo, parts[4]), [])))
     elif parts[3:4] == ["commits"] and parts[5:6] == ["statuses"]:
+        if "statuses_fail_after" in world:
+            world["statuses_reads"] = world.get("statuses_reads", 0) + 1
+            save()
+            if world["statuses_reads"] > world["statuses_fail_after"]:
+                fail("gh: HTTP 502: Bad Gateway (https://api.github.com/%s)" % url)
         rows = world.get("statuses", {}).get("%s@%s" % (repo, parts[4]), [])
         print(json.dumps([{"id": 3000 + i, "context": c, "state": s, "created_at": t} for i, (c, s, t) in enumerate(rows)]))
     else:
         fail("fake gh: unexpected %s" % " ".join(args), 2)
 elif args[:2] == ["pr", "diff"] and "--name-only" in args:
+    if len(world["prs"][pr_key()]["files"]) > 300:                    # GitHub refuses the diff above 300 files
+        fail("could not find pull request diff: HTTP 406: Sorry, the diff exceeded the maximum number of files (300). "
+             "Consider using 'List pull requests files' API or locally cloning the repository instead. (PullRequest.diff too_large)")
     for f in world["prs"][pr_key()]["files"]:
         print(f)
 elif args[:2] == ["pr", "merge"]:

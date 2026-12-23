@@ -27,15 +27,10 @@
 #       A and names both; outside a session, the cwd as before; /clear's new session id still A; session-end removes the
 #       record; a resume in another project says so; B never gets a state directory
 #   [K] the hard cut at 9,500 cuts at a line and names what it cut
-#   [PA] the installed brain first: session-start writes one line to CLAUDE_ENV_FILE that puts this brain's bin first on PATH
-#       (once, again at cwd-changed, quoted for a path with a space; not under BRAIN_OFF or in a worker), so a shell that runs
-#       the file finds this brain before an older one; string 1 names the brain a bare `brain` runs, and both when it is
-#       another; guard-path denies a write and notes a read through a bare `brain` that resolves to another brain on the
-#       hook's PATH, and is silent when the session's start put this brain first; session-end removes that mark. Round 1:
-#       a `brain` with no scripts/brain.py beside it is no brain; one in a repository's tree only gets the line; a `brain`
-#       word outside command position is not a call. Round 2: a shell keyword or wrapper before `brain` (`do`, `env`, `time`,
-#       `if`) keeps it in command position; string 1 says a tree brain's writes go through. Windows: no line is written, and the hook still finds an older
-#       brain's extensionless bin/brain and denies its write
+#   [PA] the command by its path: session-start writes no PATH line and string 1 names the one command, `/bin/sh <root>/scripts/brain`
+#       (quoted for a path with a space, and that line runs); guard-path denies every bare `brain` in command
+#       position (after VAR=, a shell keyword or a wrapper), naming that command with the same arguments; a `brain` word
+#       elsewhere, or the command by its path, is let through
 #   [Z] tests/live/brain-owner-dialog.sh parses, and its --plan mode lists the runs and starts nothing
 #   [P2] its key choice (--pick-key) on recorded menus: the trust dialog with No first or Yes first, a permission prompt
 #        (the plain Yes, never "don't ask again"), a numbered menu, no match
@@ -200,8 +195,13 @@ case_guards() {
   newp
   hk guard-bash "$(hin session_id=sA cwd="$P" agent_id=sub1 tool_name=Bash tool_input='{"command":"brain op add --kind now --text x"}')"
   c_eq "$(hfield permissionDecision)" deny "[B] brain op from a subagent: deny"
-  hk guard-bash "$(hin session_id=sA cwd="$P" agent_id=sub1 tool_name=Bash tool_input='{"command":"cd /x && /opt/p/bin/brain op close N1 --reason r"}')"
+  hk guard-bash "$(hin session_id=sA cwd="$P" agent_id=sub1 tool_name=Bash tool_input='{"command":"cd /x && /opt/p/scripts/brain op close N1 --reason r"}')"
   c_eq "$(hfield permissionDecision)" deny "[B] a path-named brain op inside a compound command: deny"
+  local f
+  for f in '/bin/sh /opt/p/scripts/brain op close N1 --reason r' '/bin/sh \"/opt/a b/scripts/brain\" import b.json'; do
+    hk guard-bash "$(hin session_id=sA cwd="$P" agent_id=sub1 tool_name=Bash tool_input="{\"command\":\"$f\"}")"
+    c_eq "$(hfield permissionDecision)" deny "[B] the documented command from a subagent, quoted or not: deny: $f"
+  done
   hk guard-bash "$(hin session_id=sA cwd="$P" tool_name=Bash tool_input='{"command":"brain op add --kind now --text x"}')"
   c_eq "$OUT" "" "[B] brain op from the main session: silent"
   hk guard-bash "$(hin session_id=sA cwd="$P" tool_name=Bash tool_input='{"command":"brain op add --kind now --text agent_id"}')"
@@ -245,6 +245,40 @@ print("%.0f" % ((time.time() - t) * 1000))' "$BROOT/scripts/brain_hook.py" "$(hi
   c_eq "$(recmode)" default "[N] the other session's record is kept, this session's deleted"
   c_eq "$(bpy 'import glob, json, os; print(json.load(open(glob.glob(os.path.join(s.state_dir(), "asked", "*.json"))[0]))["session"])')" sB "[N] the one left is sB's"
   c_eq "$(epfield kind)" session-end "[N] the episode is closed"
+}
+
+case_release() {  # the writer's clean end frees its seat for the next conversation; a crash, another session's end or a worker does not
+  local end_of log
+  end_of() { hk session-end "$(hin session_id="$1" cwd="$P" hook_event_name=SessionEnd reason=prompt_input_exit)"; }
+  newp; log="$(sdir)/hot.jsonl"
+  br op add --kind now --text "day one"
+  SID=sB; br op add --kind now --text "day two"; c_rc 3 "[RL] A has not ended: B is refused"
+  c_has "$OUT" "another session writes this project's hot memory; after /clear or --fork-session run \`brain claim --take-over\`" "[RL] with today's message"
+  local n; n=$(nlines "$log")
+  end_of sB; c_eq "$(nlines "$log")" "$n" "[RL] B's end (not the writer) writes nothing"
+  br op add --kind now --text "day two"; c_rc 3 "[RL] and B is still refused"
+  end_of sA; c_eq "$RC" 0 "[RL] A's end: rc 0"
+  c_eq "$(tail -n 1 "$log" | python3 -c 'import json, sys; o = json.load(sys.stdin); print(o["op"], o["what"], o["by"]["session"])')" \
+       "signal writer-end sA" "[RL] A's end logs a writer-end naming A"
+  end_of sA; c_eq "$(nlines "$log")" "$((n + 1))" "[RL] a second end of A writes nothing more"
+  VIBEMAESTRO_ROLE=worker br op add --kind now --text "worker"; c_rc 4 "[RL] a released seat: a worker (the switch) is still rc 4"
+  INTENT_SLUG=x SEAT=y br claim; c_rc 4 "[RL] a released seat: a worker (the pair) cannot claim it"
+  br op add --kind now --text "day two"; c_rc 0 "[RL] A ended cleanly: B writes with no take-over"
+  c_eq "$(grep '"op":"claim"' "$log" | tail -n 1 | python3 -c 'import json, sys; o = json.load(sys.stdin); print(o["by"]["session"], o.get("after"), o["takeover"])')" \
+       "sB sA False" "[RL] the claim names B and the A it followed, not as a take-over"
+  SID=sA; br op add --kind now --text "back"; c_rc 3 "[RL] A, back after B took the seat, is refused"
+  SID=sB; end_of sB; SID=sA; br claim; c_rc 0 "[RL] claim (no --take-over) takes a released seat"
+  c_eq "$OUT" "claimed" "[RL] not logged as a take-over"
+  SID=sB; br claim --take-over; end_of sB; SID=sD; br claim
+  c_eq "$OUT" "claimed" "[RL] a claim after an earlier take-over in the log is still not called one"
+  n=$(nlines "$log")
+  c_eq "$(bpy 's.release(s.state_dir(), "sD", 0.3, 0)'; nlines "$log")" "$n" "[RL] past the hook's deadline the writer's end writes nothing"
+  c_eq "$(bpy 'import time; s.release(s.state_dir(), "sD", 0.3, time.time() + 5)'; nlines "$log")" "$((n + 1))" "[RL] …within it, one line"
+  br op add --kind now --text "back"; c_rc 0 "[RL] D, resumed, takes its seat back"
+  SID=sC; br op add --kind now --text "crash"; c_rc 3 "[RL] D never ended again (a crash): C is refused"
+  newp; log="$(sdir)/hot.jsonl"
+  br op add --kind now --text "day one"; n=$(nlines "$log")
+  VIBEMAESTRO_ROLE=worker end_of sA; c_eq "$(nlines "$log")" "$n" "[RL] SessionEnd in a worker session releases nothing"
 }
 
 epf() { tail -n 1 "$1/episodes.jsonl" 2>/dev/null | python3 -c 'import json, sys
@@ -306,7 +340,7 @@ case_session() {  # the session's project, whatever the shell's directory: claim
   c_has "$(ctx)" "A-MARKER" "[W] the record cannot be written: the hook still injects A's block"
   c_has "$ERR" "record was not written" "[W] and says the record was not written"
   rm -f "$sd"; mv "$sd.away" "$sd"
-  OUT=$(cd "$B" && env -u CLAUDE_CODE_SESSION_ID "$BROOT/bin/brain" doctor --path 2>&1)
+  OUT=$(cd "$B" && env -u CLAUDE_CODE_SESSION_ID "$BROOT/scripts/brain" doctor --path 2>&1)
   c_eq "$OUT" "$dB" "[W] outside a Claude Code session: the cwd's project, as before"
   CLAUDE_PROJECT_DIR="$A" hk session-start "$(hin session_id=sC cwd="$B" hook_event_name=SessionStart source=clear)"
   c_has "$(ctx)" "A-MARKER" "[W] /clear (a new session id) with cwd in B: A's block"
@@ -385,9 +419,8 @@ case_off() {
 case_hooks_off() {  # the sdlc config's `hooks: off` silences every event of the brain; without it the same inputs do what they did
   newp
   fill_caps                                      # string 2 exists
-  local e="$TMP/env$NP" old="$TMP/old$NP/plugins/vibemaestro-brain" tr="$TMP/tr$NP.jsonl" gh="$TMP/gh$NP" root="$XDG_STATE_HOME/vibemaestro/brain" r sub="$P/sub" off='{"hooks": "off"}'
-  mkdir -p "$old/bin" "$old/scripts" "$gh" "$sub"; : > "$old/scripts/brain.py"; : > "$tr"
-  printf '#!/bin/sh\necho "stand-in brain ran"\n' > "$old/bin/brain"; chmod +x "$old/bin/brain"
+  local tr="$TMP/tr$NP.jsonl" gh="$TMP/gh$NP" root="$XDG_STATE_HOME/vibemaestro/brain" r sub="$P/sub" off='{"hooks": "off"}'
+  mkdir -p "$gh" "$sub"; : > "$tr"
   printf '#!/bin/sh\nexit 1\n' > "$gh/gh"; chmod +x "$gh/gh"
   bpy "import json; f = open(s.state_dir() + '/episodes.jsonl', 'a')
 f.write(json.dumps({'t': s.now_iso(), 'kind': 'session-start', 'session': 'sOld', 'format': 3}) + '\n')
@@ -403,15 +436,13 @@ print(sum(1 for l in open(sys.argv[1] + "/episodes.jsonl") if json.loads(l).get(
     printf -v "${pre}_precompact" %s "$(( $(eps pre-compact) - ev ))"
     hk post-compact "$(hookin PostCompact trigger=auto compact_summary="SUMMARY-MARKER")"
     printf -v "${pre}_postcompact" %s "$(ls "$(sdir)/summaries" 2>/dev/null | wc -l | tr -d ' ')"
-    : > "$e"; CLAUDE_ENV_FILE="$e" hk cwd-changed "$(hookin CwdChanged)"
-    printf -v "${pre}_cwdchanged" %s "$(grep -c PATH= "$e")"
     hk guard-bash "$(hookin PreToolUse sA agent_id=sub1 tool_name=Bash tool_input='{"command":"brain op add --kind now --text x"}')"
     printf -v "${pre}_guardbash" %s "$(hfield permissionDecision)"
     hk guard-edit "$(hookin PreToolUse sA tool_name=Edit tool_input="{\"file_path\":\"$root/x/hot.jsonl\"}")"
     printf -v "${pre}_guardedit" %s "$(hfield permissionDecision)"
     hk guard-owner "$(hookin PreToolUse sA tool_name=Bash permission_mode=default tool_input='{"command":"brain owner backup off"}')"
     printf -v "${pre}_guardowner" %s "$(hfield permissionDecision)"
-    PATH="$old/bin:$PATH" hk guard-path "$(hookin PreToolUse sB tool_name=Bash tool_input='{"command": "brain op add --kind now --text y"}')"
+    hk guard-path "$(hookin PreToolUse sB tool_name=Bash tool_input='{"command": "brain op add --kind now --text y"}')"
     printf -v "${pre}_guardpath" %s "$(hfield permissionDecision)"
     ev=$(eps session-format); hk note-format "$(hookin PreToolUse "$2" tool_name=Bash permission_mode=default tool_input='{"command":"brain doctor"}')"
     printf -v "${pre}_noteformat" %s "$(( $(eps session-format) - ev ))"
@@ -429,7 +460,6 @@ print(sum(1 for l in open(sys.argv[1] + "/episodes.jsonl") if json.loads(l).get(
   c_eq "$X_start2|$Y_start2" "|## Brain" "[HF] session-start-2: nothing under hooks: off, string 2 without it"
   c_eq "$X_precompact|$Y_precompact" "0|1" "[HF] pre-compact: no episode line under hooks: off, one without it"
   c_eq "$X_postcompact|$Y_postcompact" "0|1" "[HF] post-compact: no summary saved under hooks: off, one without it"
-  c_eq "$X_cwdchanged|$Y_cwdchanged" "0|1" "[HF] cwd-changed: no PATH line under hooks: off, one without it"
   c_eq "$X_guardbash|$Y_guardbash" "|deny" "[HF] guard-bash: no decision under hooks: off, deny without it"
   c_eq "$X_guardedit|$Y_guardedit" "|deny" "[HF] guard-edit: no decision under hooks: off, deny without it"
   c_eq "$X_guardowner|$Y_guardowner" "|deny" "[HF] guard-owner: no decision under hooks: off, deny without it"
@@ -556,83 +586,62 @@ case_codepage() {  # a hook's input read in the system code page (Windows' pipes
   c_eq "$(hfield permissionDecision)" deny "[CP] an edit under a state root named in Vietnamese is denied with the hook's streams in the code page (main: read as cp1252, let through)"
 }
 
-card() { ctx | grep -F 'bare `brain`'; }
+card() { ctx | grep -F 'brain: the brain command is'; }
 
 case_path() {
   newp
   br op add --kind now --text "x"
-  local e="$TMP/env$NP" old="$TMP/old$NP/plugins/vibemaestro-brain" G
+  local e="$TMP/env$NP" old="$TMP/old$NP/plugins/vibemaestro-brain" G want
   mkdir -p "$old/bin" "$old/scripts"; : > "$old/scripts/brain.py"
   printf '#!/bin/sh\necho "stand-in brain ran"\n' > "$old/bin/brain"; chmod +x "$old/bin/brain"
+  want="/bin/sh $(python3 -c 'import shlex, sys; print(shlex.quote(sys.argv[1]))' "$(wpath "$BROOT/scripts/brain")")"
   : > "$e"
-  if [ "${OS:-}" = Windows_NT ]; then
-    CLAUDE_ENV_FILE="$e" PATH="$old/bin:$PATH" start startup
-    c_eq "$(cat "$e")" "" "[PA] Windows: no PATH line (it would keep every hook's variables from PowerShell commands)"
-    PATH="$old/bin:$PATH" hk guard-path "$(hin session_id=sW cwd="$P" tool_name=Bash tool_input='{"command": "brain op add --kind now --text y"}')"
-    c_eq "$(hfield permissionDecision)" deny "[PA] Windows: the hook finds the older brain's bin/brain, which has no extension, and denies its write (e2cf850: shutil.which found none)"
-    c_skip "[PA] the PATH line and the path-literal checks" "POSIX only: no line on Windows, and its paths are spelled C:/…"
-    return
-  fi
   CLAUDE_ENV_FILE="$e" PATH="$old/bin:$PATH" start startup
-  c_eq "$(cat "$e")" "export PATH=$BROOT/bin:\"\$PATH\"" "[PA] session-start puts this brain's bin first on PATH in CLAUDE_ENV_FILE (main: the file stays empty)"
-  c_eq "$(card)" "brain: a bare \`brain\` runs $BROOT" "[PA] string 1 names the brain a bare \`brain\` runs (main: no line)"
-  c_eq "$(PATH="$old/bin:$PATH" bash -c '. "$1"; command -v brain' _ "$e")" "$BROOT/bin/brain" "[PA] a shell that runs the file finds this brain before the older one first on its PATH"
-  CLAUDE_ENV_FILE="$e" start resume
-  c_eq "$(grep -c PATH= "$e")" 1 "[PA] a second start leaves one line"
-  : > "$e"
-  CLAUDE_ENV_FILE="$e" hk cwd-changed "$(hin session_id="$SID" cwd="$P" hook_event_name=CwdChanged)"
-  c_eq "$(cat "$e")" "export PATH=$BROOT/bin:\"\$PATH\"" "[PA] cwd-changed writes it again after Claude Code cleared the file"
-  G="$(hin session_id="$SID" cwd="$P" tool_name=Bash tool_input='{"command": "brain op add --kind now --text y"}')"
+  c_eq "$(cat "$e")" "" "[PA] session-start writes no PATH line: nothing puts brain on PATH (main: export PATH=…/bin)"
+  c_eq "$(card)" "brain: the brain command is \`$want\`: type it where a skill or this text says \`brain\`; a bare \`brain\` is not a command" \
+    "[PA] string 1 names the one command that runs the installed brain (main: the brain a bare \`brain\` runs)"
+  G="$(hin session_id=sB cwd="$P" tool_name=Bash tool_input='{"command": "cd /tmp && brain op add --kind now --text \"y z\""}')"
   PATH="$old/bin:$PATH" hk guard-path "$G"
-  c_eq "$OUT" "" "[PA] guard-path is silent when the session's start put this brain first, whatever older one the hook's PATH holds"
-  SID=sB
-  G="$(hin session_id=sB cwd="$P" tool_name=Bash tool_input='{"command": "cd /tmp && brain op add --kind now --text y"}')"
-  PATH="$old/bin:$PATH" hk guard-path "$G"
-  c_eq "$(hfield permissionDecision)" deny "[PA] another session, no PATH line: a write through a bare \`brain\` that is another brain is denied (main: no such hook)"
-  c_eq "$(hfield permissionDecisionReason)" "brain: a bare \`brain\` here runs $TMP/old$NP/plugins/vibemaestro-brain, not the installed brain $BROOT, so its writes are refused: run $BROOT/bin/brain with the same arguments" "[PA] …naming both and the command to run"
-  PATH="$old/bin:$PATH" hk guard-path "$(hin session_id=sB cwd="$P" tool_name=Bash tool_input='{"command": "brain show N1"}')"
-  c_eq "$(hfield permissionDecision)|$(hfield additionalContext)" "|brain: a bare \`brain\` here runs $TMP/old$NP/plugins/vibemaestro-brain, not the installed brain $BROOT; its answer comes from that code" "[PA] a read runs, with one line for Claude"
-  PATH="$BROOT/bin:$old/bin:$PATH" hk guard-path "$G"
-  c_eq "$OUT" "" "[PA] control: this brain first on the hook's PATH, nothing said"
-  local unrel="$TMP/unrel$NP" tree="$TMP/tree$NP/plugins/vibemaestro-brain"
-  mkdir -p "$unrel/bin"; printf '#!/bin/sh\n' > "$unrel/bin/brain"; chmod +x "$unrel/bin/brain"
-  PATH="$unrel/bin:$PATH" hk guard-path "$G"
-  c_eq "$OUT" "" "[PA] a \`brain\` with no scripts/brain.py beside it is not a brain: nothing said (e2cf850: denied, naming it)"
-  mkdir -p "$TMP/tree$NP/.git" "$tree/bin" "$tree/scripts"; : > "$tree/scripts/brain.py"
-  cp "$old/bin/brain" "$tree/bin/brain"
-  PATH="$tree/bin:$PATH" hk guard-path "$G"
-  c_eq "$(hfield permissionDecision)|$(hfield additionalContext)" "|brain: a bare \`brain\` here runs $tree, not the installed brain $BROOT; it runs from a repository's tree, so its writes are let through" "[PA] a brain in a repository's tree: its write goes on with one line, as its own check only warns (e2cf850: denied)"
-  PATH="$old/bin:$PATH" hk guard-path "$(hin session_id=sB cwd="$P" tool_name=Bash tool_input='{"command": "brain show N1 | grep -c brain; echo brain op"}')"
-  c_eq "$(hfield permissionDecision)" "" "[PA] a \`brain\` word outside command position is not a write (e2cf850: denied)"
-  PATH="$old/bin:$PATH" hk guard-path "$(hin session_id=sB cwd="$P" tool_name=Bash tool_input='{"command": "BRAIN_X=1 brain op touch N1"}')"
-  c_eq "$(hfield permissionDecision)" deny "[PA] …a \`VAR=value\` before it still leaves it in command position"
+  c_eq "$(hfield permissionDecision)" deny "[PA] a bare \`brain\` write is denied, whatever brain the hook's PATH holds"
+  c_eq "$(hfield permissionDecisionReason)" "brain: \`brain\` is not a command on PATH any more; type \`$want\` in its place, the rest of the command unchanged: cd /tmp && $want op add --kind now --text \"y z\"" \
+    "[PA] …naming the one command, in the command as typed (main: a bare \`brain\` here runs …)"
+  hk guard-path "$(hin session_id=sB cwd="$P" tool_name=Bash tool_input="$(hin command='X=brain brain op add --text "$MSG" > f 2>&1 | head')")"
+  c_eq "$(hfield permissionDecisionReason)" "brain: \`brain\` is not a command on PATH any more; type \`$want\` in its place, the rest of the command unchanged: X=brain $want op add --text \"\$MSG\" > f 2>&1 | head" \
+    "[PA] review 1: \$MSG, a redirect and a pipe stay as typed, not re-quoted into literal arguments (858a25b: '\$MSG' '>' f '2>')"
+  local only="brain: \`brain\` is not a command on PATH any more; type \`$want\` in its place, the rest of the command unchanged"
+  hk guard-path "$(hin session_id=sB cwd="$P" tool_name=Bash tool_input="$(hin command='brain op touch N1; brain show N1')")"
+  c_eq "$(hfield permissionDecisionReason)" "$only: $want op touch N1; $want show N1" "[PA] review 2: every bare call is swapped (481e47d: the second stayed bare)"
   local cmd
-  for cmd in 'for id in N1 N2; do brain op touch "$id"; done' 'env brain op touch N1' 'time brain op touch N1' 'if brain op touch N1; then :; fi'; do
-    PATH="$old/bin:$PATH" hk guard-path "$(hin session_id=sB cwd="$P" tool_name=Bash tool_input="$(hin command="$cmd")")"
-    c_eq "$(hfield permissionDecision)" deny "[PA] round 2: a write after a shell keyword or wrapper is still denied: $cmd (814a198: let through)"
+  for cmd in 'echo brain show N1; brain show N1' "git log --grep 'brain show'; brain show" $'cat <<EOF\nbrain show\nEOF\nbrain show' \
+             'MSG="the brain bit" brain op add --text "$MSG"' 'env -u brain brain show' '"brain" show'; do
+    hk guard-path "$(hin session_id=sB cwd="$P" tool_name=Bash tool_input="$(hin command="$cmd")")"
+    c_eq "$(hfield permissionDecision)|$(hfield permissionDecisionReason)" "deny|$only" \
+      "[PA] review 2: where the swap is not sure, denied with the instruction alone, no command changed elsewhere: $(printf '%q' "${cmd:0:40}") (481e47d: swapped the wrong word)"
   done
-  PATH="$tree/bin:$PATH" start startup
-  c_eq "$(card)" "brain: a bare \`brain\` runs $tree, not the installed brain $BROOT; it runs from a repository's tree, so its writes are let through" "[PA] round 2: string 1 says a tree brain's writes go through, as both checks let them (814a198: said refused)"
-  PATH="$old/bin:$PATH" start startup
-  c_eq "$(card)" "brain: a bare \`brain\` runs $TMP/old$NP/plugins/vibemaestro-brain, not the installed brain $BROOT: its writes are refused (brain doctor)" "[PA] no PATH line, an older brain first: string 1 names both"
-  PATH="/usr/bin:/bin" start startup
-  c_eq "$(card)" "brain: the installed brain is $BROOT; which brain a bare \`brain\` runs is not known here (brain doctor)" "[PA] no PATH line and no brain on the hook's PATH: said so"
-  : > "$e"
-  CLAUDE_ENV_FILE="$e" BRAIN_OFF=1 start startup; CLAUDE_ENV_FILE="$e" VIBEMAESTRO_ROLE=worker start startup
-  c_eq "$(cat "$e")" "" "[PA] BRAIN_OFF and a worker write no line"
-  SID=sA
-  local mark; mark=$(bpy 'print(s.session_file("sA") + ".env")')
-  c_eq "$(cat "$mark")" "$BROOT/bin" "[PA] the session's mark names the bin put first"
-  hk session-end "$(hin session_id=sA cwd="$P" hook_event_name=SessionEnd reason=other)"
-  c_eq "$([ -e "$mark" ] && echo kept || echo gone)" gone "[PA] session-end removes the mark"
+  # python3's own directory stays: on the Windows runner it is not in /usr/bin or /bin, and the hook would never run
+  # (type -P: there python3 is also a function of fixtures/brain.sh, which command -v names instead of the file)
+  PATH="$(dirname "$(type -P python3)"):/usr/bin:/bin" hk guard-path "$(hin session_id=sB cwd="$P" tool_name=Bash tool_input='{"command": "brain show N1"}')"
+  G="$(hfield permissionDecision)"   # not denied: the hook's rc, stderr and python3 say why (a guard that fails open, or the case)
+  [ "$G" = deny ] || G="$G (rc $RC; python3 $(type -P python3); stderr: ${ERR:0:200})"
+  c_eq "$G" deny "[PA] a bare read is denied too, with no brain on the hook's PATH (main: let through)"
+  for cmd in 'brain owner add --kind decision --text x' 'BRAIN_X=1 brain op touch N1' 'for id in N1 N2; do brain op touch "$id"; done' 'env brain op touch N1' 'time brain op touch N1' 'if brain show N1; then :; fi'; do
+    hk guard-path "$(hin session_id=sB cwd="$P" tool_name=Bash tool_input="$(hin command="$cmd")")"
+    c_eq "$(hfield permissionDecision)" deny "[PA] a bare \`brain\` after VAR=, a shell keyword or a wrapper is denied: $cmd"
+  done
+  for cmd in 'echo brain op add; grep -c brain x' $'cat <<EOF\nbrain op add --kind now --text y\nEOF' "printf '%s' 'brain op touch N1'" "/bin/sh $BROOT/scripts/brain op touch N1"; do
+    hk guard-path "$(hin session_id=sB cwd="$P" tool_name=Bash tool_input="$(hin command="$cmd")")"
+    c_eq "$OUT" "" "[PA] a \`brain\` word outside command position, or the command by its path, is let through: $(printf '%q' "${cmd:0:40}")"
+  done
   local sp="$TMP/with space $NP"
-  mkdir -p "$sp/plugins"; cp -R "$BROOT" "$sp/plugins/"; : > "$e"
-  OUT=$(printf '%s' "$(hin session_id=sC cwd="$P" hook_event_name=SessionStart source=startup)" | CLAUDE_ENV_FILE="$e" hookpy "$sp/plugins/vibemaestro-brain/scripts/brain_hook.py" session-start 2>&1)
-  c_eq "$(PATH="$old/bin:$PATH" bash -c '. "$1"; command -v brain' _ "$e")" "$sp/plugins/vibemaestro-brain/bin/brain" "[PA] a bin whose path holds a space is quoted in the line"
+  mkdir -p "$sp/plugins"; cp -R "$BROOT" "$sp/plugins/"
+  OUT=$(printf '%s' "$(hin session_id=sC cwd="$P" hook_event_name=SessionStart source=startup)" | hookpy "$sp/plugins/vibemaestro-brain/scripts/brain_hook.py" session-start 2>&1)
+  want=$(ctx | grep -F 'brain: the brain command is' | sed 's/^brain: the brain command is `\(.*\)`: type it.*$/\1/')
+  c_eq "$want" "/bin/sh '$(wpath "$sp/plugins/vibemaestro-brain/scripts/brain")'" "[PA] a plugin path with a space is quoted in the line"
+  c_eq "$(cd "$P" && CLAUDE_CODE_SESSION_ID="$SID" bash -c "$want show N1" 2>&1 | head -1)" "id: N1" "[PA] …and that very line runs the brain"
 }
 
 echo "== cases =="
-for c in case_path case_root case_caps case_shelf case_compact case_guards case_session case_end case_off case_hooks_off case_corrupt case_cut case_live case_pick case_codepage; do run_case $c; done
+for c in case_path case_root case_caps case_shelf case_compact case_guards case_session case_end case_release case_off case_hooks_off case_corrupt case_cut case_live case_pick case_codepage; do run_case $c; done
 
 echo "== [NW] the store cannot load (Windows: no fcntl, no pwd): Claude is told, the person sees no fixed line, the guards refuse =="
 # A sitecustomize on PYTHONPATH takes fcntl and pwd out of the module table: what Windows Python lacks

@@ -8,7 +8,9 @@ Every document of the kit, one line each. English is the default; each document 
 
 | Document | What it gives you |
 |---|---|
-| [README](../README.md) | What the kit is, the two plugins, requirements, install, first use, the flow, the brain, contributing. |
+| [README](../README.md) | What the kit does for you, install, first use, contributing. |
+| [Install and update](install.md) | What each part needs, a shell or clone install, updates and the update reminder, Windows and VS Code, releases. |
+| [Using the kit](using-the-kit.md) | The flow step by step, questions and answers, where each part is described, three rules to use without the kit. |
 | [DEVELOPMENT](../DEVELOPMENT.md) | Working on the kit from a checkout or a fork: layout, tests, the consumer contract, releases. |
 
 ## The plugins
@@ -29,6 +31,7 @@ Every document of the kit, one line each. English is the default; each document 
 
 | Document | What it gives you |
 |---|---|
-| [BatonRun research](research/batonrun.md) | What is known about BatonRun's cost and limits, and what the tests did not show. |
+| [Kit value research](research/kit-value.md) | The kit against plain Claude Code, round by round: handover, safety, the git process, cost, and what each round did not show; counts from our own use. |
+| [BatonRun research](research/batonrun.md) | What BatonRun costs, what a session with the kit does when a baton already covers the write, and what the tests did not show. |
 | [Brain research](research/brain.md) | What is known about the brain's benefit, and what the tests did not show. |
 | [sdlc research](research/sdlc.md) | What the sdlc plugin costs and gives on app work, what it gives when the answer is recorded only in `kb/`, and what the measurements did not show. |

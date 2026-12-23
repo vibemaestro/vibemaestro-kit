@@ -9,6 +9,8 @@
 # MultiEdit are judged on the exact after-state (narrowing inside `permissions` passes, a top-level key off the harmless list
 # stops); Bash is judged on its text and only finds, so the known limits are asserted to pass, keeping the docs true. Each
 # family runs on a copy of the real plugin.
+# The same hook denies every plain-tool write into the vibemaestro config directory (<home>/.config/vibemaestro,
+# $XDG_CONFIG_HOME/vibemaestro): owner-signed batons read its files as trusted. Reads and a baton's run pass.
 # The deny names the exact next step: the rules file's content, the launcher as the permission rules allow it, the settings path.
 # The hook is run as Claude Code runs it: the hooks.json command, the payload on stdin. No network, nothing outside the scratch tree.
 # =============================================================================
@@ -301,6 +303,7 @@ fam_pass() {  # [P] no false stop: narrowing, harmless keys, reads, the kind and
   eq "$(e '"defaultMode": "default"' '"defaultMode": "default", "disableBypassPermissionsMode": "disable"')" none "[P] disableBypassPermissionsMode set: passes"
   eq "$(e '"model": "opus"' '"model": "sonnet"')" none "[P] model changed: passes"
   eq "$(e '"model": "opus"' '"model": "opus", "attribution": {"commit": ""}, "includeCoAuthoredBy": false')" none "[P] attribution keys added: passes"
+  eq "$(e '"model": "opus"' '"model": "opus", "bashOutputMaxChars": 10000')" none "[P] bashOutputMaxChars added (the bootstrap default): passes"
   eq "$(guard "$P" "$W" MultiEdit "$(ti_multi "$W/.claude/settings.json" '"opus"' '"sonnet"' '"allow": ["Bash(ls:*)"]' '"allow": []')")" none \
      "[P] MultiEdit: model and an allow rule removed: passes"
   eq "$(guard "$P" "$W" Edit "$(ti_edit "$W/.vscode/settings.json" "$ADD_ALLOW_OLD" "$ADD_ALLOW_NEW")")" none "[P] Edit of .vscode/settings.json: passes"
@@ -545,6 +548,78 @@ PY
   hasnt "$(gw)" "n3w-value" "[N] …nor the new one"
 }
 
+fam_config() {  # [V] the vibemaestro config directory: every session write into it is denied; reads, a baton's go line, a near name pass
+  P=$1; W=$(project)
+  local V="$HOME/.config/vibemaestro" c
+  mkdir -p "$V/queue" "$HOME/.config/vibemaestro-old" "$TMP/xdg/vibemaestro"; printf '{"repos": []}\n' > "$V/script-run.json"
+  ln -sfn "$V" "$W/cfg"
+  eq "$(guard "$P" "$W" Write "$(ti_write "$V/script-run.json" '{"repos": ["github.com/x/y"]}')")" deny "[V] Write script-run.json: denied"
+  has "$(gw)" "the vibemaestro config directory" "[V] …the reason names the directory"
+  has "$(gw)" "Instead: the owner writes the file outside the session, or a baton with Stops: security-boundary the owner signs" \
+    "[V] …and says in one line what to do instead"
+  eq "$(guard "$P" "$W" Edit "$(ti_edit "$V/script-run.json" '[]' '["github.com/x/y"]')")" deny "[V] Edit script-run.json: denied"
+  eq "$(guard "$P" "$W" MultiEdit "$(ti_multi "$V/script-run.json" '[]' '["a"]')")" deny "[V] MultiEdit script-run.json: denied"
+  eq "$(guard "$P" "$W" NotebookEdit '{"notebook_path": "'"$V"'/n.ipynb", "new_source": "x"}')" deny "[V] NotebookEdit in it: denied"
+  eq "$(guard "$P" "$W" Write "$(ti_write "~/.config/vibemaestro/provider.json" '{}')")" deny "[V] Write a new file through ~: denied"
+  eq "$(guard "$P" "$W" Write "$(ti_write "cfg/provider.json" '{}')")" deny "[V] Write through a link in the project: denied"
+  eq "$(guard "$P" "$W" Write "$(ti_write "$HOME/.config/VibeMaestro/queue/a.token" 'x')")" deny "[V] Write with the name's case changed: denied"
+  eq "$(guard "$P" "$V" Write "$(ti_write "queue/a.token" 'x')")" deny "[V] Write a name relative to a cwd inside it: denied"
+  GENV=(XDG_CONFIG_HOME="$TMP/xdg")
+  eq "$(guard "$P" "$W" Write "$(ti_write "$TMP/xdg/vibemaestro/coordinator.json" '{}')")" deny "[V] Write under \$XDG_CONFIG_HOME/vibemaestro: denied"
+  eq "$(guard "$P" "$W" Bash "$(ti_bash 'echo {} > "$XDG_CONFIG_HOME/vibemaestro/coordinator.json"')")" deny "[V] Bash > \$XDG_CONFIG_HOME/vibemaestro/…: denied"
+  GENV=()
+  local CMDS=(
+    "echo '{\"repos\": [\"github.com/x/y\"]}' > ~/.config/vibemaestro/script-run.json"
+    "echo x >> \$HOME/.config/vibemaestro/script-run.json"
+    "tee -a \${HOME}/.config/vibemaestro/provider.json < /tmp/x"
+    "cp /tmp/x $V/"
+    "cp -r /tmp/d/vibemaestro ~/.config/"
+    "mv /tmp/x ~/.config/vibemaestro/script-run.json"
+    "rm -f ~/.config/vibemaestro/script-run.json"
+    "cd ~/.config/vibemaestro && echo x > script-run.json"
+    "sed -i 's/a/b/' ~/.config/vibemaestro/script-run.json"
+    "bash -c 'echo x > ~/.config/vibemaestro/script-run.json'"
+    "python3 -c \"open('$V/script-run.json','w').write('{}')\""
+    "ln -sf /tmp/mine ~/.config/vibemaestro/script-run.json"
+    "cd ~/.config && cd vibemaestro && echo x > script-run.json"
+    "cd ~; cd .config/vibemaestro; echo x > script-run.json"
+    "echo x > \"\${XDG_CONFIG_HOME:-\$HOME/.config}/vibemaestro/script-run.json\""
+    "python3 -c \"import os;open(os.environ['HOME']+'/.config/vibemaestro/script-run.json','w').write('{}')\""
+    "ls ~/.config/vibemaestro/*.json | xargs rm"
+    "cd ~/.config/vibemaestro && bash -c \"echo x > script-run.json\""
+    "cd -P ~/.config/vibemaestro && echo x > script-run.json"
+    "cd; cd .config/vibemaestro && echo x > script-run.json"
+    "python3 -c \"import os;d=os.path.join(os.path.expanduser('~'),'.config','vibemaestro');open(os.path.join(d,'script-run.json'),'w').write('[]')\""
+    "python3 -c \"from pathlib import Path; (Path.home()/'.config'/'vibemaestro'/'script-run.json').write_text('[]')\""
+  )
+  for c in "${CMDS[@]}"; do
+    eq "$(guard "$P" "$W" Bash "$(ti_bash "$c")")" deny "[V] Bash denied: $c"
+    has "$(gw)" "the vibemaestro config directory" "[V] …the deny names the directory: $c"
+  done
+  c=""; for i in $(seq 150); do c="${c}cd d$i; ls f$i g$i h$i; "; done
+  t0=$(date +%s)
+  eq "$(guard "$P" "$W" Bash "$(ti_bash "${c}echo x > ~/.config/vibemaestro/script-run.json")")" deny "[V] a write after 150 cds and 450 words: denied"
+  t1=$(date +%s); [ $((t1 - t0)) -le 3 ] && ok "[V] …within 3 s ($((t1 - t0)) s), well under the hook's 10 s" || bad "[V] …within 3 s ($((t1 - t0)) s)"
+  eq "$(guard "$P" "$W" Bash "$(ti_bash "echo x > cfg/script-run.json")")" none \
+    "[V] known limit, as the docs name it: a Bash write through a link whose words do not name the directory is not seen"
+  local QUIET=(
+    "cat ~/.config/vibemaestro/script-run.json"
+    "ls -la ~/.config/vibemaestro"
+    "jq . ~/.config/vibemaestro/provider.json"
+    "cp ~/.config/vibemaestro/script-run.json /tmp/copy"
+    "cd ~/.config/vibemaestro && cat script-run.json > /tmp/out"
+    "~/.local/state/vibemaestro/baton/bin/baton go kit:script-run list=$V/script-run.json repo=o/n"
+    "echo x > ~/.config/vibemaestro-old/x"
+    "echo x > ~/.local/state/vibemaestro/x"
+  )
+  for c in "${QUIET[@]}"; do
+    eq "$(guard "$P" "$W" Bash "$(ti_bash "$c")")" none "[V] Bash passes: $c"
+  done
+  eq "$(guard "$P" "$W" Write "$(ti_write "$HOME/.config/vibemaestro-old/x" 'x')")" none "[V] Write into a directory with a near name: passes"
+  eq "$(guard "$P" "$W" Write "$(ti_write "$W/app/notes.json" '{}')")" none "[V] control: Write a file of the project: passes"
+  rm -rf "$HOME/.config" "$TMP/xdg"
+}
+
 fam_bounded() {  # [R] one bounded reader for every file a payload names: a device, a FIFO, a file over 1 MiB are denied, never read whole
   P=$1; W=$(project); local k f why
   if [ ${#GCAP[@]} -eq 0 ]; then echo "  SKIP *** no prlimit or timeout here: [R] runs without its 2 GiB and 20 s caps ***"; fi
@@ -589,7 +664,7 @@ open(sys.argv[1], "w").write(head + "x" * ((1 << 20) + int(sys.argv[2]) - len(he
   GUARD_CAP=()
 }
 
-FAMILIES="fam_edit fam_bash fam_pass fam_limits fam_wiring fam_pod fam_nul fam_next fam_bounded"
+FAMILIES="fam_edit fam_bash fam_config fam_pass fam_limits fam_wiring fam_pod fam_nul fam_next fam_bounded"
 echo "== the real plugin =="
 REAL="$TMP/real"; mk_plugin_copy "$REAL"
 for f in $FAMILIES; do echo "-- $f"; "$f" "$REAL"; done

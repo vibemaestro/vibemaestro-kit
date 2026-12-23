@@ -45,6 +45,11 @@ link points to. The one way is
   `~/.claude.json`. A Bash text that names a settings file and cannot be read (an error) is denied. Also denied though
   harmless: a `python -c` that reads the settings and writes elsewhere; a `.claude/settings*.json` backup, example or fixture;
   a writer word after a runner that is only an argument (`sudo grep rm .claude/settings.json`).
+- The vibemaestro config directory (`<home>/.config/vibemaestro`, `$XDG_CONFIG_HOME/vibemaestro`): every Edit, Write,
+  MultiEdit, NotebookEdit into it and every Bash write shape above onto a path in it is denied, whatever it writes; reads and
+  a baton's run pass. Instead the owner writes the file, or a baton with Stops: security-boundary the owner signs. Not seen:
+  the limits above, and a Bash write through a link whose words do not name the directory. Also denied though harmless: a
+  later write elsewhere after a `cd` into it, and inline code that names it and writes elsewhere.
 
 **The ask rules show the dialog; the records guard.** The permission block's ask rules start with a real program word
 (`permissions.md`), so a command that only mentions a sign or a mode call asks nothing, and a wrapped call (`env`, `bash -c`, a

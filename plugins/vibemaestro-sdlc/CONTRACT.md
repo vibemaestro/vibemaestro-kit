@@ -53,7 +53,7 @@ Deprecated: these parts still work in the release that says so and leave vibemae
 - the baton kinds `kubectl-exec` and `remote-exec` of `templates/baton-kinds/`: a user keeps the script `baton new --from` wrote as
   their own baton.
 
-Frozen at: 0.8.0
+Frozen at: 0.9.0
 
 <!-- surface:begin -->
 ## Items
@@ -154,6 +154,8 @@ Paths are relative to the plugin directory. An entry point is called by its path
 | `scripts/kb.py` | 66 | no file to check |
 | `scripts/sdlc_config.py` | 0 | `get`: the value is printed |
 | `scripts/sdlc_config.py` | 64 | bad usage, an unknown key, an invalid config |
+| `scripts/second_review.py` | 0 | one line `run: <why>` or `skip: <why>`: whether `/code-review` runs beside review round 1 for the paths `git diff <base>...HEAD` changes |
+| `scripts/second_review.py` | 64 | bad usage, an invalid config, a base git cannot diff |
 | `scripts/install_gates.py` | 0 | done, or nothing to do; the runner-variable check (a WARNING or a skipped line) never changes it |
 | `scripts/install_gates.py` | 64 | bad usage (unknown gate, bad runner label, not a git repository) |
 | `scripts/install_gates.py` | 65 | invalid config, or a dependent plugin's `gates/install.json` that is refused |
@@ -169,7 +171,6 @@ Paths are relative to the plugin directory. An entry point is called by its path
 | `scripts/baton.py` | 9 | `log --wait-names`: at the deadline a named script's latest run line since `--since` is not ok, or it has none; `log --wait-queued`: at the deadline the item is not signed |
 | `scripts/baton.py` | 10 | `permissions --check`, or `permissions --install-launcher` without `--force`: this `baton.py` is an installed copy that no `vibemaestro-sdlc@vibemaestro` entry of the registry lists any more, and the entry the launcher would run is another version directory (the session started before a plugin update); one line names both versions and says restart Claude Code; nothing written |
 | `scripts/baton.py` | 64 | bad usage: a call that does not fit the baton's Params (a key missing, unknown or given twice, a word with no `=`, a value that fails its type), a prefix other than `kit:`, `kind:`, `project:` or `user:`, a bare name, a kept baton or place reached through a link, a relative HOME for `under:~`, a state directory whose path is not a plain path for a file value; a `pack` target with no place outside a sandbox (in a sandbox a bare name is `project:<name>`), `user:` in a sandbox, or a place other than `project:` or `user:`; `mode trust` or `mode untrust` with a remote that is not a network remote; a name a kit or callable kind ships, a copy name (`-v<digits>`, `-<7 or more hex>`), a move inside one place; `go --queue` in a sandbox, with no session id, with `--by`, on a baton the session may sign itself, or on a baton whose `Stops` names `secrets`; `--queued` with a malformed id, with a signer other than the owner, or with a word after the id; `--void` the same with a malformed id or binding; `queue withdraw` with a malformed id or reason; `--approve` with a signer other than the owner, a relative path or a word after it, or an approval spec that breaks its rules (each named); `grant revoke` with a malformed id; `go --grant` and `sign --grant` in any spelling (there are no plan grants) |
-| `scripts/baton.py` | 65 | `sign --by owner --charter`: the charter spec breaks a rule (each named): not exactly its five keys, the repositories, a kind outside `baton`, `workflow`, `script`, `test`, `owner-acts` or a `SIGN_AGAIN_STOPS` word in `max_stops`, an expiry past or more than 90 days ahead; the focus is malformed, closed, unknown or has no `done when`, or no brain answers; or a charter for that focus is in force from this project (named) |
 | `scripts/baton.py` | 66 | the script cannot be read: no such name in the place named, no project root, a kept baton over 256 KiB; `pack`'s source cannot be read (absent, not a regular file, over 256 KiB); `pack --retire` of a sha no keep record of that name names; `grant revoke` of no such approval |
 | `gates/commit_discipline.py` | 0 | pass |
 | `gates/commit_discipline.py` | 1 | red |
@@ -187,10 +188,10 @@ Paths are relative to the plugin directory. An entry point is called by its path
 | `gates/pr_title.py` | 64 | bad usage |
 | `gates/pr_title.py` | 65 | invalid config |
 | `gates/signing_rules.py` | 0 | green: the pull request changes no baton's Stops, adds no file under a baton directory, and changes no list or file of the list read at the base |
-| `gates/signing_rules.py` | 1 | red, an owner merge: each cause named, judged on the head merged into the base tip (a Stops change, a new file under a baton directory, a symlink or submodule added, a list name changed or absent in the merged tree, a list file that does not parse, the gate or its list changed) |
+| `gates/signing_rules.py` | 1 | red, an owner merge: each cause named, judged on the head merged into the base tip (a Stops change, a new file under a baton directory, a symlink or submodule added, a list name changed, absent or left as only an import in the merged tree, a list file that does not parse, the gate or its list changed: a file of the list's `files`, or of the `<name>_parts/` package beside one) |
 | `gates/signing_rules.py` | 2 | could not conclude: a rev does not read, the head does not merge into the base tip (a conflict, unrelated histories, a git older than 2.38), a git call failed |
 | `gates/signing_rules.py` | 64 | bad usage (a `--list` path that is absolute or holds `..`) |
-| `gates/signing_rules.py` | 65 | the `--list` file is absent at the base, is not JSON, or breaks its shape, or the list names a file or a name absent at the base tip (each named) |
+| `gates/signing_rules.py` | 65 | the `--list` file is absent at the base, is not JSON, or breaks its shape, or the list names a file or a name absent at the base tip, or a name its file only imports there (each named) |
 | `gates/merge_guard.py` | 0 | every condition holds (dry run), or the pull request merged |
 | `gates/merge_guard.py` | 1 | a condition fails (each failed condition is named) |
 | `gates/merge_guard.py` | 2 | could not conclude: a `gh` call failed, a GitHub read was incomplete, GitHub refused the merge pinned to the head or left it pending, an `external:` adapter exited, or the merge log cannot be written |
@@ -230,6 +231,7 @@ A key is a dotted path into `.vibemaestro/sdlc.json`; `scripts/sdlc_config.py ge
 | `pr.body.max_chars` |
 | `pr.body.summary_max_lines` |
 | `pr.body.evidence_max_lines` |
+| `pr.body.tail_max_chars` |
 | `pr.draft` |
 | `pr.flow` |
 | `pr.tester_exempt` |
@@ -296,6 +298,8 @@ A key is a dotted path into `.vibemaestro/sdlc.json`; `scripts/sdlc_config.py ge
 | `agents.review_model` |
 | `agents.search_model` |
 | `agents.worker_model` |
+| `review.second` |
+| `review.second_paths` |
 | `kb.spec_warn_bytes` |
 | `kb.intent_max_bytes` |
 | `kb.spec_max_bytes` |

@@ -69,6 +69,11 @@
 #   [l] the review card: only at SessionStart:compact, ≤ 1,000 units, between the precedence line and the left brain, each of
 #       its lines from a seeded state (goals and their focus, sections over 85 %, anchors closed, the overflow queue, the last
 #       loss score); lines past 1,000 become one `(+N lines: brain doctor)`; doctor prints its lines
+#   [l3] the card's memory line: past memory_target (20,000 by default) the first line gives the total UTF-16 units of the hot
+#       memory's strings (checked against hot.md) and the three largest live right-brain items (a long decision or a closed
+#       item in Done never; a tie in section order, then by id); the total equal to the target no line, one under it the line;
+#       memory_target from 2,000 to 133,000, another value ("30000", 0, 1999, 133001, true, -5, 20000.5) named by doctor with the default used; the
+#       card's lines in order, what needs action first; after a compaction every live item is injected, a queued one not
 #   [m] an existing brain of log format 4 (every op kind, a queue and its moves) folds to the same bytes, keeps its ids and
 #       cache, gets the new precedence line at SessionStart with its log unchanged, its hot.md is a warn, a hand edit stops
 #       every write, a new request works on it, and the brain of format 4 refuses the log once it holds a goal, focus or
@@ -407,7 +412,7 @@ case_root() {
   br op add --kind next --text one; br op add --kind next --text two
   git_ -C "$P" worktree add -q --detach "$TMP/wt$NP"
   bpy 's.drop_session("sA")'                       # the hooks above recorded the session's project: the CLI would use it, not its cwd
-  (cd "$TMP/wt$NP" && CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/bin/brain" op add --kind next --text "from a worktree" > "$TMP/wt$NP.out" 2>&1)
+  (cd "$TMP/wt$NP" && CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/scripts/brain" op add --kind next --text "from a worktree" > "$TMP/wt$NP.out" 2>&1)
   c_hasnt "$(cat "$TMP/wt$NP.out")" "this session's project is" "[r] instrument: the worktree's own directory, no recorded project"
   c_has "$(cat "$TMP/wt$NP.out")" "queued X3 (Next holds 2 of 2" "[r] a linked worktree, which has no file, reads the main work tree's"
   # a bare layout (the repository in .bare, worktrees beside it): both worktrees read one file, the directory's
@@ -416,17 +421,17 @@ case_root() {
   git_ -C "$TMP" clone -q --bare "$Ra" "$C/.bare"; printf 'gitdir: ./.bare\n' > "$C/.git"
   git_ -C "$C" worktree add -q --detach "$C/wa"; git_ -C "$C" worktree add -q --detach "$C/wb"
   mkdir -p "$C/.vibemaestro"; printf '{"caps": {"X": 1}}\n' > "$C/.vibemaestro/brain.json"
-  (cd "$C/wa" && CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/bin/brain" op add --kind next --text one >/dev/null 2>&1)
-  R=$(cd "$C/wb" && CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/bin/brain" op add --kind next --text two 2>&1)
+  (cd "$C/wa" && CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/scripts/brain" op add --kind next --text one >/dev/null 2>&1)
+  R=$(cd "$C/wb" && CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/scripts/brain" op add --kind next --text two 2>&1)
   c_hasnt "$R" "this session's project is" "[r] instrument: the bare layout's own worktree, no recorded project"
   c_has "$R" "queued X2 (Next holds 1 of 1" "[r] a bare layout: the second worktree reads the same file as the first"
   # a project whose .git is a link to another repository's: it reads its own file, as it always did
   if can_link; then
     local S="$TMP/linked$NP"; mkdir -p "$S/.vibemaestro"; ln -s "$Ra/.git" "$S/.git"; printf '{"caps": {"N": 1}}\n' > "$S/.vibemaestro/brain.json"
-    R=$(cd "$S" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/linkedstate$NP" "$BROOT/bin/brain" op add --kind now --text a >/dev/null 2>&1
-        cd "$S" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/linkedstate$NP" "$BROOT/bin/brain" op add --kind now --text b 2>&1)
+    R=$(cd "$S" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/linkedstate$NP" "$BROOT/scripts/brain" op add --kind now --text a >/dev/null 2>&1
+        cd "$S" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/linkedstate$NP" "$BROOT/scripts/brain" op add --kind now --text b 2>&1)
     c_has "$R" "queued N2 (Now holds 1 of 1" "[r] a .git linked elsewhere: the project's own file"
-    R=$(cd "$S" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/linkedstate$NP" "$BROOT/bin/brain" doctor 2>&1)
+    R=$(cd "$S" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/linkedstate$NP" "$BROOT/scripts/brain" doctor 2>&1)
     c_has "$R" "is read from this work tree only, yet its brain log is shared with $(cd "$Ra" && pwd -P)," "[r] and doctor says the log is the other repository's"
   else c_skip "[r] a .git linked elsewhere" "ln -s copies here instead of linking"; fi
   # a git directory kept apart (--separate-git-dir): git records no main work tree, so a linked worktree reads its own file
@@ -434,15 +439,15 @@ case_root() {
   local Sg="$TMP/sep$NP"; mkdir -p "$Sg/store"
   git_ -C "$TMP" init -q -b main --separate-git-dir "$Sg/store/a.git" "$Sg/a"; git_ -C "$Sg/a" commit -q --allow-empty -m init
   git_ -C "$Sg/a" worktree add -q --detach "$Sg/a-wt"
-  R=$(cd "$Sg/a-wt" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/sepstate$NP" "$BROOT/bin/brain" doctor 2>&1)
+  R=$(cd "$Sg/a-wt" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/sepstate$NP" "$BROOT/scripts/brain" doctor 2>&1)
   c_has "$R" "is read from this work tree only, yet its brain log is shared with every work tree of" "[r] a worktree of a git directory kept apart: doctor warns"
-  R=$(cd "$Sg/a" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/sepstate$NP" "$BROOT/bin/brain" doctor 2>&1)
+  R=$(cd "$Sg/a" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/sepstate$NP" "$BROOT/scripts/brain" doctor 2>&1)
   c_hasnt "$R" "is read from this work tree only" "[r] its main work tree: no warning"
   # a bare clone in proj/.git with a linked worktree: the worktree reads proj's file
   local Bc="$TMP/bareclone$NP"
   git_ -C "$TMP" clone -q --bare "$Ra" "$Bc/.git"; git_ -C "$Bc" worktree add -q --detach "$Bc/w1"
   mkdir -p "$Bc/.vibemaestro"; printf '{"caps": {"X": 1}}\n' > "$Bc/.vibemaestro/brain.json"
-  R=$(cd "$Bc/w1" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/bcstate$NP" "$BROOT/bin/brain" doctor 2>&1)
+  R=$(cd "$Bc/w1" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/bcstate$NP" "$BROOT/scripts/brain" doctor 2>&1)
   c_has "$R" "config: .vibemaestro/brain.json: X 1" "[r] a bare clone in proj/.git: its worktree reads proj's file"
   # a submodule's linked worktree: it reads the submodule's checkout (core.worktree names it)
   local Su="$TMP/super$NP"
@@ -450,7 +455,7 @@ case_root() {
   git_ -C "$Su" -c protocol.file.allow=always submodule add -q "$Ra" sub >/dev/null 2>&1
   git_ -C "$Su/sub" worktree add -q --detach "$TMP/subwt$NP"
   mkdir -p "$Su/sub/.vibemaestro"; printf '{"caps": {"X": 1}}\n' > "$Su/sub/.vibemaestro/brain.json"
-  R=$(cd "$TMP/subwt$NP" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/substate$NP" "$BROOT/bin/brain" doctor 2>&1)
+  R=$(cd "$TMP/subwt$NP" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/substate$NP" "$BROOT/scripts/brain" doctor 2>&1)
   c_has "$R" "config: .vibemaestro/brain.json: X 1" "[r] a submodule's linked worktree reads the submodule's file"
   if [ "${OS:-}" = Windows_NT ]; then   # the POSIX names below (bytes that are not UTF-8, a newline) do not exist on NTFS
     c_skip "[r] worktrees and projects named in bytes that are not UTF-8 or with a newline" "NTFS names are UTF-16 and hold no newline"
@@ -459,7 +464,7 @@ case_root() {
   # a sibling worktree whose name is not UTF-8: no crash, the config still read
   git_ -C "$Ra" worktree add -q --detach "$TMP/rawt$NP"; git_ -C "$Ra" worktree add -q --detach "$TMP/wt-$(printf '\377')$NP"
   mkdir -p "$Ra/.vibemaestro"; printf '{"caps": {"X": 1}}\n' > "$Ra/.vibemaestro/brain.json"
-  R=$(cd "$TMP/rawt$NP" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/rastate$NP" "$BROOT/bin/brain" doctor 2>&1)
+  R=$(cd "$TMP/rawt$NP" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/rastate$NP" "$BROOT/scripts/brain" doctor 2>&1)
   c_hasnt "$R" "internal error" "[r] a sibling worktree named in bytes that are not UTF-8: no internal error"
   c_has "$R" "config: .vibemaestro/brain.json: X 1" "[r] and the main work tree's file is read"
   # a sibling worktree whose path holds a newline: doctor's settings scan gets its whole path
@@ -468,7 +473,7 @@ case_root() {
   c_eq "$R" True "[r] a sibling worktree with a newline in its path: listed whole"
   fi
   # the CLI run inside the repository's own .git: the work tree's file, as the brain log is the work tree's
-  R=$(cd "$Ra/.git" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/rastate$NP" "$BROOT/bin/brain" doctor 2>&1)
+  R=$(cd "$Ra/.git" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/rastate$NP" "$BROOT/scripts/brain" doctor 2>&1)
   c_has "$R" "config: .vibemaestro/brain.json: X 1" "[r] the CLI inside .git reads the work tree's file"
   [ "${OS:-}" = Windows_NT ] || {
   # git's answers are decoded as the OS decodes paths: a top level that is not UTF-8
@@ -478,9 +483,9 @@ case_root() {
   # a project path with a newline, the session in a subdirectory: the project's top
   local Nl="$TMP/nl"$'\n'"proj$NP"
   git_ -C "$TMP" init -q -b main "$Nl"; mkdir -p "$Nl/sub" "$Nl/.vibemaestro"; printf '{"caps": {"X": 1}}\n' > "$Nl/.vibemaestro/brain.json"
-  R=$(cd "$Nl/sub" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/nlstate$NP" "$BROOT/bin/brain" doctor 2>&1)
+  R=$(cd "$Nl/sub" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/nlstate$NP" "$BROOT/scripts/brain" doctor 2>&1)
   c_has "$R" "config: .vibemaestro/brain.json: X 1" "[r] a project path with a newline: a subdirectory reads the top's file"
-  R=$(cd "$Nl" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/nlstate$NP" "$BROOT/bin/brain" doctor 2>&1)
+  R=$(cd "$Nl" && CLAUDE_CODE_SESSION_ID="$SID" XDG_STATE_HOME="$TMP/nlstate$NP" "$BROOT/scripts/brain" doctor 2>&1)
   c_has "$R" "config: .vibemaestro/brain.json: X 1" "[r] and the top itself reads it"
   }
   if [ "${OS:-}" = Windows_NT ]; then   # Windows' own Python runs git.exe only: a shim script is never called
@@ -667,6 +672,13 @@ full() {
   for i in 1 2 3 4 5; do pr "$R¤$((690 + i))" merged "$A21"; done
   many_skills "${1:-}"
 }
+line_caps() {  # line_caps — strings on stdin: is every item line within 360 units, a session's 660, a goal's 410, its marks (stale, untouched) apart
+  python3 -c 'import re, sys
+u = lambda l: len(re.sub(r"( · stale: [^·]*)?( · untouched \d+ d)?$", "", l).encode("utf-16-le")) // 2
+ls = [l for l in sys.stdin.read().splitlines() if re.match(r"- [GDWPRNQXTFS][0-9]+ ", l)]
+print(max(u(l) for l in ls if l[2] not in "SG") <= 360, max(u(l) for l in ls if l.startswith("- S")) <= 660,
+      max(u(l) for l in ls if l.startswith("- G")) <= 410)'
+}
 case_worst() {
   local i a n most=0 cuts=0 mixed=0 mode modes="text emoji"
   if [ "${OS:-}" = Windows_NT ]; then c_skip "[e] every cap filled, with the closes a lookup makes" "Windows' own Python runs gh.exe only: the stub gh script that answers it is never run"; modes=; fi
@@ -697,12 +709,7 @@ print(len(live), len(set(live)))')
     c_has "$ALL" "Due: R1 in 2 d" "[e] $mode: instrument: the Due line names every request"
     c_has "$S1" "Review card (after compaction)" "[e] $mode: instrument: string 1 holds the review card"
     c_has "$ALL" "- X1 [P1] " "[e] $mode: instrument: Next items are tagged with their focus"
-    R=$(printf '%s\n' "$ALL" | python3 -c 'import re, sys
-u = lambda l: len(re.sub(r" · stale: .*", "", l).encode("utf-16-le")) // 2
-ls = [l for l in sys.stdin.read().splitlines() if re.match(r"- [GDWPRNQXTFS][0-9]+ ", l)]
-print(max(u(l) for l in ls if l[2] not in "SG") <= 360, max(u(l) for l in ls if l.startswith("- S")) <= 660,
-      max(u(l) for l in ls if l.startswith("- G")) <= 410)')
-    c_eq "$R" "True True True" "[e] $mode: every item line within its line cap in UTF-16 units (360, a session 660, a goal 410), its mark apart"
+    c_eq "$(printf '%s\n' "$ALL" | line_caps)" "True True True" "[e] $mode: every item line within its line cap in UTF-16 units (360, a session 660, a goal 410), its mark apart"
     c_has "$S1" "## Shelf index" "[e] $mode: instrument: string 1 holds the Shelf index"
     R=$(printf '%s\n' "$S1" | sed -n '/^## Shelf index/,$p' | python3 -c 'import sys; print(len(sys.stdin.read().encode("utf-16-le")) // 2)')
     c_eq "$([ "$R" -ge 900 ] && echo full)" full "[e] $mode: instrument: it is full ($R UTF-16 units)"
@@ -715,6 +722,13 @@ print(need <= s.FIRST_RESERVE, need)' "$BROOT/scripts")
     c_has "$R" "True" "[e] $mode: string 1's fixed lines at their caps (head, precedence, config line, card, Shelf) fit its reserve ($R)"
     unset CLAUDE_CONFIG_DIR
   done
+  # line_caps itself, on lines of a known length: `- T9 ` and a text of 355 units are 360
+  local both=" · stale: a/b¤7 closed ${A21%T*} · untouched 60 d"
+  one_line() { printf -- '- S1 s\n- G1 g\n- T9 %s%s\n' "$(rep t "$1")" "$2" | line_caps; }
+  c_eq "$(one_line 355 " · untouched 60 d") $(one_line 355 "$both")" "True True True True True True" "[e] instrument: a line of 360 units passes with the untouched mark, and with both marks"
+  c_eq "$(capped one_line 356 " · untouched 60 d")" "False True True" "[e] instrument: a line of 361 units with the untouched mark is reported"
+  c_eq "$(capped one_line 356 "$both")" "False True True" "[e] instrument: a line of 361 units with both marks is reported"
+  c_eq "$(capped one_line 340 "$both · since 10-20")" "False True True" "[e] instrument: the words of a mark in the middle of a line are counted"
   # on stdin: the emoji run's strings are past the 128 KiB one argument may hold
   [ -z "$modes" ] || c_eq "$(printf '%s' "$ALL" | python3 -c 'import sys; print(sum(1 for c in sys.stdin.read() if ord(c) > 0xFFFF) > 1000)')" True "[e] instrument: the emoji run holds characters of 2 units"
   # caps raised past what 14 strings hold: 14 printed, each ≤ 9,500, the last one naming what was not injected
@@ -1292,6 +1306,60 @@ case_card() {
   conf '{}'
 }
 
+# --- [l3] ----------------------------------------------------------------------------------------------------------------------
+num() { python3 -c 'import sys; print("{:,}".format(int(sys.argv[1])))' "$1"; }   # num <n> — 37,412
+hot_units() {  # hot_units — UTF-16 units of the hot memory's strings, read from hot.md (its strings joined by one newline)
+  python3 -c 'import sys; t = open(sys.argv[1], encoding="utf-8").read()
+print(len(t.encode("utf-16-le")) // 2 - (sum(l.startswith("## Brain") for l in t.splitlines()) - 1))' "$(sdir)/hot.md"
+}
+case_card_memory() {
+  np; local i n specs=() card
+  for i in $(seq 1 20); do specs+=("S$i@$C20;len=600" "X$i@$C20;len=300"); done
+  for i in $(seq 1 10); do specs+=("F$i@$C20;len=300"); done
+  seed "D1@$C20;len=300;qlen=600" "${specs[@]}"
+  n=$(hot_units)
+  c_eq "$(grep -c '^## Brain' "$(sdir)/hot.md")|$n" "4|23058" "[l3] instrument: the hot memory spans 4 strings, 23,058 units"
+  startall compact; card=$(printf '%s\n' "$S1" | sed -n '/^Review card/,/^## Brain/p')
+  c_eq "$(printf '%s\n' "$card" | sed -n 2p)" "- memory: $(num "$n") of 20,000 chars; largest: S10 621, S11 621, S12 621" \
+    "[l3] past the default 20,000: the card's first line, the total of every string and the three largest, a tie by id"
+  conf '{"memory_target": '"$n"'}'; startall compact
+  c_hasnt "$S1" "- memory:" "[l3] the total equal to memory_target: no line"
+  conf '{"memory_target": '"$((n - 1))"'}'; startall compact
+  c_has "$S1" "- memory: $(num "$n") of $(num $((n - 1))) chars;" "[l3] one under the total: the line"
+  br doctor; c_has "$OUT" "memory_target $((n - 1))" "[l3] doctor names a target off its default"
+  for i in 2000 133000; do
+    conf '{"memory_target": '"$i"'}'; br doctor; c_has "$OUT" "config: .vibemaestro/brain.json: memory_target $i" "[l3] memory_target $i accepted"
+  done
+  conf '{"memory_target": 20000}'; br doctor; c_has "$OUT" "config: .vibemaestro/brain.json: the defaults" "[l3] the default itself is not named"
+  for i in '"30000"' 0 1999 133001 true -5 20000.5; do
+    conf '{"memory_target": '"$i"'}'; br doctor
+    c_has "$OUT" "problem  .vibemaestro/brain.json memory_target must be an integer from 2000 to 133000:" "[l3] memory_target $i: doctor names it"
+    c_has "$OUT" "review card: memory: $(num "$n") of 20,000 chars" "[l3] memory_target $i: the default 20,000 is used"
+  done
+  startall compact; c_has "$S1" "brain config: 1 error, defaults used and writes refused: brain doctor" "[l3] the card's config line, as for any wrong value"
+
+  np; conf '{"caps": {"X": 2}, "memory_target": 2000}'
+  seed "D1@$C20;len=300;qlen=600" "F1@$C20;len=300" "F2@$C20;len=300" "X1@$C20;len=300" "X2@$C20;len=300" "S1@$C20;len=250" \
+       "T1@$C20;len=300" "N1@$C20;len=100" "G1@$C20" "N2@$C20;len=300"
+  br op close N2 --reason done --pointer "kb/$(rep p 60)"; c_has "$OUT" "closed N2" "[l3] instrument: N2 closed, in Done"
+  c_eq "$(bpy 'import brain_stale; print(brain_stale.item_units(s.render_strings(s.load(s.state_dir())[1]))["N2"])')" 361 \
+    "[l3] instrument: N2's Done line is larger than every live item's"
+  br op add --kind next --text "x three"; c_has "$OUT" "queued X3" "[l3] instrument: a queued item"
+  bpy 's.episode_line(s.state_dir(), "sA", "compact", trigger="auto", loss=0.42)'
+  startall compact; card=$(printf '%s\n' "$S1" | sed -n '/^Review card/,/^## Brain/p')
+  c_has "$card" "- memory: $(num "$(hot_units)") of 2,000 chars; largest: T1 329, X1 320, X2 320" \
+    "[l3] a decision and a closed item larger than every live item are left out; a tie in section order (Next before Facts), then by id"
+  c_eq "$(printf '%s\n' "$card" | grep -oE '^- (memory|sections over|overflow queue|work with no focus|G1 review|dormant|loss score)' | tr '\n' '|')" \
+    "- memory|- sections over|- overflow queue|- work with no focus|- G1 review|- dormant|- loss score|" \
+    "[l3] what needs action first, then the goals, dormant items and the loss score"
+  local body; body=$(printf '%s\n' "$ALL" | sed '/^Review card/,/^## Brain/{/^## Brain/!d;}')   # the strings without the card
+  for i in D1 F1 F2 X1 X2 S1 T1 N1 G1; do
+    c_eq "$(printf '%s\n' "$body" | grep -c "^- $i ")" 1 "[l3] after the compaction, live $i is injected once"
+  done
+  c_eq "$(printf '%s\n' "$body" | grep -c "^- X3 ")" 0 "[l3] instrument: the queued X3 is not"
+  conf '{}'
+}
+
 # --- [m] -----------------------------------------------------------------------------------------------------------------------
 case_compat4() {
   np
@@ -1358,7 +1426,8 @@ except s.Refused as e:
 
 echo "== cases =="
 for c in case_config case_root case_queue case_invariant case_left_cap case_worst case_compat case_goals case_focus case_session_focus \
-         case_no_focus_line case_no_focus_card case_requests case_due case_precedence case_precedence_texts case_card case_card_loss case_compat4; do run_case $c; done
+         case_no_focus_line case_no_focus_card case_requests case_due case_precedence case_precedence_texts case_card \
+         case_card_memory case_card_loss case_compat4; do run_case $c; done
 cd "$TMP" || exit 1
 
 summary

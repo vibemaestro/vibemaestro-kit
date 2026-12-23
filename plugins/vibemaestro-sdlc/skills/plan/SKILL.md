@@ -1,6 +1,6 @@
 ---
 name: plan
-description: "Use when: a topic needs two or more PRs (or a new PR is decided for a topic that has a plan), or someone asks what the state of a topic is — after a shallow recon of the current state, write or extend kb/plans/<date>-<slug>.md (one row per PR: how, the AC it delivers, depends on, trust touches, link, a version on a group's release row only; the owner's decisions verbatim; a living plan), link each dispatched intent to its row, and read the live state with kb.py plan status instead of collecting it from issues, PRs and specs."
+description: "Use when: a topic needs two or more PRs (or a new PR is decided for a topic that has a plan), or someone asks what the state of a topic is — after a shallow recon of the current state, write or extend kb/plans/YYYY-MM-DD-slug.md (one row per PR: how, the AC it delivers, depends on, trust touches, link, a version on a group's release row only; the owner's decisions verbatim; a living plan), link each dispatched intent to its row, and read the live state with kb.py plan status instead of collecting it from issues, PRs and specs."
 ---
 
 # plan — the plan of a topic that takes several PRs
@@ -51,8 +51,11 @@ Fill every `<FILL: …>` (`<ĐIỀN: …>` in a Vietnamese repo). The file has:
     plan's), kinds `script`, `baton` (with its `Stops:`, `removed` for a deleted baton), `workflow`, `rbac`, `admission`,
     `vault-policy` (these three name the rendered object `<Kind>/<namespace or ->/<name>`), `config` (under `.vibemaestro/`),
     `other <exact path> [<object>]` (one file or one object no other kind fits; never `-`) and `test <path>` or
-    `test <directory>/` (test data under a `tests` or `test` directory). `run <kit:name or project:name> Stops: <words>
-    [runs: <n>]` declares a baton run, `PRs: <n>` how many PRs use the row (1 to 20, 1 when absent). Exact paths, no glob. End a
+    `test <directory>/` (test data under a `tests` or `test` directory), `boundary <render root> <object> <word>` and
+    `unjudged <render root> <object>` (a touch check's finding as it writes it, never a secret; each used by one merge, on a line
+    of its own on the owner's card). `run <kit:name or project:name> [<field>=<value>…] Stops: <words>
+    [runs: <n>]` declares a baton run (`kit:script-run` and `kit:script-run-upload` name `repo=<host>/<owner>/<name>
+    script=<path>`, `kit:vault-put-text`, `-file` and `-random` a Vault path prefix `path=<mount>/<path>`; a `kit:` run whose Stops hold `security-boundary` names the target fields `PLAN_BOUNDARY_KITS` gives it; no other baton names one), `PRs: <n>` how many PRs use the row (1 to 20, 1 when absent). Exact paths, no glob. End a
     touch in `(signs again)` to keep it the owner's; the floor must carry it, or the owner's dialog refuses the plan: what judges a
     later PR (the config, an adapter, the planner, a touch check's inputs, `.vibemaestro/risk-tier.yaml`, `.vibemaestro/gates/`), a
     `.claude-plugin` path, a baton whose Stops drop a word of `SIGN_AGAIN_STOPS`, a run with one, and a `secrets` run outside

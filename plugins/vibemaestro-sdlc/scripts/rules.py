@@ -3,7 +3,7 @@
 Bộ luật là các file `rules/*.instructions.md` cạnh thư mục `scripts/`, mỗi file có frontmatter:
 
     applyTo:    glob (phân tách bằng dấu phẩy) khớp đường dẫn file sắp sửa
-    applyWhen:  regex khớp dòng lệnh sắp chạy
+    applyWhen:  regex khớp dòng lệnh sắp chạy, hay `reader:<tên>`: bộ đọc lệnh của command_reader.py
     level:      `block` thì lệnh khớp bị chặn; mặc định chỉ nhắc
     status:     khác `active` (hay `live`, cùng nghĩa từ khi có vòng đời kb/) thì không giao
     description một dòng, hiện trong danh mục
@@ -20,6 +20,8 @@ import posixpath
 import re
 import subprocess
 import time
+
+import command_reader as CR
 
 RULES_DIR = "rules"
 RULE_SUFFIX = ".instructions.md"
@@ -678,8 +680,13 @@ def match_bounded(match, rules, seconds=PACK_MATCH_SECONDS):
     return out, now[0]
 
 
+# ── command reader ─────────────────────────────────────────────────────────────
+READER_PREFIX = "reader:"    # `applyWhen: "reader:<name>"` matches through command_reader.READERS, never a regex on the whole line
+
+
 def rules_for_command(rules, command):
     """[(tên, level, mô tả)] của luật có `applyWhen` khớp lệnh. Regex hỏng (hay quá lớn) → bỏ qua luật đó, không nổ.
+    `applyWhen: "reader:<tên>"` khớp qua bộ đọc lệnh (command_reader.reader_matches), không qua regex.
     Luật không khai `applyWhen` không bao giờ khớp lệnh."""
     hit = []
     for n, t in rules:
@@ -687,7 +694,8 @@ def rules_for_command(rules, command):
         if not aw:
             continue
         try:
-            if re.search(aw, command or ""):
+            if CR.reader_matches(aw[len(READER_PREFIX):], command or "") if aw.startswith(READER_PREFIX) \
+                    else re.search(aw, command or ""):
                 hit.append((n, front(t, "level") or "remind", front(t, "description")))
         except Exception:                      # re.error, and OverflowError or RecursionError of a pattern too big to compile
             continue

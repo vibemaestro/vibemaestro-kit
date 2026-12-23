@@ -45,6 +45,11 @@
 #   [Z5] round 5: a selector after a letter is refused (FE0E/FE0F there would be hidden bits); dropping links from an item line
 #       or writing a time left the render never writes is caught
 #   [Z6] round 6: the five emoji bases outside So and Sm (‼ ⁉ ℹ 〰 〽) take U+FE0F
+#   [GI] a plain folder that becomes a Git repository keeps its store: the next read and SessionStart find the items, from
+#       the folder, a subfolder and a worktree; a remote added changes no key. [GI2] both stores hold items: the repository's is
+#       used, SessionStart names the other, both are left as they were; a damaged
+#       repository store stays the one used (rc 5), even with only archive.jsonl and owner.json left. [GI3] a folder-keyed
+#       directory without hot.jsonl (only a damaged brain's remains) is no store to go back to
 #   [P] in a project whose path is not UTF-8 doctor, op, render and SessionStart work (the state directory hashes the
 #       bytes; a UTF-8 path keeps its hash); in a deleted directory the CLI refuses rc 1 saying so, SessionStart is silent
 #   [E] a pin's where is shown whole; a hot.md with it cut at 30 is an older brain's render for doctor
@@ -475,7 +480,7 @@ case_record() {  # the CLI reads this session's project record; one it cannot tr
   c_rc 0 "[Q] a recorded session in B: rc 0"
   c_has "$(cat "$dA/hot.jsonl")" "from B" "[Q] it writes the recorded project"
   c_has "$OUT" "this session's project is $wA; the shell is in $wB" "[Q] and names both"
-  OUT=$(env -u CLAUDE_CODE_SESSION_ID "$BROOT/bin/brain" doctor --path 2>&1)
+  OUT=$(env -u CLAUDE_CODE_SESSION_ID "$BROOT/scripts/brain" doctor --path 2>&1)
   c_eq "$OUT" "$(env -u CLAUDE_CODE_SESSION_ID python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import brain_store as s, os; print(s.state_dir(os.getcwd()))' "$BROOT/scripts")" "[Q] no session id in B: today's rule, B's state directory"
   c_hasnt "$OUT" "this session's project" "[Q] and no note"
   printf '{not json' > "$f"
@@ -504,7 +509,7 @@ case_lock() {
   newp
   br op add --kind now --text "touched by many"
   local i
-  for i in 1 2 3 4; do (CLAUDE_CODE_SESSION_ID=sA BRAIN_TEST=1 BRAIN_TEST_PAUSE_MS=300 "$BROOT/bin/brain" op touch N1 >/dev/null 2>&1; echo $? > "$TMP/lock$NP.$i") & done
+  for i in 1 2 3 4; do (CLAUDE_CODE_SESSION_ID=sA BRAIN_TEST=1 BRAIN_TEST_PAUSE_MS=300 "$BROOT/scripts/brain" op touch N1 >/dev/null 2>&1; echo $? > "$TMP/lock$NP.$i") & done
   wait
   R=$(cat "$TMP/lock$NP".* | sort -u | tr '\n' ' ')
   c_eq "$R" "0 " "[L] four writers at once: each rc 0"
@@ -875,6 +880,59 @@ print(d.endswith(hashlib.sha1(os.fsencode(p)).hexdigest()[:12]))')" True "[P] th
   cd "$P" || return 1
 }
 
+keyof() {  # keyof <dir> — the state directory a brain keys `dir` to, computed here: <base name>-<12 hex of SHA-1 of its real path>
+  python3 -c 'import hashlib, os, sys; p = os.path.realpath(sys.argv[2]); n = os.path.basename(os.path.dirname(p) if os.path.basename(p) == ".git" else p)
+r = os.path.join(sys.argv[1], "vibemaestro", "brain", "%s-%s" % (n, hashlib.sha1(p.encode()).hexdigest()[:12]))
+print(r.replace("/", "\\") if os.name == "nt" else r)' "$XDG_STATE_HOME" "$1"   # Windows: the root comes as C:/…, a store is spelled with \ only
+}
+
+case_gitinit() {  # a folder that becomes a Git repository (the quiet save, or git init) keeps its brain
+  newp
+  local f="$TMP/plain$NP" old new h
+  mkdir -p "$f/sub"; cd "$f" || return 1
+  br op add --kind trap --text "seeded before git"; c_rc 0 "[GI] instrument: an item in a plain folder"
+  old=$(keyof "$f"); new=$(keyof "$f/.git")
+  c_eq "$(sdir)" "$old" "[GI] instrument: a plain folder's store is keyed by the folder"
+  git_ -C "$f" init -q -b main
+  br show T1; c_has "$OUT" "seeded before git" "[GI] after git init the next read finds the item written before (main: no brain state)"
+  c_eq "$(sdir)" "$old" "[GI] the store stays the folder's: nothing moved"
+  mkdir -p "$new"; : > "$new/episodes.jsonl"
+  c_eq "$(sdir)" "$old" "[GI] the repository's directory with only episodes.jsonl in it: still the folder's store"
+  hk session-start "$(hin session_id=sB source=startup cwd="$f")"
+  c_hasnt "$(hfield additionalContext)" "second brain store" "[GI] one store: no line about a second one"
+  hk session-start-2 "$(hin session_id=sB source=startup cwd="$f")"
+  c_has "$(hfield additionalContext)" "seeded before git" "[GI] a new session's SessionStart injects it"
+  cd "$f/sub" || return 1; c_eq "$(sdir)" "$old" "[GI] a subfolder of the new repository reads the same store"
+  git_ -C "$f" commit -q --allow-empty -m first; git_ -C "$f" worktree add -q "$TMP/wt$NP" 2>/dev/null
+  cd "$TMP/wt$NP" || return 1; c_eq "$(sdir)" "$old" "[GI] a worktree of the new repository reads the same store"
+  git_ -C "$f" remote add origin "https://example.invalid/x.git"
+  cd "$f" || return 1; c_eq "$(sdir)" "$old" "[GI] a remote added changes no key"
+  # Both stores hold items, as on a machine whose brain wrote on after git init (the old store set aside meanwhile: not a break)
+  mv "$old" "$old.aside"; br op add --kind now --text "written after git"; mv "$old.aside" "$old"
+  c_eq "$(sdir)" "$new" "[GI2] both stores hold items: the repository's is used, as before"
+  h=$(cat "$old/hot.jsonl" "$new/hot.jsonl" | cksum)
+  hk session-start "$(hin session_id=sC source=startup cwd="$f")"
+  c_has "$(hfield additionalContext)" "brain: this folder holds a second brain store from before it became a Git repository, at $old; it is kept as it was, not read and not merged: tell the person" "[GI2] SessionStart names the other store (main: silent)"
+  c_has "$ERR" "a second brain store from before it became a Git repository, at $old" "[GI2] and says it on stderr"
+  hk session-start-2 "$(hin session_id=sC source=startup cwd="$f")"
+  c_has "$(hfield additionalContext)" "written after git" "[GI2] SessionStart injects the repository's store"
+  c_hasnt "$(hfield additionalContext)" "seeded before git" "[GI2] and not the other: nothing merged"
+  c_eq "$(cat "$old/hot.jsonl" "$new/hot.jsonl" | cksum)" "$h" "[GI2] both stores are left as they were"
+  rm "$new/hot.jsonl"                             # the repository's log lost, its head and caches left (not a break)
+  c_eq "$(sdir)" "$new" "[GI2] a damaged repository store stays the one used, never the other in silence"
+  br op add --kind now --text "lost"; c_rc 5 "[GI2] …so a write refuses rc 5, as with one store"
+  rm -f "$new"/hot.* "$new/head.json"             # only archive.jsonl and owner.json left (not a break)
+  c_eq "$(ls "$new" | grep -cE '^(archive\.jsonl|owner\.json)$')" 2 "[GI2] instrument: the repository store keeps archive.jsonl and owner.json"
+  c_eq "$(sdir)" "$new" "[GI2] the repository store with only those left is still the one used"
+  br op add --kind now --text "lost"; c_rc 5 "[GI2] …and a write refuses rc 5"
+  # A folder-keyed directory without a log is not a store to go back to, even with a damaged brain's remains in it
+  newp
+  mkdir -p "$(keyof "$P")"; printf '{}\n' > "$(keyof "$P")/head.json"; : > "$(keyof "$P")/hot.md"; : > "$(keyof "$P")/episodes.jsonl"
+  c_eq "$(sdir)" "$(keyof "$P/.git")" "[GI3] a folder-keyed directory without hot.jsonl (head.json, hot.md, episodes.jsonl): the repository's key, as before"
+  br op add --kind now --text "a fresh brain"; c_rc 0 "[GI3] …and a write there works"
+  cd "$TMP" || return 1
+}
+
 case_focus_done_when() {  # a focus takes done when and not doing
   newp
   owner_ok add --kind goal --text "ship the layers" --owner-quote q --where chat --done "the PR merged" --not-doing "the ledger" \
@@ -889,7 +947,7 @@ case_focus_done_when() {  # a focus takes done when and not doing
   c_eq "$R" 'all 5 stories merged, "one" line à la owner | the ledger rewrite' "[focus-done-when] show --json returns both, whole"
   br op add --kind focus --text "second focus" --owner-quote "q2" --where chat --goal G1
   c_rc 0 "[focus-done-when] a focus with no --done-when is stored"
-  c_has "$OUT" "warning: this focus has no --done-when; a charter for it will need one" "[focus-done-when] with the warning"
+  c_hasnt "$OUT" "warning" "[focus-done-when] …with no warning: no charter needs it"
   br show P2 --json
   R=$(printf '%s' "$OUT" | python3 -c 'import json, sys; d = json.load(sys.stdin); print("done" in d, "not_doing" in d)')
   c_eq "$R" "False False" "[focus-done-when] the fields are absent on it"
@@ -949,13 +1007,17 @@ case_focus_words() {  # a live focus gets its done when and not doing in place: 
   br op words P3 --done-when "$TOKEN"; c_rc 1 "[focus-words-not-focus] a token-shaped done when: refused"
   c_hasnt "$OUT" "$TOKEN" "[focus-words-not-focus] the token is not printed"
   br op words P3 --not-doing "a$(printf '\001')b"; c_rc 1 "[focus-words-not-focus] a control character: refused"
-  br op close P3 --reason "dropped" --pointer kb/x.md; c_rc 0 "[focus-words-not-focus] P3 closed (on Windows too: vibemaestro-sdlc's baton revokes its charters there)"
+  br op close P3 --reason "dropped" --pointer kb/x.md; c_rc 0 "[focus-words-not-focus] P3 closed"
   br op words P3 --done-when "x"; c_rc 1 "[focus-words-not-focus] a closed focus: refused"
   br doctor; c_rc 0 "[focus-words-not-focus] doctor rc 0 after the refusals"
 }
 
 case_baton_windows() {  # where vibemaestro-sdlc's baton cannot run (an older one on Windows: it imports fcntl), the brain says so in one line
   newp
+  owner_ok add --kind goal --text "ship the layers" --owner-quote q --where chat --done "the PR merged" --not-doing "the ledger" \
+    --review "$(python3 -c 'import datetime; print(datetime.date.today() + datetime.timedelta(days=30))')" --scope project
+  br op add --kind focus --text "a focus" --owner-quote q --where chat --goal G1 --done-when "it shipped"
+  c_rc 0 "[WN] instrument: a goal G1 and a focus P1"
   mkdir -p "$TMP/nofcntl$NP"
   cat > "$TMP/nofcntl$NP/sitecustomize.py" <<'PY'
 import builtins
@@ -971,15 +1033,12 @@ PY
   R=$(bpya 'import os
 s.WINDOWS = True
 os.environ["PYTHONPATH"] = sys.argv[2]
-try:
-    s.revoke_charters("P1")
-    print("revoked")
-except s.Refused as e:
-    print(e.rc, e.msg)
 print(s.run_soul_line({"code": "S1", "file": "SOUL.md", "action": "add", "text": "a line"}))' "$TMP/nofcntl$NP" | tr -d '\r')
-  c_eq "$R" "1 P1 cannot be closed or superseded: vibemaestro-sdlc's baton, which revokes its charters, does not run on Windows yet; nothing was written, and the rest of the brain works
-the SOUL line [S1] was not written: vibemaestro-sdlc's baton, which writes it, does not run on Windows yet; the rest of the brain works" \
-    "[WN] Windows, the baton unable to run: a focus close or supersede refused and a SOUL line not written, each saying why in one line"
+  c_eq "$R" "the SOUL line [S1] was not written: vibemaestro-sdlc's baton, which writes it, does not run on Windows yet; the rest of the brain works" \
+    "[WN] Windows, the baton unable to run: a SOUL line is not written, saying why in one line"
+  PYTHONPATH="$TMP/nofcntl$NP" br op close P1 --reason "dropped" --pointer kb/x.md
+  c_rc 0 "[WN] …and a focus closes there: it runs no baton"
+  c_eq "$(printf '%s' "$OUT" | head -n 1)" "closed P1" "[WN] …said in one line"
 }
 
 case_jira() {  # a goal and a focus take a Jira key: stored, shown, refused when malformed
@@ -1082,7 +1141,7 @@ with s.locked(d):
     s.append(d, raw, dict(json.loads(os.environ["SIG"]), t=s.now_iso(), by=s.by()))'
   }
   items() { bpy 'import json; print(json.dumps(s.fold(s.verify(s.state_dir())[1])["items"], sort_keys=True))'; }
-  brc() { wargs "$@"; OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped "$BROOT/bin/brain" ${WARGS[@]+"${WARGS[@]}"} 2>&1); RC=$?; OUT=$(nocr "$OUT"); }
+  brc() { wargs "$@"; OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped "$BROOT/scripts/brain" ${WARGS[@]+"${WARGS[@]}"} 2>&1); RC=$?; OUT=$(nocr "$OUT"); }
   local before; before=$(items)
   sig '{"op": "signal", "what": "recall", "item": "T1", "note": "an extra field"}'
   c_eq "$(items)" "$before" "[V] the items are as before the signal"
@@ -1406,7 +1465,7 @@ case_installed() {
   ib_reg "$cfg" "$on" "{\"plugins\": {\"vibemaestro-brain@m\": [{\"scope\": \"user\", \"installPath\": \"$inst\"}]}}"
   CLAUDE_CONFIG_DIR="$cfg" br op add --kind now --text "through another copy"
   c_rc 9 "[IB] a write through a brain that is not the installed one: rc 9 (main: 0, written by that code)"
-  c_eq "$OUT" "brain: this brain $BROOT is not the installed vibemaestro-brain $inst, so its writes are refused (the log is written by the installed code only): run $inst/bin/brain, or start a new session, whose start puts the installed brain first on PATH" "[IB] …naming both and the command to run"
+  c_eq "$OUT" "brain: this brain $BROOT is not the installed vibemaestro-brain $inst, so its writes are refused (the log is written by the installed code only): run /bin/sh $inst/scripts/brain with the same arguments" "[IB] …naming both and the command to run, by its path (main: \$inst/bin/brain, or a new session)"
   c_eq "$([ -e "$(sdir)/hot.jsonl" ] && echo written || echo none)" none "[IB] …and nothing is written"
   CLAUDE_CONFIG_DIR="$cfg" br doctor --path
   c_rc 0 "[IB] a read through it runs: rc 0"
@@ -1431,21 +1490,22 @@ $(sdir)" "[IB] …after one warning line (main: no line)"
   ib_reg "$cfg" "$on" "{\"plugins\": {\"vibemaestro-brain@m\": [{\"scope\": \"user\", \"installPath\": \"$inst\"}]}}"
   local tree="$TMP/repo"
   mkdir -p "$tree/.git" "$tree/plugins"; cp -R "$KIT/plugins/vibemaestro-brain" "$KIT/plugins/vibemaestro-sdlc" "$tree/plugins/"
-  OUT=$(CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID="$SID" "$tree/plugins/vibemaestro-brain/bin/brain" op add --kind next --text "from a tree" 2>&1); RC=$?
+  OUT=$(CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID="$SID" "$tree/plugins/vibemaestro-brain/scripts/brain" op add --kind next --text "from a tree" 2>&1); RC=$?
   c_eq "$RC|$OUT" "0|brain: warning: this brain $tree/plugins/vibemaestro-brain is not the installed vibemaestro-brain $inst; it runs from a repository's tree, so its writes are let through
 added X1" "[IB] from a repository's tree: written, one warning"
   local mk="$cfg/plugins/marketplaces/m"
   mkdir -p "$mk/.git" "$mk/plugins"; cp -R "$KIT/plugins/vibemaestro-brain" "$KIT/plugins/vibemaestro-sdlc" "$mk/plugins/"
-  OUT=$(CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID="$SID" "$mk/plugins/vibemaestro-brain/bin/brain" op add --kind now --text x 2>&1); RC=$?
+  OUT=$(CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID="$SID" "$mk/plugins/vibemaestro-brain/scripts/brain" op add --kind now --text x 2>&1); RC=$?
   c_rc 9 "[IB] a marketplace clone under the plugins directory is an install copy, not a tree: rc 9"
   if [ ! -r /proc/self/environ ]; then c_skip "[IB] doctor's PATH lines" "no /proc to read where a PATH entry came from"; return; fi
   local old="$TMP/old/plugins/vibemaestro-brain" me; stand_in "$old"
+  mkdir -p "$inst/bin"; cp "$old/bin/brain" "$inst/bin/brain"   # the installed copy of an older brain, whose bin/ is on PATH
   me="bash $(basename "$0")"
   CLAUDE_CONFIG_DIR="$cfg" PATH="$old/bin:$inst/bin:$PATH" br doctor
   c_has "$OUT" "warn     this brain $BROOT is not the installed one $inst: its writes are refused" "[IB] doctor: this brain against the installed one (main: no line)"
   c_has "$OUT" "warn     brain on PATH 1 of 2: $old/bin (a bare \`brain\` runs it; set by $me, which started this brain)
 info     brain on PATH 2 of 2: $inst/bin (installed; set by $me, which started this brain)" "[IB] doctor: each brain on PATH in order, the first and the installed one marked, with where it came from"
-  OUT=$(CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID="$SID" env PATH="$inst/bin:$old/bin:$PATH" bash -c '"$0" doctor; :' "$BROOT/bin/brain" 2>&1)
+  OUT=$(CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_SESSION_ID="$SID" env PATH="$inst/bin:$old/bin:$PATH" bash -c '"$0" doctor; :' "$BROOT/scripts/brain" 2>&1)
   c_has "$OUT" "ok       brain on PATH 1 of 2: $inst/bin (a bare \`brain\` runs it; installed; from $me, which started bash with it)" "[IB] doctor: an entry a parent process was started with names that parent"
   bpy "s.mark_env('$SID', '$inst/bin')"
   CLAUDE_CONFIG_DIR="$cfg" PATH="$inst/bin:$old/bin:$PATH" br doctor
@@ -1456,7 +1516,7 @@ info     no brain on PATH" "[IB] doctor: no registry and no brain on PATH, each 
 }
 
 echo "== cases =="
-for c in case_installed case_focus_words case_jira case_baton_windows case_focus_counts case_focus_done_when case_paths case_where case_joiners case_selbits case_mdlinks case_selectors case_timeleft case_ignorable case_mdtail case_flap case_cachefail case_blank case_nonchar case_abbrev case_repair case_reset case_wipe case_hotmd case_damage case_chars2 case_modes case_fold case_format10 case_foldfirst case_supersede case_shrink case_dw case_budget case_cap case_sensitive case_nofilter case_writer case_edit \
+for c in case_gitinit case_installed case_focus_words case_jira case_baton_windows case_focus_counts case_focus_done_when case_paths case_where case_joiners case_selbits case_mdlinks case_selectors case_timeleft case_ignorable case_mdtail case_flap case_cachefail case_blank case_nonchar case_abbrev case_repair case_reset case_wipe case_hotmd case_damage case_chars2 case_modes case_fold case_format10 case_foldfirst case_supersede case_shrink case_dw case_budget case_cap case_sensitive case_nofilter case_writer case_edit \
          case_tail case_cache case_control case_archive case_render case_lock case_record case_signal \
          case_win_sd case_tree case_harvest case_lockdeath case_lf case_order case_replace case_encoding case_spelled case_verbatim case_winacl; do run_case $c; done
 cd "$TMP" || exit 1

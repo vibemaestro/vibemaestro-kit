@@ -314,6 +314,14 @@ In Claude Code, run \`/plugin\`, open Marketplaces and update \`m\` there (or tu
 This version needs beta 1.0.1 or later. Update beta too, before this plugin or with it: \`claude plugin update beta@m\`. Updated alone, this plugin fails to load, and \`/plugin\` names the version it requires.
 
 In Claude Code, run \`/plugin\`" "[C30] notes of alpha 2.10.0: its floor on beta moved, so Updating starts by telling to update beta too"
+  local PRIV=$OUT
+  printf '{\n  "name": "alpha",\n  "version": "2.10.0",\n  "dependencies": [{"name": "beta", "version": ">=1.0.1"}]\n}\n' > "$W/plugins/alpha/.claude-plugin/plugin.json"
+  RC=0; OUT=$(cd "$W" && python3 "$RPY" notes alpha 2.10.0 --repo "$W" 2>&1) || RC=$?
+  eq "$RC:$OUT" "0:$PRIV" "[C30] …the same notes from the exported manifest, where the dependency carries that floor as its range"
+  printf '{\n  "name": "alpha",\n  "dependencies": [{"name": "beta", "version": ">=0.5.0"}]\n}\n' > "$W/plugins/alpha/.claude-plugin/plugin.json"
+  RC=0; OUT=$(cd "$W" && python3 "$RPY" notes alpha 2.10.0 --repo "$W" 2>&1) || RC=$?
+  hasnt "$OUT" "This version needs" "[C30] …a range the author wrote, not the release's floor: no floor paragraph"
+  gw checkout -q -- plugins/alpha/.claude-plugin/plugin.json
   RC=0; OUT=$(cd "$W" && python3 "$RPY" notes beta 1.0.1 --repo "$W" 2>&1) || RC=$?
   hasnt "$OUT" "This version needs" "[C30] …beta's notes say nothing of a floor (it depends on nothing)"
   sed -i.bak 's/^Released together: alpha/Released together:  alpha/' "$W/plugins/alpha/CHANGELOG.md"; rm -f "$W/plugins/alpha/CHANGELOG.md.bak"  # the input, not a break

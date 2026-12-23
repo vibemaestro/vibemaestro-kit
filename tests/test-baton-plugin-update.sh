@@ -43,6 +43,10 @@
 #       run too when it appears after the rehearse; not pending: nothing, a used or expired item, a signature under a plugin not
 #       moved or outside the cache, a signature whose run-start is logged, the run's own record; --wait: a run that starts in
 #       time proceeds, one that does not refuses, a bad value is usage rc 64
+#   [N] a second profile (CLAUDE_CONFIG_DIR=~/.claude-two) whose plugins link to ~/.claude/plugins, absolute or relative: go rc 0;
+#       refused at rehearse with the link's real path: a link into another home, to a home directory not named .claude*, into a
+#       world- or group-writable place, a dangling link, a chain, a loop, a target not named plugins or not a directory (their
+#       refusal lines print [R])
 #   [U] undo with no run record, or an earlier run's record, puts nothing back; with no signed plan it leaves the record; a
 #       run whose record an earlier undo left for the owner is refused
 # =============================================================================
@@ -881,7 +885,42 @@ fam_pending() {
   eq "$(bt "$P" rehearse $K $NEW --wait 300)" 0 "[W] --wait 300 with none pending: rehearse rc 0, no wait"
 }
 
-FAMILIES="fam_layouts fam_refuse fam_transport fam_signed fam_pending fam_moves fam_post fam_undo fam_local"
+# two <target> — after `machine own home`: the second profile C=$D/home/.claude-two (CLAUDE_CONFIG_DIR), a real directory whose
+# plugins is a link to <target>; the first profile's files stay in $D/home/.claude
+two() { C="$D/home/.claude-two"; mkdir -p "$C"; ln -s "$1" "$C/plugins"; }
+# linked_refused <label> <real path> — rehearse refuses the second profile's plugins link, naming its real path
+linked_refused() { refused "$1" "$2" "REFUSE $C/plugins is a symbolic link to $3, not the plugins of another Claude config directory of this user"; }
+fam_linked() {
+  local P=$1
+  machine own home; two "$D/home/.claude/plugins"
+  eq "$(bt "$P" rehearse $K $NEW)" 0 "[N] a second profile whose plugins link to ~/.claude/plugins: rehearse rc 0"
+  eq "$(go_ "$P" $NEW)/$(sha_of vibemaestro-sdlc@vibemaestro)/$(sha_of vibemaestro-brain@vibemaestro)" "0/$NEW/$NEW" \
+    "[N] …go rc 0, both installs at the SHA in the shared registry"
+  [ -L "$C/plugins" ] && ok "[N] …the link is still a link" || bad "[N] …the link is still a link"
+  machine own home; two ../.claude/plugins
+  eq "$(bt "$P" rehearse $K $NEW)" 0 "[N] a relative link (../.claude/plugins): rehearse rc 0"
+  machine own home; mkdir -p "$D/other"; mv "$D/home/.claude" "$D/other/.claude"; two "$D/other/.claude/plugins"
+  linked_refused "$P" "a link into another home's .claude" "$D/other/.claude/plugins"
+  machine own home; mkdir -p "$D/home/work"; mv "$D/home/.claude/plugins" "$D/home/work/plugins"; two "$D/home/work/plugins"
+  linked_refused "$P" "a link to a home directory not named .claude*" "$D/home/work/plugins"
+  machine own home; chmod 0777 "$D/home/.claude"; two "$D/home/.claude/plugins"
+  linked_refused "$P" "a link into a world-writable .claude" "$D/home/.claude/plugins"
+  chmod 0755 "$D/home/.claude"
+  machine own home; chmod 0775 "$D/home/.claude/plugins"; two "$D/home/.claude/plugins"
+  linked_refused "$P" "a link to a group-writable plugins directory" "$D/home/.claude/plugins"
+  machine own home; two "$D/home/.claude-gone/plugins"
+  linked_refused "$P" "a dangling link" "$D/home/.claude-gone/plugins"
+  machine own home; mkdir -p "$D/home/.claude-mid"; ln -s "$D/home/.claude/plugins" "$D/home/.claude-mid/plugins"; two "$D/home/.claude-mid/plugins"
+  linked_refused "$P" "a link chain (.claude-two/plugins to .claude-mid/plugins to .claude/plugins)" "$D/home/.claude/plugins"
+  machine own home; two "$D/home/.claude-two/plugins"
+  refused "$P" "a link to itself (a loop)" "REFUSE $C/plugins is a symbolic link to "
+  machine own home; two "$D/home/.claude/plugins/cache"
+  linked_refused "$P" "a link to a directory not named plugins" "$D/home/.claude/plugins/cache"
+  machine own home; mkdir -p "$D/home/.claude-f"; printf '{}\n' > "$D/home/.claude-f/plugins"; two "$D/home/.claude-f/plugins"
+  linked_refused "$P" "a link to a file named plugins" "$D/home/.claude-f/plugins"
+}
+
+FAMILIES="fam_layouts fam_refuse fam_transport fam_signed fam_pending fam_moves fam_post fam_undo fam_local fam_linked"
 for f in $FAMILIES; do echo "-- $f"; "$f" "$PLUGIN"; done
 # the reader refuses a URL rewrite before the kit reads the clone (by the key, and by the fetch URL it gives): the kit's own
 # refusal runs on a copy without either

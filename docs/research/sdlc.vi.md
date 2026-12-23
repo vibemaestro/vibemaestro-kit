@@ -10,11 +10,11 @@ lại gì khi câu trả lời của một yêu cầu chỉ được ghi ở đ�
 
 ## Kết quả
 
-- **Không có khác biệt đo được về chi phí cho mỗi việc làm đúng (0,76–1,25 theo cách chấm đã đặt trước khi việc cuối chạy).**
-  Đó là tỉ số chi phí cho mỗi việc qua được các test ẩn, có plugin chia không plugin, qua hai chuỗi; khoảng này chứa 1,0. Theo
-  cách chấm đã quyết, không plugin tốn ít hơn cho mỗi việc đạt: 1,01–1,25. Con số đó dựa vào một lựa chọn chấm cho việc cuối,
-  đặt sau khi có kết quả, chuyển một lượt không plugin từ trượt sang đạt, và ở chuỗi thứ nhất còn dựa vào một việc duy nhất: lượt có
-  plugin của việc cuối, trượt vì một quy tắc mà việc có nêu. Theo kết quả thô của các test ẩn, không loại trừ gì, tỉ số là 1,01–1,41.
+- **Chi tiêu gần bằng nhau; không có kết luận về chi phí cho mỗi việc làm đúng.** Tỉ số chi phí cho mỗi việc qua được các test
+  ẩn, có plugin chia không plugin, qua hai chuỗi, là 0,76–1,25 theo cách chấm đã đặt trước khi việc cuối chạy, 1,01–1,25 theo cách
+  chấm đã quyết, và 1,01–1,41 theo kết quả thô của các test ẩn. Không con số nào cho một kết luận: mọi cách chấm đều xoay quanh
+  một lần đạt duy nhất mỗi chuỗi, các loại trừ ở việc thứ ba đến thứ năm được đặt sau khi có kết quả, và bản review mù chưa từng
+  chạy trên một ca biết trước đáp án. Điều còn đứng là chi tiêu, gần bằng nhau ở hai nhánh, và không có hồi quy bộ unit test.
 - **Chi phí, review và kết luận đặt cạnh nhau:**
 
   | | chuỗi 1, có plugin | chuỗi 1, không plugin | chuỗi 2, có plugin | chuỗi 2, không plugin |
@@ -83,6 +83,7 @@ cả hai nhánh, và mỗi loại trừ được đặt sau khi có kết quả 
 
 ## Điều các phép đo chưa cho thấy
 
+- **Bản review mù không có đối chứng ca biết trước.** Chưa người review nào được chạy trước trên một thay đổi đã biết lỗi.
 - **Mẫu nhỏ.** Hai chuỗi mỗi nhánh, một app, một vùng của nó, một model. Theo cách chấm đã quyết, một cặp chuỗi nằm ở tỉ số
   1,01.
 - **Cách chấm dựa vào phán đoán.** Ba trong năm việc được chấm có loại trừ, và trừ một loại trừ, tất cả được đặt sau khi có kết
@@ -111,14 +112,16 @@ model không có cả hai?
 
 ### Kết quả
 
-- **Có plugin và `kb/` của nó, điểm cao hơn ở bốn trên năm việc và hoà ở việc thứ năm.** Như vậy đạt mức đã đặt trước khi chạy
-  (ít nhất bốn trên năm), nhưng sát nút: mỗi việc chạy hai lần mỗi nhánh, và hai trong bốn lần thắng dựa vào một lượt duy nhất
-  không plugin. Nhánh có plugin tìm ra câu trả lời chỉ ghi trong `kb/` thường hơn ở ba trên năm việc.
+- **Có plugin và `kb/` của nó, điểm cao hơn ở bốn trên năm việc và hoà ở việc thứ năm, nhưng không có kết luận.** Mức đặt trước
+  khi chạy là bốn trên năm; người review cho các điểm đó chưa từng được chấm trên một đáp án biết trước, nên việc đạt mức chưa được
+  xác lập. Điều đứng được mà không cần người review đó: với lỗi, test ẩn qua ở cả hai lượt có plugin và ở một trong hai lượt không
+  plugin; hai sự kiện chỉ ghi trong `kb/` (khoản phí lấy từ đâu, image được build thế nào) được nêu ở cả bốn lượt có plugin và
+  không lượt nào không plugin; và plugin tốn gấp 3,53 lần trên hai lỗi đối chứng.
 
   | Việc | Câu trả lời được ghi ở đâu | Điểm, có plugin (lượt 1, lượt 2) | Điểm, không plugin (lượt 1, lượt 2) | Đơn vị chi phí, có plugin ÷ không |
   |---|---|---|---|---|
   | vì sao nhân vật rảnh vẫn ở trên màn hình | lý do trong một spec | 2, 2 trên 3 | 1, 2 trên 3 | 1,77 |
-  | một con số phí lấy từ đâu | một quyết định | 2, 1 trên 3 | 0, 0 trên 3 | 1,04 |
+  | một con số phí lấy từ đâu (con số 125 ở README) | một quyết định | 2, 1 trên 3 | 0, 0 trên 3 | 1,04 |
   | thêm một tính năng mà một spec trước đã loại | phương án bị loại trong một spec | 2, 2 trên 6 | 4, 0 trên 6 | 0,75 |
   | đẩy một tag có build image không | bản đồ trạng thái hiện tại | 3, 2 trên 3 | 0, 0 trên 3 | 1,35 |
   | một lỗi chỉ biết qua triệu chứng | một trường hợp thiết kế trong một spec | 4, 4 trên 4 | 4, 0 trên 4 | 1,62 |
@@ -155,6 +158,8 @@ bằng test ẩn.
 
 ### Điều phép đo này chưa cho thấy
 
+- **Người review chưa từng được chấm trên một đáp án biết trước,** nên điểm của người review, và kết luận bốn trên năm dựng trên
+  chúng, chưa được xác lập; các kết quả máy kiểm ở trên thì có.
 - **Mẫu nhỏ.** Hai lượt mỗi nhánh mỗi việc, một app, một model. Hai trong bốn lần thắng (quy tắc nhân vật rảnh và lỗi) mỗi
   lần dựa vào một lượt duy nhất không plugin; nếu một trong hai là hoà, mức đặt ra sẽ không đạt.
 - **Việc được chọn.** Một người chọn chúng từ một `kb/` mà họ đã đọc; lần tìm chứng minh câu trả lời không có trong bản xuất

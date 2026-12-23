@@ -9,7 +9,7 @@ disable-model-invocation: true
 Run this one command and show its output as it is, in a code block, with no summary in place of it:
 
 ```bash
-brain matrix
+/bin/sh "${CLAUDE_PLUGIN_ROOT}/scripts/brain" matrix
 ```
 
 Seven rows, one per cell (Do·warm has two: the Workbench and code intelligence (external)), each `cell | store | size chars
@@ -20,4 +20,4 @@ the last `cost` line, and the `--bulk`, `--shorter` and `--drop-anchor` ops.
 - The token column is characters ÷ 4, not calibrated.
 - The Know·hot cell lists the repo index (shared, injected by vibemaestro-sdlc when its `current_state.inject` is on): the brain only lists it.
 - The code intelligence row lists enabled plugins (`*-lsp`, `.lsp.json` or `lspServers`, serena); the kit ships no code for it.
-- If `brain` is not on PATH, the plugin is not enabled in this session: say so; do not run its script by hand.
+- If that script is not found, the plugin is not enabled in this session: say so; do not run another copy by hand.

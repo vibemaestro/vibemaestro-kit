@@ -235,7 +235,7 @@ case_lsp() {
   c_has "$r" "lsp-servers" "[L] a plugin with lspServers is listed"
   c_hasnt "$r" "gopls-lsp" "[L] a disabled *-lsp plugin is not listed"
   c_hasnt "$r" "zz-nolang" "[L] a plugin without a language server is not listed"
-  OUT=$(CLAUDE_CODE_REMOTE=true CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/bin/brain" matrix 2>&1)
+  OUT=$(CLAUDE_CODE_REMOTE=true CLAUDE_CODE_SESSION_ID="$SID" "$BROOT/scripts/brain" matrix 2>&1)
   c_has "$(row "$OUT" "code intelligence")" "not started" "[L] CLAUDE_CODE_REMOTE=true: not started"
   unset CLAUDE_CONFIG_DIR
 }
@@ -251,7 +251,7 @@ case_hot() {
   c_has "$(row "$OUT" "Artifact Index")" "not built" "[H] the Artifact Index is not built (B2.1)"
   local sk="$BROOT/skills/matrix/SKILL.md"
   c_has "$(cat "$sk" 2>/dev/null)" "disable-model-invocation: true" "[H] skill matrix is user-only"
-  c_has "$(cat "$sk" 2>/dev/null)" "brain matrix" "[H] it runs brain matrix"
+  c_has "$(cat "$sk" 2>/dev/null)" '/bin/sh "${CLAUDE_PLUGIN_ROOT}/scripts/brain" matrix' "[H] it runs brain matrix, by the plugin's path (main: a bare brain matrix)"
   local wv; wv=$(want_version "$SRC_ROOT" "$BROOT")
   c_eq "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("version", "none"))' "$BROOT/.claude-plugin/plugin.json")" "${wv:-none}" \
     "[H] brain's manifest on the $(tree_shape "$SRC_ROOT") tree carries the version ${wv:-none} (private: none; export: the CHANGELOG's released version)"
@@ -268,13 +268,13 @@ case_did() {
   hk post-compact "$(hin session_id=sA cwd="$P" hook_event_name=PostCompact trigger=manual compact_summary="kept KESTREL-41 only")"
   hk session-start "$(hin session_id=sA cwd="$P" hook_event_name=SessionStart source=compact transcript_path="$tr")"
   local inj; inj=$(grep '"source":"compact"' "$(sdir)/episodes.jsonl" | tail -n 1 | jget injected)
-  OUT=$(CLAUDE_CODE_SESSION_ID=sA "$BROOT/bin/brain" matrix 2>&1)
+  OUT=$(CLAUDE_CODE_SESSION_ID=sA "$BROOT/scripts/brain" matrix 2>&1)
   c_has "$OUT" "this session" "[D] the section names its scope"
   c_has "$OUT" "session-start 2" "[D] this session's session-start lines only (sB's two are not counted)"
   c_has "$OUT" "compactions 1 (last manual" "[D] compactions: count and last trigger"
   c_has "$OUT" "injected last $(python3 -c 'import sys; print("{:,}".format(int(sys.argv[1])))' "$inj")" "[D] characters injected, last"
   c_has "$OUT" "loss 0.5" "[D] the last loss score"
-  OUT=$(env -u CLAUDE_CODE_SESSION_ID "$BROOT/bin/brain" matrix 2>&1)
+  OUT=$(env -u CLAUDE_CODE_SESSION_ID "$BROOT/scripts/brain" matrix 2>&1)
   c_has "$OUT" "all sessions" "[D] without a session id: all sessions"
   c_has "$OUT" "session-start 4" "[D] and every session's lines"
 }

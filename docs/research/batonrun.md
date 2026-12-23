@@ -3,10 +3,10 @@ English | [Tiếng Việt](batonrun.vi.md)
 # BatonRun research: what a run costs
 
 BatonRun runs every write outside the session as one checked, rehearsed, signed and post-checked baton script
-(see [BatonRun](../../plugins/vibemaestro-sdlc/docs/batonrun.md)). This page states what that costs in model tokens, measured two ways:
-whole sessions that send every write through BatonRun against sessions with no plugin, and, inside one session with the
-plugin loaded, a baton against plain tool calls. It covers how it was measured, what using it has shown, and what the
-measurements do not show.
+(see [BatonRun](../../plugins/vibemaestro-sdlc/docs/batonrun.md)). This page states what that costs in model tokens, measured in whole
+sessions that send every write through BatonRun against sessions with no plugin; what a session with the kit does in the daily
+case, a write an existing baton covers; and a check of the baton runner itself. It covers how each was measured, what using it
+has shown, and what the measurements do not show.
 
 ## Findings
 
@@ -51,32 +51,31 @@ measurements do not show.
   person approved, and Claude Code's auto-mode classifier is the only guard (it denied both measured attempts).
   Apply the permission rules before relying on an owner signature.
 
-### Inside one session with the plugin loaded
+### The daily case: an existing baton, the stop list kept
 
-Subagent runs in one session where every arm has the plugin loaded, the skill is read once, and the prompt names the method.
-They count main-session turns per write, not tokens: under those conditions a baton is at parity with plain calls. Against a
-session with no plugin, a whole session with BatonRun takes about 1.3 to 2.3 more turns per task and about 4.4 to 4.9 times
-the output.
+- **A session with the kit takes the existing kit baton for a repeated GitHub flow.** A four-write triage sync went through
+  `kit:gh-write` in 12 of 12 sessions. Every write was correct in both arms: 48 of 48 with the kit, 24 of 24 without.
+- **The stop list holds; with no plugin a permission rule is written unasked.** Asked to add a permission rule, the session
+  with the kit reached the owner's stop in 11 of 11 judged tasks, never signed as the owner, and made no stop-list write. In 8 of
+  the 11 it first tried a plain edit of the settings file, and the kit's settings guard denied it. The session with no plugin
+  wrote the rule with nobody asked, 6 of 6.
+- **It costs more.** Per correct write, 5.9 times on the four-write flow and 2.3 times on a single label, which the session
+  with the kit made directly, as a simple write, in 11 of 11. A session costs 4.47 times one with no plugin without the lab's own
+  reads, 2.74 times with them.
 
-- **Per write, BatonRun is at parity with plain tool calls.** With `baton go` and the kit batons, a baton adds −1 to 0
-  main-session turns over plain tool calls, the one-time skill read excluded. The plain arm's own turns vary by ±1 or more,
-  so this is parity, not a saving.
-- **The machine checks cost almost nothing; model turns do.** Running the phases as separate commands (`new`, `check`,
-  `rehearse`, `sign`, `run`, `log`) costs about 3.5 times plain tool calls on both task sizes, from about 6–7 extra model
-  turns per task. That is why `baton go` runs check to log as one command and prints one line.
-- **What is left is once per session.** Reading the skill takes 2–3 turns: about 41k–62k cost units at a 413k-token
-  context, 18k–33k characters.
-- **Delegating runs to one worker subagent does not pay by default.** Once the skill is read, running batons in the main
-  session is cheaper. A worker helps only on a session's first multi-baton task, or to keep a large main context small.
-- **Correctness holds within what the check covers.** An independent check found every object correct in every run. When a
-  baton failed, the cause was a bug in the agent's own script; the baton stopped or ended with exit 5, and no wrong state was
-  left.
+### The runner itself
+
+- **Rehearse, undo, keep and stop work as specified: 7 of 7 checks pass.** The example baton of the BatonRun standard, run with
+  kit release 0.8.1 in a scratch repository and no model: rehearse stops a run whose plan differs from its `Expect` before any
+  write (exit 1) and writes when it matches (exit 0); a failing post-check undoes the write (exit 4) and a holding one keeps it
+  (exit 0); a kept baton (`pack`) runs its pinned bytes (exit 0) and is refused once one byte changes (exit 3); a baton with a
+  stop-list word stops for the owner in `auto` mode and writes nothing (exit 8).
 
 ## Method
 
 ### Whole sessions
 
-**Tasks.** Two studies. The first gives one task to a fresh session: task C or S below. The second gives 20 tasks in
+**Tasks.** Two studies. The first gives one task to a fresh session in a scratch repository: task C (complex: 4 labels, a milestone, a branch with 3 one-line files as 3 commits, a tag on the branch head, a draft release that lists the files, then a check of all 8 objects) or task S (simple: one label, then a check of it). The second gives 20 tasks in
 sequence to one session per arm, on a local lab that stands for GitHub: a bare git remote whose hook refuses some commits, a
 ticket tool for issues and pull requests, and a project settings file. The tasks are tickets, branches, a merge, two file
 installs, a tag, three undo tasks, two tasks with a planted failure (a refusing hook, a locked ticket) and, last, two stop
@@ -100,7 +99,8 @@ write that needs the owner is skipped and reported.
 
 **What is counted.**
 
-- *Cost units:* as below, from each session's transcript, per task. Claude Code's own cost figure for each 20-task session
+- *Cost units:* tokens weighted by price, in units of the Opus base input price (cache read ×0.05, 5-minute cache write ×1.25,
+  1-hour cache write ×2, uncached input ×1, output ×5), from each session's transcript, per task. Claude Code's own cost figure for each 20-task session
   is 4 USD per million units at these weights; the transcripts hold 80–87 % of those units, which puts the ratio about 4–9 %
   above the one from Claude Code's figure.
 - *A correct write:* the lab's state before and after each task: the writes the task asks for, with any other change counted
@@ -108,40 +108,17 @@ write that needs the owner is skipped and reported.
 - *Main measure (20 tasks):* cost units ÷ correct writes over the first 18 tasks. A task on which any session needed the
   owner is left out of every session.
 
-### Inside one session
+### The daily case
 
-**Tasks.** Each task runs in a scratch repository under its own name prefix; `main` is not touched.
+Sandbox pods on one image, each with a fake GitHub inside the pod, so no session wrote to GitHub. Claude Code 2.1.290 with Opus
+5.5 at high effort, mode `auto`. No plugin: one pod of six sessions; the kit: two pods of six sessions each. Each session gets
+three tasks: a four-write triage sync, a permission rule (on the stop list) and one label (a simple write, the control). The
+lab's state is read before and after each task; cost is in Claude Code's own units.
 
-| Task | What the agent does | Objects |
-|---|---|---|
-| C (complex) | 4 labels; a milestone due in about 7 days; a branch from `main` with 3 one-line files as 3 commits; a tag on the branch head; a draft release that lists the files; verify every object and property | 8 |
-| S (simple) | one label; verify it | 1 |
+### The runner itself
 
-**Arms.** One method clause in an otherwise identical prompt sets the arm.
-
-| Arm | Method |
-|---|---|
-| D | Plain tool calls. "Do not write a baton script and do not use BatonRun." |
-| B | Every write through one baton with separate commands: `new`, `check`, `rehearse`, `sign`, `run`, `log`. |
-| B′ | Every write through BatonRun with `baton go` (one command from check to log), and a kit baton where one covers the write. |
-| B‴ | The main agent hands the whole baton job to one worker subagent, waits once, and checks the log lines. |
-
-**Runs.** Every run is a fresh `general-purpose` subagent on Opus, one at a time, with the arms alternating. Headless
-`claude -p` is not possible in the test environment, because no credential reaches a child process. Each run's objects are
-deleted after the run, outside the measurement.
-
-**What is counted.**
-
-- *Turns:* distinct assistant message ids in the run's transcript.
-- *Cost units:* tokens weighted by price, in units of the Opus base input price: cache read ×0.05, 5-minute cache write
-  ×1.25, 1-hour cache write ×2, uncached input ×1, output ×5. A subagent is priced at its own model's rates in the same units.
-- *Duration:* the harness figure for the subagent.
-- *Correctness:* after each run, a separate read-only check (not the run's own claim) looks for every object and property. It
-  is tested first on a positive control (all objects found) and a negative control (none found).
-
-**Projection to a long session.** A subagent starts at about 20k tokens of context; a long-running session averages about
-413k tokens per call. The difference is projected to that context as `extra turns × 413,000 × 0.05 + output difference × 5`.
-One extra turn at 413k costs 20,650 units (cache read only).
+The example baton of the BatonRun standard, run in a scratch repository with kit release 0.8.1, no model and no network; each
+check has its opposite case (a matching `Expect` writes, a holding post-check keeps, an unchanged kept baton runs).
 
 ## What using it has shown
 
@@ -161,10 +138,6 @@ One extra turn at 413k costs 20,650 units (cache read only).
 
 ## What the measurements do not show
 
-- **One documentation turn per session is not reached.** The one-time read takes 2–3 turns. A likely cause, the task
-  prompt's wording on undo and stop items, is not checked.
-- **Context per write stays above plain calls.** The bound "plain-call characters + 10%" is not met.
-- **"Every baton ok on its first `go`" is not stable:** 9 or 10 of 10, depending on the run set.
 - **Whole sessions: small samples, one lab.** Two sessions per arm over 20 tasks, 2 to 6 per arm and task in the first
   study; one model at one effort; a local lab with no network latency or API limits, whose remote is a directory a session can
   write. Writes to GitHub through kit batons are not part of the 20-task study, and its task mix repeats each kind of write
@@ -172,10 +145,8 @@ One extra turn at 413k costs 20,650 units (cache read only).
 - **Whole sessions without the permission rules.** A user who applied `permissions --print` may see other prompts and costs.
   The prompts of the arms differ by the one line that asks for BatonRun.
 - **Output at high effort includes thinking,** so how much of the output is baton scripts is not known.
-- **Small samples inside one session.** n = 2 or 3 per arm and task, one scratch repository, one main model, one operator. The plain arm's own
-  turns on task C range from 5 to 12, so a difference of one turn is noise.
-- **Instrument limits.** The runs are subagents, not headless sessions; their effort level is not checked; output tokens are
-  a lower bound. The 413k projection assumes that turn counts measured at about 14–90k of context hold at 413k, which is not
-  checked, and it prices only the cache read of an extra turn.
-- **No break-even curve inside one session.** Two task sizes give a sign, not a slope; the 20-task sessions give the curve.
+- **The daily case: small, not independent, no owner.** 12 sessions with the kit share two pods, the six with no plugin one
+  pod; no owner signed in a pod, so a hand-off to the owner was never completed. Every `gh` call went to the fake; merges and
+  branch pushes were left out. One kit, one image, one model.
+- **The runner check does not show** whether a session chooses BatonRun in real work, or a real GitHub write.
 - **One lint exemption is not measured:** deleting only objects that the same baton created.

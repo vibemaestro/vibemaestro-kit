@@ -1,0 +1,24 @@
+Rules applied: D10, D18, T42, T65, T66, T69, T77, T79, T85, F6, F15, F31, F37, F47, F54, F57, F63, F79, F80, F82, F85, F86
+Rule answers:
+D10: not-applicable — no repository code or session name in this change; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+D18: not-applicable — nothing here waits on the owner; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+T42: applied — who merges is read from the guard; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+T65: not-applicable — no check result read here; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+T66: applied — main is not merged into this pull request; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+T69: not-applicable — no merge or rehearse run here; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+T77: not-applicable — no sync with main; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+T79: not-applicable — no message sent to another session; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+T85: not-applicable — no plan row; no trust touch; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F6: not-applicable — no infrastructure work; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F15: not-applicable — the issue is not parked; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F31: not-applicable — no batch merge, no allow row; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F37: not-applicable — no queue work; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F47: applied — no other organisation read or named; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F54: not-applicable — merge commands are not this session's; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F57: not-applicable — no retired rule touched; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F63: not-applicable — no image or seat setting; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F79: not-applicable — the brief names this work; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F80: not-applicable — the issue is not on that list; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F82: not-applicable — no seat chosen; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F85: applied — the merge flag is the merger's step; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py
+F86: not-applicable — no owner signature used; evidence: file plugins/vibemaestro-sdlc/gates/pr_body.py

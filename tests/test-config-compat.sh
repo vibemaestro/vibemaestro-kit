@@ -39,6 +39,12 @@ case "$(tree_shape "$SRC_ROOT")" in
 esac
 PLX=""
 
+# this repo turns the second reviewer on for every diff that touches code (review.second: always)
+if [ -n "$REPO_CFG" ]; then
+  eq "$(cd "$TMP" && cenv python3 "$PLUGIN/scripts/sdlc_config.py" get review.second --root "$SRC_ROOT" 2>&1)" "always" \
+    "the repo config: review.second is always (/code-review beside round 1 on every code diff)"
+fi
+
 # compat <family> — the checker's lines as ok/bad (a checker that dies is one failed check, not silence)
 compat() {
   local out line rc

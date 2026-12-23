@@ -12,7 +12,8 @@ permission block (baton.py OLD_ASKS, the block before the anchored rules) for th
 The swap changes `permissions.ask` of the user settings only: every rule there that is one of the old patterns, written exactly
 so, is removed; every anchored rule not there yet is added after the rest; no other rule or list changes (the file is
 written back as JSON with two-space indent, so a key written twice keeps its last value). The plan line names each rule removed and added, the file's sha256 before and
-after, and the sha256 of the code that writes (this file and baton.py), so the owner's signature binds the very bytes. An old
+after, and the sha256 of the code that writes (this file, baton.py and every *.py of its package baton_parts), so the owner's
+signature binds the very bytes. An old
 pattern in another settings scope (managed, the project's) is not this run's: the plan refuses and names it.
 
 The write keeps the old bytes as a backup under the baton state directory and a record (the backup, both sha256 and the signed
@@ -33,6 +34,9 @@ import tempfile
 sys.dont_write_bytecode = True
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 ENGINE_FILES = (os.path.realpath(__file__), os.path.join(PLUGIN_ROOT, "scripts", "baton.py"))
+# then every *.py of the package baton_parts beside baton.py, in path order (no package: the two files alone), as the kit baton does
+ENGINE_FILES += tuple(sorted((os.path.join(d, n) for d, _, ns in os.walk(os.path.join(PLUGIN_ROOT, "scripts", "baton_parts"))
+                              for n in ns if n.endswith(".py")), key=lambda p: p.replace(os.sep, "/")))
 NAME = "permissions-upgrade"
 LINE = "upgrade settings "
 ENGINE_SUFFIX = ", engine sha256 "
@@ -65,7 +69,9 @@ def refuse(msg):
 
 
 def user_settings():
-    return os.path.join(B.claude_config_dir(), "settings.json")
+    """The user settings: through an accepted link (B.linked_home) the file it leads to, which the merge names itself."""
+    cfg = B.claude_config_dir()
+    return os.path.join(B.linked_home(cfg, "settings.json")[0] or cfg, "settings.json")
 
 
 def records():
@@ -127,7 +133,8 @@ def compute():
         return p
     user = user_settings()
     if os.path.islink(user):
-        p.refusal = "%s is a symbolic link: the swap names the file itself" % user
+        why = B.linked_home(B.claude_config_dir(), "settings.json")[1] or "%s changed during the plan" % user
+        p.refusal = "%s: the swap names the file itself" % why
         return p
     if not os.path.isfile(user):
         p.refusal = "nothing to do: there is no user settings file %s, so no old ask rule" % user

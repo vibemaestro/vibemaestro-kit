@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Purpose: merge 1 to 8 pull requests kit:merge-pr refuses by design (a squash; a back-merge with a merge commit, as kit:merge-pr's back-merge lane says), under one owner signature, each pinned to its head; per PR its accepted red checks, a required image and the admin bypass are bound by the signature
 # Targets: the pull requests named by the arguments (repository, number), and their base branches; a record under <state-dir>/records of a merge the run could not confirm, kept only for its undo
-# Blast: one merge per PR (a squash, or a merge commit for a back-merge), into its base branch, in the given order; nothing else
+# Blast: one merge per PR (a squash, or a merge commit for a back-merge), into its base branch, in the given order, and one line per guard dry run in the merge log; nothing else
 # Undo: none: a merge is not reversible. A run that stops half way keeps the merges before the stop; the run and its undo name each of them, and the way back is a revert PR for each, opened at once and told to the owner
-# Pre: for every PR: it is open, not draft, its head is the given SHA, GitHub reports it MERGEABLE, kit:merge-pr's back-merge lane does not refuse it, every check run and status on that head (the latest per workflow and name) is green except the checks named by --accept-red (which must exist and be red), or with --no-checks the head has none, the --require-image tag exists, and the changed files hash to the value in its plan line; read again before each merge, the plan line equal to the signed one
+# Pre: for every PR: the guarded merge's dry run (gates/merge_guard.py, kit:merge-pr's rehearse) fails deny, own-inputs or touches (an owner reason; a PR with none is kit:merge-pr's), or passes every condition (with --behind auto when it fails only on behind) with --admin given and GitHub's merge state BLOCKED (a plain merge blocked, by a rule BLOCKED does not name: the owner chose to sign it; its review decision, when not empty, on the plan line), or fails only on red checks the owner accepts that are all runs of .github/workflows/pr-evidence.yml (and on behind, when the guard with --behind auto passes it), each required check green or that run, and the gate reads the PR's files and comments as a fixed round-3 defect and nothing else red, its passing fix check pinning the head or carrying over to it (round-stop lane), it is open, not draft, its head is the given SHA, GitHub reports it MERGEABLE, kit:merge-pr's back-merge lane does not refuse it, every check run and status on that head (the latest per workflow and name) is green except the checks named by --accept-red (which must exist and be red), or with --no-checks the head has none, the --require-image tag exists, and the changed files (fewer than 3000, the most the files API lists) hash to the value in its plan line; read again before each merge, the plan line equal to the signed one
 # Stops: security-boundary, owner-acts
 #   Why: an owner merge is a PR kit:merge-pr refuses by design, so the owner decides it from the card and signs; --admin
 #   bypasses branch protection.
@@ -18,6 +18,8 @@
 # decoded. Run merges in the given order and reads each PR again just before its merge: a later PR of the same repository merges
 # when GitHub reports it MERGEABLE after the earlier merge (it answers UNKNOWN while it recomputes: read again, up to 6 times 5 s
 # apart). A conflict, a moved head, a changed plan line or a refused merge stops the run at that PR; the merges before it stay.
+# Each PR's plan line carries the guard's owner reason and its uncut denied and floor paths, so the guard runs at rehearse and again
+# at run, and rehearse prints one UNDO line per PR (its PR, head and base), which the undo compares before it names a merge.
 # A merge call that fails with anything but GitHub's refusal (a 5xx, a timeout, a dropped connection) may have landed: the PR,
 # read back, decides (merged at the signed head and base: done; open there: one more call; else the state is unknown), and a stop
 # from there names the PR in a record its undo reads (and a PR a second call only queued stays in it as the run goes on), so the
@@ -129,20 +131,21 @@ for ((i = 0; i < N; i++)); do
 done
 
 # ── reads: what one PR is now ──
-# view <i> [wait] — state, draft, head, mergeable, base, merge commit, auto-merge request and head ref of PR i, split on the unit
-# separator (no branch name holds a control character); with `wait`, read again
-# while GitHub answers UNKNOWN for an open PR (it recomputes mergeability after its base moves), up to 6 times 5 s apart
+# view <i> [wait] — state, draft, head, mergeable, base, merge commit, auto-merge request, head ref, merge state and review decision
+# of PR i, split on the unit separator (no branch name holds a control character); with `wait`, read again
+# while GitHub answers mergeable UNKNOWN for an open PR (it recomputes mergeability after its base moves), up to 6 times 5 s apart
 view() {
   local info try
   for try in 1 2 3 4 5 6; do
-    info=$(gh pr view "${G_PR[$1]}" -R "${G_REPO[$1]}" --json state,isDraft,headRefOid,mergeable,baseRefName,mergeCommit,autoMergeRequest,headRefName \
-      -q '[.state, .isDraft, .headRefOid, .mergeable, .baseRefName, (.mergeCommit.oid // ""), (.autoMergeRequest != null), .headRefName] | map(tostring) | join("\u001f")') \
+    info=$(gh pr view "${G_PR[$1]}" -R "${G_REPO[$1]}" --json state,isDraft,headRefOid,mergeable,baseRefName,mergeCommit,autoMergeRequest,headRefName,mergeStateStatus,reviewDecision \
+      -q '[.state, .isDraft, .headRefOid, .mergeable, .baseRefName, (.mergeCommit.oid // ""), (.autoMergeRequest != null), .headRefName, (.mergeStateStatus // ""), (.reviewDecision // "")] | map(tostring) | join("\u001f")') \
       || return 1
-    case "${2:-}/$info" in "wait/OPEN"$'\x1f'*$'\x1f'UNKNOWN$'\x1f'*) [ "$try" = 6 ] || sleep 5 ;; *) break ;; esac
-  done
-  IFS=$'\x1f' read -r ST DRAFT R_HEAD MERGEABLE BASE MC QUEUED HEAD_REF <<EOF
+    IFS=$'\x1f' read -r ST DRAFT R_HEAD MERGEABLE BASE MC QUEUED HEAD_REF MSTATE REVIEW <<EOF
 $info
 EOF
+    { [ "${2:-}" = wait ] && [ "$ST" = OPEN ] && [ "$MERGEABLE" = UNKNOWN ] && [ "$try" != 6 ]; } || break
+    sleep 5
+  done
   [ -n "$ST" ]
 }
 
@@ -221,6 +224,170 @@ print("LANE " + ("merge-commit" if mc else "squash"))
 ' "$BATON_PLUGIN_ROOT/gates" "$@"
 }
 
+# roundstop <repo> <pr> <head> <base> <accepted check name>... — the one red check the owner may accept with no other owner reason:
+# a pr-evidence round-stop of a fixed round-3 defect and nothing else red in that gate, judged by the gate's own
+# gates/pr_evidence.owner_lane on the PR's files and comments the API lists now and the base's config. Evidence pinned to an older
+# commit carries over to the head as the gate's own carry_fn says (only clean merges of the base since, the same patch-id), for the
+# passing fix check's commit only (any other evidence pinned to an older commit does not carry here), read in a scratch bare
+# repository fetched by SHA (the head and the base tip the API names) only when that carry is asked: git checks each
+# object's hash, so the source cannot change the verdict. Its git reads no system or global config and writes none of the user's
+# (gh's credential is passed on the fetch command; no GIT_* variable of the caller but GIT_SSH_COMMAND reaches it; each git call
+# has a time limit), and the scratch repository is removed when the step ends. The URL is the current directory's origin when it
+# names this repository (an ssh host alias keeps its key), else https. Prints `NA` when an accepted name is not a check run of
+# .github/workflows/pr-evidence.yml, `LANE <owner reason>` naming the defect, the fix commit and the passing fix check, or fails
+# naming why it is not that chain, a required check that is neither green nor the accepted pr-evidence run, or what could not be read
+roundstop() {
+  local url
+  url=$(git config --get remote.origin.url 2> /dev/null || true)
+  case "${url%.git}" in
+    */"$1" | *:"$1") ;;
+    *) url="https://github.com/$1.git" ;;
+  esac
+  python3 -I -B -c '
+import os, subprocess, sys, tempfile
+sys.path.insert(0, sys.argv[1])
+repo, pr, head, base, url = sys.argv[2:7]
+try:
+    import backends as B
+    from backends import github_actions
+    import gate_common as G
+    import merge_guard
+    import pr_evidence as E
+    runs = merge_guard.latest_runs(github_actions.runs(repo, head))
+    ev = lambda r: r.get("workflow") == E.NAME and (r.get("run") or {}).get("path") == ".github/workflows/pr-evidence.yml"
+    if any(not ev(r) for n in sys.argv[7:] for r in runs if n in (r.get("name"), merge_guard.label(r))):
+        print("NA")
+        sys.exit(0)
+    _b, base_sha, cfg = merge_guard.base_and_config(type("A", (), {"repo": repo, "base": base}))
+    files = B.api_list("repos/%s/pulls/%s/files?per_page=100" % (repo, pr))
+    comments = E.comment_facts(B.api_list("repos/%s/issues/%s/comments?per_page=100" % (repo, pr)))
+except Exception as e:
+    sys.exit("the chain cannot be read: %s" % e)
+for name in cfg["merge"]["required_checks"] or []:      # the guard reads required checks so; only pr-evidence may be red here
+    mine = [r for r in runs if r.get("kind") != "status" and name in (r.get("name"), merge_guard.label(r))]
+    if not mine or not all(ev(r) or (r.get("status") == "completed" and r.get("conclusion") == "success") for r in mine):
+        sys.exit("the required check %s is neither green nor the accepted pr-evidence run" % name)
+# no system or global git config, no GIT_* of the caller (GIT_DIR would send the scratch git to another repository) but its ssh
+# command, no prompt, no hook: only what this step passes on the command line
+for k in [k for k in os.environ if k.startswith("GIT_") and k != "GIT_SSH_COMMAND"]:
+    del os.environ[k]
+os.environ.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0", SSH_ASKPASS="",
+                  GIT_SSH_COMMAND=os.environ.get("GIT_SSH_COMMAND", "ssh") + " -o BatchMode=yes")
+with tempfile.TemporaryDirectory(prefix="kit-owner-merge-carry-") as scratch:
+    git = ["git", "-c", "core.hooksPath=" + os.devnull, "-C", scratch]
+    fetch = git + ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "fetch", "--no-tags", "-q", url]
+    got = []
+    after = E.chain({"comments": comments}, cfg)[3]       # the fix checks after round 3; the lane carries only the last one
+
+    def run(argv):
+        try:
+            return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  timeout=600).returncode == 0
+        except subprocess.TimeoutExpired:
+            return False
+
+    def carry(sha):
+        if not after or sha != after[-1][1]:
+            return None, "kit:owner-merge carries only the passing fix check"
+        if not got:
+            ok = run(git + ["init", "-q", "--bare", "--template="]) and run(fetch + [head, base_sha])
+            got.append(E.carry_fn(scratch, base_sha, head) if ok else None)
+        if not got[0]:
+            return None, "the head %s and the base %s cannot be fetched" % (head[:12], base_sha[:12])
+        if not run(git + ["cat-file", "-e", sha + "^{commit}"]):
+            run(fetch + [sha])
+        return got[0](sha)
+    lane, why = E.owner_lane({"head": head, "files": files, "capped": len(files) >= E.FILES_CAP, "comments": comments, "base": base,
+                              "carry": carry}, cfg)
+if not lane:
+    sys.exit(why)
+print("LANE round-stop lane: round-3 defect \"%s\" (%s at %s), fix commit %s, passing fix check %s"
+      % (lane["what"], lane["defect"], lane["at"], lane["fix"], lane["passed"]))
+' "$BATON_PLUGIN_ROOT/gates" "$1" "$2" "$3" "$4" "$url" "${@:5}"
+}
+
+# verdicts <guard output> — its FAIL and ?? verdicts, `FAIL checks, ?? touches`
+verdicts() {
+  printf '%s\n' "$1" | grep -E '^  (FAIL|\?\?)  ' | sed -E 's/^  (FAIL|\?\?) +([a-z-]+): .*/\1 \2/' \
+    | awk 'NR > 1 { printf ", " } { printf "%s", $0 }' || true
+}
+# only <verdicts> <ERE> — rc 0 when every verdict matches the ERE (none at all included)
+only() {
+  [ -z "$(printf '%s\n' "$1" | tr ',' '\n' | sed 's/^ *//' | { grep -Ev "$2" || true; })" ]
+}
+
+# admin_lane <i> <the guard, as it ran> — a PR the guard passes is the owner's only when --admin is given and GitHub blocks its
+# plain merge (merge state BLOCKED, read by check's view): sets REASON, saying so, or prints the coordinator's REFUSE and returns 3.
+# BLOCKED names no rule, so the card says --admin passes over every one, and names the review decision when GitHub gives one;
+# it reads the same with --behind auto, so a PR an earlier merge of the sitting puts behind keeps its signed plan line (while GitHub
+# still reads it BLOCKED: a base that requires up-to-date branches may read BEHIND, and the run stops there, nothing more merged)
+admin_lane() {
+  local why=""
+  [ "${G_ADMIN[$1]}" = no ] || [ "$MSTATE" = BLOCKED ] || why=" (a plain merge is not blocked: GitHub merge state ${MSTATE:-none})"
+  if [ "${G_ADMIN[$1]}" = no ] || [ -n "$why" ]; then
+    echo "REFUSE ${G_REPO[$1]}#${G_PR[$1]}: $2 passes every condition: the coordinator merges it through kit:merge-pr, not the owner$why" >&2
+    return 3
+  fi
+  REASON="none: the guard passes every condition; the owner chose to sign it (a plain merge is blocked: GitHub merge state BLOCKED, which names no rule: --admin passes over every rule that blocks it${REVIEW:+; review decision $REVIEW})"
+}
+
+# owner_reason <i> — the guarded merge's dry run of PR i, as kit:merge-pr rehearses it (no brief: every path is in scope); sets
+# REASON (each FAIL of deny, own-inputs or touches, the guard's words) and TRUST (`denied <paths>; floor <paths>`, uncut), or prints
+# `REFUSE <repo>#<pr> …` and returns 3 when the guard gives no owner reason: a PR it passes, or fails only on what the coordinator
+# fixes (a red check, behind, …), is kit:merge-pr's, but for one admin_lane takes; one it cannot conclude on (rc 2, 64, 65, or ?? on
+# an owner condition) is refused too. A round-stop or admin lane candidate the guard fails on behind is judged again with --behind
+# auto, as kit:merge-pr judges it
+owner_reason() {
+  local i=$1 id="${G_REPO[$1]}#${G_PR[$1]}" out rc=0 said twice
+  out=$(python3 -I -B "$BATON_PLUGIN_ROOT/gates/merge_guard.py" --repo "${G_REPO[$i]}" --pr "${G_PR[$i]}" --head "${G_HEAD[$i]}" \
+    --allow '**' < /dev/null 2>&1) || rc=$?
+  printf '%s\n' "$out" | sed 's/^/  guard| /'
+  REASON=$(printf '%s\n' "$out" | grep -E '^  FAIL  (deny|own-inputs|touches): ' | sed 's/^  FAIL  //' \
+    | awk 'NR > 1 { printf " | " } { printf "%s", $0 }') || true
+  TRUST=$(printf '%s\n' "$out" | sed -n 's/^trust-files: //p' | head -n 1)
+  said=$(verdicts "$out")
+  # a changed path holding a line break could print a verdict or trust-files line of its own: each must be the guard's one line
+  twice=$(printf '%s\n' "$out" | grep -E '^  (ok|FAIL|n/a|\?\?) +[a-z-]+: |^trust-files: ' \
+    | sed -E 's/^  (ok|FAIL|n\/a|\?\?) +([a-z-]+): .*/\2/; s/^trust-files: .*/trust-files/' | sort | uniq -d | paste -sd, -) || true
+  [ -z "$twice" ] || { echo "REFUSE $id: the guard printed more than one $twice line (a changed path with a line break?): refused" >&2; return 3; }
+  case "$rc" in
+    0) admin_lane "$i" "the guard" || return 3 ;;
+    1) ;;
+    *) echo "REFUSE $id: the guard could not conclude (rc $rc${said:+; $said}): no owner reason; nothing to sign" >&2; return 3 ;;
+  esac
+  case ", $said," in    # an owner condition the guard could not judge: its reason and its floor are unknown, whatever else FAILs
+    *", ?? deny,"* | *", ?? own-inputs,"* | *", ?? touches,"*)
+      echo "REFUSE $id: the guard could not judge an owner condition ($said): the card cannot say what it changes; nothing to sign" >&2
+      return 3 ;;
+  esac
+  # each lane is kit:merge-pr's merge but for the red pr-evidence or the blocked plain merge, so a behind head is judged as
+  # kit:merge-pr judges it: --behind auto
+  if [ -z "$REASON" ] && { [ -n "${G_ACC[$i]}" ] || { [ "${G_ADMIN[$i]}" = yes ] && only "$said" '^FAIL behind$'; }; } \
+    && only "$said" '^FAIL (checks|required|behind)$' && ! only "$said" '^FAIL (checks|required)$'; then
+    rc=0
+    out=$(python3 -I -B "$BATON_PLUGIN_ROOT/gates/merge_guard.py" --repo "${G_REPO[$i]}" --pr "${G_PR[$i]}" --head "${G_HEAD[$i]}" \
+      --allow '**' --behind auto < /dev/null 2>&1) || rc=$?
+    printf '%s\n' "$out" | sed 's/^/  guard --behind auto| /'
+    case "$rc" in
+      0) admin_lane "$i" "the guard with --behind auto" || return 3 ;;
+      1) said=$(verdicts "$out") ;;
+      *) echo "REFUSE $id: the guard with --behind auto could not conclude (rc $rc): no round-stop or admin lane" >&2; return 3 ;;
+    esac
+  fi
+  # no owner reason but red checks the owner accepts, all of pr-evidence: only a fixed round-3 defect's round-stop
+  if [ -z "$REASON" ] && [ -n "${G_ACC[$i]}" ] && [ -n "$said" ] && only "$said" '^FAIL (checks|required)$'; then
+    local c names=() lane
+    for c in ${G_ACC[$i]}; do
+      names+=("$(decode "$c")")
+    done
+    lane=$(roundstop "${G_REPO[$i]}" "${G_PR[$i]}" "${G_HEAD[$i]}" "$BASE" "${names[@]}" 2>&1) \
+      || { echo "REFUSE $id: round-stop lane: $lane" >&2; return 3; }
+    REASON=$(printf '%s\n' "$lane" | sed -n 's/^LANE //p')
+  fi
+  [ -n "$REASON" ] || { echo "REFUSE $id: the guard gives no owner reason (${said:-no FAIL line}): the coordinator fixes it and merges it through kit:merge-pr" >&2; return 3; }
+  [ -n "$TRUST" ] || { echo "REFUSE $id: the guard named no denied and floor paths" >&2; return 3; }
+}
+
 # check <i> — every read of PR i and its preconditions; sets PLAN_LINE and METHOD, or prints `REFUSE <repo>#<pr> …` and returns 3
 check() {
   local i=$1 id="${G_REPO[$1]}#${G_PR[$1]}" head=${G_HEAD[$1]} img=${G_IMG[$1]} checks files files_sha n_files n_all n_green
@@ -242,9 +409,20 @@ EOF
     command -v docker > /dev/null || { echo "REFUSE $id: --require-image needs docker to read $img, and there is none" >&2; return 3; }
     if docker manifest inspect "$img" > /dev/null 2>&1; then img_state=present; else img_state=absent; fi
   fi
-  files=$(gh pr diff "${G_PR[$i]}" -R "${G_REPO[$i]}" --name-only | sort) || { echo "REFUSE $id: cannot read the changed files" >&2; return 3; }
+  # the paginated files API the guard reads (GitHub refuses the PR diff above 300 files); a rename by its new path, as the diff named it
+  files=$(python3 -I -B -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+try:
+    import backends as B
+    print("\n".join(f["filename"] for f in B.api_list("repos/%s/pulls/%s/files?per_page=100" % (sys.argv[2], sys.argv[3]))))
+except Exception as e:
+    sys.exit(str(e))
+' "$BATON_PLUGIN_ROOT/gates" "${G_REPO[$i]}" "${G_PR[$i]}" | sort) || { echo "REFUSE $id: cannot read the changed files" >&2; return 3; }
   files_sha=$(printf '%s\n' "$files" | python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:16])')
   n_files=$(printf '%s\n' "$files" | awk 'NF' | wc -l | tr -d ' ')
+  [ "$n_files" -lt 3000 ] \
+    || { echo "REFUSE $id: $n_files changed files read, and GitHub's files API lists at most 3000: the list may be cut" >&2; return 3; }
   echo "READ $id: state $ST draft $DRAFT head $R_HEAD ($HEAD_REF) mergeable $MERGEABLE base $BASE; checks $n_green/$n_all green, accepted red: ${acc_list:-none}; image ${img:-none} $img_state; $n_files files (sha $files_sha)"
   printf '%s\n' "$checks" | grep '^  check ' || true
   printf '%s\n' "$lanes" | sed -n 's/^backmerge /  backmerge /p'
@@ -262,7 +440,8 @@ EOF
     [ "$n_real" -gt 0 ] || { echo "REFUSE $id: no check run passed on the head (only skipped runs or statuses)" >&2; return 3; }
   fi
   [ "$img_state" != absent ] || { echo "REFUSE $id: the required image $img does not exist" >&2; return 3; }
-  PLAN_LINE="merge $id head $head into $BASE by $METHOD ($n_files files sha $files_sha; checks $n_green/$n_all green, accepted red ${acc_list:-none}, no-checks ${G_NOCHK[$i]}; image ${img:-none} $img_state; admin ${G_ADMIN[$i]}; GitHub pins the head)"
+  owner_reason "$i" || return 3
+  PLAN_LINE="merge $id head $head into $BASE by $METHOD ($n_files files sha $files_sha; owner reason $REASON; $TRUST; checks $n_green/$n_all green, accepted red ${acc_list:-none}, no-checks ${G_NOCHK[$i]}; image ${img:-none} $img_state; admin ${G_ADMIN[$i]}; GitHub pins the head)"
 }
 
 MERGED=""                                 # the PRs this run merged, in order; only merge() adds to it
@@ -407,6 +586,7 @@ act() {
   for ((i = 0; i < N; i++)); do
     check "$i" || { stopped "$i" "a precondition fails"; return 3; }
     write "$PLAN_LINE" merge "$i" || { stopped "$i" "${STOP_WHY:-the merge was refused}"; return 3; }
+    undo_line "$PLAN_LINE"
   done
   echo "PLAN-COUNT $N"
 }
@@ -422,15 +602,26 @@ postcheck() {
 }
 
 # ── undo: a merge cannot be undone; name each PR that merged ──
+# undo_line <plan line> — the undo line of one merge (its PR, head and base): act prints it after the plan line, and undo
+# builds it again from the signed plan line, the one rehearse printed, to compare what it would name with it
+undo_line() {
+  printf '%s\n' "$1" | sed -n 's/^merge \([^ ]*\) head \([0-9a-f]*\) into \([^ ]*\) by .*/UNDO \1 head \2 into \3: a merge is not undone; the way back is a revert PR/p'
+}
 # signed_base <i> — the base PR i's signed plan line names
 signed_base() {
-  sed -n "$(($1 + 1))p" "${BATON_PLAN:-/dev/null}" | sed -n 's/^merge [^ ]* head [0-9a-f]* into \(.*\) by [a-z-]* ([0-9]* files sha .*/\1/p'
+  sed -n "$(($1 + 1))p" "${BATON_PLAN:-/dev/null}" | sed -n 's/^merge [^ ]* head [0-9a-f]* into \([^ ]*\) by [a-z-]* ([0-9]* files sha .*/\1/p'
 }
 undo() {
-  local i id rd left="" held="" mine sbase
+  local i id rd left="" held="" odd="" mine sbase want
   mine=$(unconfirmed_ids)
   for ((i = 0; i < N; i++)); do
     id="${G_REPO[$i]}#${G_PR[$i]}"
+    want=$(undo_line "$(sed -n "$((i + 1))p" "${BATON_PLAN:-/dev/null}")")
+    case "$want" in
+      "UNDO $id head ${G_HEAD[$i]} into "*) ;;
+      *) echo "REFUSE undo $id: the signed plan holds no undo line for it at ${G_HEAD[$i]} (it reads: ${want:-none}); nothing named" >&2
+         odd="${odd:+$odd, }$id"; continue ;;
+    esac
     rd=yes
     view "$i" || rd=no
     if printf '%s\n' "$mine" | grep -qxF "$id"; then
@@ -455,7 +646,12 @@ undo() {
         continue
       fi
     fi
-    if [ "$rd" = no ]; then
+    if [ "$rd" = yes ] && { [ "$ST" = MERGED ] || { [ "$ST" = OPEN ] && [ "$QUEUED" = true ]; }; } \
+      && [ "$(undo_line "merge $id head $R_HEAD into $BASE by -")" != "$want" ]; then
+      echo "REFUSE undo $id: it reads $ST at head $R_HEAD into $BASE, not the rehearsed line: $want; no revert advice: not the signed merge, the owner decides" >&2
+      [ "$ST" = MERGED ] || echo "queued, may still merge, not as signed: $id: disable its auto-merge or take it out of the queue now" >&2
+      odd="${odd:+$odd, }$id"
+    elif [ "$rd" = no ]; then
       left="${left:+$left, }$id (unread)"
     elif [ "$ST" = MERGED ]; then
       echo "merged, not undone: $id as $MC: open a revert PR"
@@ -466,8 +662,9 @@ undo() {
     fi
   done
   [ -z "$held" ] || echo "a merge call of this run may still land: $held; tell the owner now, who decides whether it stays (no revert before that)" >&2
+  [ -z "$odd" ] || echo "the undo differs from the rehearsed undo lines for $odd; tell the owner now" >&2
   [ -z "$left" ] || { echo "a merge cannot be undone here: $left; the way back is a revert PR each (a queued one taken out first), told to the owner now" >&2; return 1; }
-  [ -z "$held" ] || return 1
+  [ -z "$held" ] && [ -z "$odd" ] || return 1
   echo "nothing merged: nothing to undo"
 }
 

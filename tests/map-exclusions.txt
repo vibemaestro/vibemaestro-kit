@@ -13,6 +13,7 @@
 README*.md  the public front page: a document
 DEVELOPMENT*.md  the development guide and its Vietnamese twin: documents
 docs/*.md  the kit documentation: documents
+docs/images/*.png  the pictures of the public front page: part of a document
 plugins/vibemaestro-sdlc/README*.md  the plugin README: a document
 plugins/vibemaestro-brain/README*.md  the plugin README: a document
 plugins/vibemaestro-sdlc/CHANGELOG.md  release notes: a document
@@ -25,5 +26,6 @@ LICENSE  the licence text: a document
 NOTICE  the attribution notice: a document
 tests/replay-current-state.sh  a manual parity tool (needs a clone of another repository): no suite runs it
 tests/fixtures/replay_gates.py  the gate replay that tests/replay-current-state.sh runs: no suite runs it
+kb/readme-images/*  the sources, fonts and font licences that rebuild docs/images, by hand: no suite runs them
 kb/research-runs/*  study run files (prompts, report lines, a study's own checker and tally with their own tests): read by no suite
 tests/manual/*  by-hand scripts (real runs on a logged-in machine or inside a Claude Code host): no suite runs them

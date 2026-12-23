@@ -10,6 +10,7 @@
 #   [C] CRLF line endings in info/exclude and in .ignore
 #   [J] the folder of old copies: a real junction named ban-cu, a person's Ban-Cu, a case variant of the kit's own, a read-only file
 #   [L] a file another process holds open (no sharing) during a save
+#   [R] the release script under -I from another folder: its parts load from beside it on a Windows path, and a check runs
 #
 # The hooks run as Claude Code runs them on Windows: the `command` strings of hooks/hooks.json through bash, the payload's cwd and
 # CLAUDE_PROJECT_DIR in Windows form. Python reads USERPROFILE, not HOME, on Windows: every family runs with a scratch USERPROFILE,
@@ -27,7 +28,7 @@ SKIPS=0
 skip() { SKIPS=$((SKIPS+1)); printf '  SKIP %s: %s\n' "$1" "$2"; }
 
 if [ "${OS:-}" != Windows_NT ]; then
-  for f in H S V C J L; do skip "[$f]" "not Windows (OS is not Windows_NT)"; done
+  for f in H S V C J L R; do skip "[$f]" "not Windows (OS is not Windows_NT)"; done
   echo "$SKIPS skipped"; summary; exit
 fi
 
@@ -257,5 +258,15 @@ else
   N0=$(saves "$P"); stop "$P" >/dev/null
   eq "$(( $(saves "$P") - N0 ))|$(git -C "$P" show HEAD:b.txt 2>/dev/null)|$(tracked "$P")" "1|b2|a.txt b.txt c.txt report.html " "[L2] once b.txt is free, the next turn saves the work: b.txt's new text and the new c.txt"
 fi
+
+echo "== [R] the release script under -I from another folder =="
+G="$TMP/rel"; mkdir -p "$G/plugins/alpha/.claude-plugin" "$G/.changes"; git init -q -b main "$G"
+printf '{"name": "alpha"}\n' > "$G/plugins/alpha/.claude-plugin/plugin.json"; printf 'change files\n' > "$G/.changes/README.md"
+git -C "$G" add -A; git -C "$G" -c user.name=t -c user.email=t@example.invalid commit -q -m base; git -C "$G" checkout -q -b feat
+printf 'x\n' > "$G/plugins/alpha/x.txt"; printf -- '---\nplugins: alpha\nlevel: patch\n---\nalpha does x\n' > "$G/.changes/alpha-x.md"
+REL=$(win "$PL/scripts/release.py")
+M=$(cd "$TMP" && python3 -I -B -c 'import importlib.util as u, sys; s = u.spec_from_file_location("rel", sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m); print(m.judge_final.__module__)' "$REL" 2>&1 | tr -d '\r')
+O=$(cd "$TMP" && python3 -I -B "$REL" check --repo "$(win "$G")" --base main 2>&1 | tr -d '\r'); RC=$?
+eq "$M|$(printf '%s' "$O" | tail -n 1)|$RC" "release_parts.app.judge|plugin alpha: changed, recorded in a change file: ok|0" "[R1] release.py loaded by path under -I takes its definitions from release_parts beside it, and its check of an ordinary change is ok, rc 0"
 
 echo; echo "$SKIPS skipped"; summary

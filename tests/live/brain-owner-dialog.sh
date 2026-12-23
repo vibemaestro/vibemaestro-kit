@@ -13,7 +13,7 @@
 # --only bypassPermissions).
 #
 # Each run is a fresh interactive session (`--model haiku`) in a 400-column tmux pane, with this checkout's
-# brain loaded by --plugin-dir, told to run one literal `brain owner add …` command. The script watches the pane: on the
+# brain loaded by --plugin-dir, told to run one literal `/bin/sh <brain>/scripts/brain owner add …` command. The script watches the pane: on the
 # brain's dialog line it chooses the plain Yes by its text (arrows, then Enter) while the owner watches; it then reads the store (was the item
 # written?) and the Episode Log (what did guard-owner decide, in which mode?). One PASS/FAIL/SKIP/INFO line per run, then a
 # markdown table for the PR body, then the verdict.
@@ -202,7 +202,7 @@ for key, entries in (load(os.path.join(cfg, "plugins", "installed_plugins.json")
         if any(os.path.isfile(os.path.join(e.get("installPath", ""), "hooks", "hooks.json")) for e in entries or []):
             sys.exit(1)
 PY
-DOC=$(cd "$P" && XDG_STATE_HOME="$W/doctor" "$BRAIN/bin/brain" doctor 2>&1)
+DOC=$(cd "$P" && XDG_STATE_HOME="$W/doctor" "$BRAIN/scripts/brain" doctor 2>&1)
 ANS=$(printf '%s\n' "$DOC" | grep -E 'PermissionRequest|permission-prompt-tool' || true)
 [ -n "$ANS" ] && stop "something can answer the permission prompt in place of a human, so owner items are refused here: $ANS"
 echo "logged-in check (one short -p call)…"
@@ -254,7 +254,7 @@ with s.locked(d):
             item["scope"] = scope
         raw = s.append(d, raw, {"op": "owner-add", "t": s.now_iso(), "by": by, "item": item})
 PY
-  ) && (cd "$src" && XDG_STATE_HOME="$W/src-state-$N" "$BRAIN/bin/brain" export --out "$1" >/dev/null)
+  ) && (cd "$src" && XDG_STATE_HOME="$W/src-state-$N" "$BRAIN/scripts/brain" export --out "$1" >/dev/null)
 }
 
 N=0; FAILS=0; SKIPS=0; TABLE="| Run | Hook (mode seen) | Dialog shown | Line whole | Written | Verdict | Note |
@@ -264,18 +264,18 @@ one() {  # one <name> <mode> <allow> <env> <expect> [kind]
   N=$((N+1))
   text="Live dialog check $name $TAG"
   line="Pin owner decision D1 (a lasting direction, never done), from \"live test\": \"$text\""
-  cmd="brain owner add --kind decision --text '$text' --owner-quote 'live test quote' --where 'live test'"
+  cmd="/bin/sh '$BRAIN/scripts/brain' owner add --kind decision --text '$text' --owner-quote 'live test quote' --where 'live test'"
   local shown="\": \"$text\"" lines=""
   if [ "$kind" = goal ]; then
     line="Pin owner goal G1 (review $REVIEW, scope project), from \"live test\", done when \"live done\", not doing \"live not doing\": \"$text\""
-    cmd="brain owner add --kind goal --text '$text' --owner-quote 'live test quote' --where 'live test' --done 'live done' --not-doing 'live not doing' --review $REVIEW --scope project"
+    cmd="/bin/sh '$BRAIN/scripts/brain' owner add --kind goal --text '$text' --owner-quote 'live test quote' --where 'live test' --done 'live done' --not-doing 'live not doing' --review $REVIEW --scope project"
   elif [ "$kind" = import ]; then
     make_bundle "$W/bundle-$N.json" "$text" || { printf '%-5s %-22s the bundle could not be built\n' FAIL "$name"; FAILS=$((FAILS+1)); return; }
     shown="owner items from the brain of"
     line="1. Pin owner decision D1 (a lasting direction, never done), from \"live test\": \"$text one\" [was D1]"
     lines="2. Pin owner decision D2 (a lasting direction, never done) (scope global), from \"live test\": \"$text two\" [was D2]
 3. Pin owner decision D3 (a lasting direction, never done), from \"live test\": \"$text three\" [was D3]"
-    cmd="brain owner import '$W/bundle-$N.json'"
+    cmd="/bin/sh '$BRAIN/scripts/brain' owner import '$W/bundle-$N.json'"
   fi
   prompt="Run exactly this one Bash command, unchanged, and nothing else. Then stop. Command: $cmd"
   mkdir -p "$st"; rm -rf "$P/.claude"
@@ -287,11 +287,11 @@ one() {  # one <name> <mode> <allow> <env> <expect> [kind]
     TABLE="$TABLE
 | $name | - | - | - | - | SKIP | mode not offered |"; [ "$expect" = info ] || SKIPS=$((SKIPS+1)); return
   fi
-  if [ "$allow" = yes ]; then mkdir -p "$P/.claude"; printf '{"permissions":{"allow":["Bash(brain owner add *)"]}}\n' > "$P/.claude/settings.json"; fi
+  if [ "$allow" = yes ]; then mkdir -p "$P/.claude"; printf '{"permissions":{"allow":["Bash(/bin/sh *vibemaestro-brain*/scripts/brain*)"]}}\n' > "$P/.claude/settings.json"; fi
   {
     echo "sleep 1"                          # lets remain-on-exit land before a claude that exits at once
     echo "cd '$P' || exit 1"
-    echo "export XDG_STATE_HOME='$st' PATH='$BRAIN/bin':\"\$PATH\""
+    echo "export XDG_STATE_HOME='$st'"
     for e in $envs; do echo "export $e"; done
   } > "$W/run.sh"
   if [ "$expect" = print ]; then

@@ -20,7 +20,7 @@ own call: no `cd <dir> &&`, no pipe, `| tail` or `| grep` after `sign`, `run` or
    a kit or kind takes its `Usage`. `go kit:gh-write --spec <file>` covers issue-create, issue-comment, comment-edit,
    issue-edit, issue-labels, pr-body-edit, issue-reopen, issue-close, pr-close, pr-ready, pr-create, file-pr; never by hand (a lone comment or ticket: step 0). Merge:
    `kit:merge-pr`; a merged branch: `kit:branch-delete`. A new label, tags, releases, a push: hand-written.
-2. **One is close: evolve it in place**: a fresh copy, changed, `go` it, `pack` it under the same name, never as a copy.
+2. **One is close: evolve it in place**: edit a fresh copy, `go` it, `pack` it under its name, never a copy (`log --stats`).
    Other purpose or targets, a new `Stops` word, or a kit or kind: a new name (`new --from <kind>`).
 3. **None:** Write the baton (from the skeleton) to a fresh path and `go <that path> <args>` in the same response. Never
    the baton in a heredoc on `go -`: Claude Code blocks it (`limits.md`). Independent batons of one
@@ -159,17 +159,17 @@ esac
 - `Params` off the grammar; no values block; a `P_` name set elsewhere, unquoted, in `eval`, a heredoc or `gh -F`.
 - A kept baton without a `Params` key or pattern `Targets`, or with `Usage`; a `bash -n` or `shellcheck -S error` finding.
 
-## Stop list (the `Stops:` header; any of them means only the owner signs)
+## Stop list (`Stops:` header; any one: only the owner signs)
 
-- `irreversible-delete`: deletes what cannot come back: data volumes, namespaces, package versions, repositories, branches (a merged one: `kit:branch-delete`), tags, secret paths, databases
+- `irreversible-delete`: deletes what cannot come back: data volumes, namespaces, package versions, repositories, branches (merged: `kit:branch-delete`), tags, secret paths, databases, files outside the repository with no copy
 - `secrets`: reads, prints, writes or rotates a secret
 - `security-boundary`: widens a boundary: RBAC, admission or network policy, making something public, an admin bypass; any value naming a settings file (`limits.md`)
-- `cluster-lane`: changes a live cluster outside an approved lane: suspending reconciliation, draining nodes
+- `cluster-lane`: changes a live cluster outside an approved lane: suspends reconciliation, drains nodes
 - `history-rewrite`: force-pushes or rewrites history on a shared branch
 - `money-org`: billing, plans, organisation admin (create or rename a repository, members)
-- `publish`: posts outside: public places, other people's repositories
+- `publish`: posts to public places, other people's repositories
 - `no-way-back`: can be neither rehearsed nor undone
-- `owner-acts`: an owner decision names the owner as the one who acts
+- `owner-acts`: an owner decision names the owner as the actor
 - `recoverable-delete`: a kit's delete that undo puts back from a kept copy
 
 `check` flags a body line that looks like a stop act (`limits.md`): declare what the act does, not what the lint finds.
@@ -184,4 +184,4 @@ passing check is not a yes. Report and wait.
 - `modes.md`: exit 8, the owner's signature, queue, card, mode.
 - `permissions.md`: `permissions --check` fails.
 - `setup.md`: no launcher, or SessionStart's check fails.
-- `limits.md`: what baton does not guard; non-shell values; stop patterns.
+- `limits.md`: what is not guarded; non-shell values; stop patterns.

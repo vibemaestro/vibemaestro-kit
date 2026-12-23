@@ -99,7 +99,7 @@ assert b.get("description") and b.get("author", {}).get("name"), b
 dep = [{"name": "vibemaestro-sdlc", "version": ">=" + floor}] if sdlc else ["vibemaestro-sdlc"]
 assert b["dependencies"] == dep, b["dependencies"]
 PY
-[ -x "$BRAIN/bin/brain" ] && ok "brain ships an executable bin/brain" || bad "no executable bin/brain"
+[ -x "$BRAIN/scripts/brain" ] && ok "brain ships an executable scripts/brain" || bad "no executable scripts/brain"
 [ ! -e "$DEP/hooks" ] && ok "the fixture ships no hooks: its rules reach the session through the sdlc engine" || bad "the fixture has a hooks/ directory"
 [ "$NR" -ge 1 ] && [ "$NR" = "$(find "$DEP/rules" -type f | wc -l | tr -d ' ')" ] && ok "rules/ holds $NR rule files and nothing else" || bad "rules/ is empty or holds other files"
 F="$DEP/rules/$RULE"
@@ -287,7 +287,7 @@ brain_store_isolate "$BP/scripts/brain_store.py" "$TMP/brain-iso"
 eq "$(grep -c '^SUITE_PID = ' "$BP/scripts/brain_store.py")" 1 "[Y1] the installed brain is isolated from the machine: its ancestor walk stops at the suite's shell"
 eq "$(home_leaks "$BP/scripts" brain_store _ancestors)" "True []" "[Y2] the ancestors the brain sees from below the suite: at least one, none with a HOME outside the scratch tree"
 has "$(HOME=/ctl-real home_leaks "$BP/scripts" brain_store _ancestors)" "'/ctl-real'" "[Y3] control: a bash above the call that was started with another HOME is named, so [Y2] can see a leak"
-O=$(cd "$APP" && XDG_STATE_HOME="$TMP/state-e" "$BP/bin/brain" doctor 2>&1)
+O=$(cd "$APP" && XDG_STATE_HOME="$TMP/state-e" "$BP/scripts/brain" doctor 2>&1)
 has "$O" "the sensitive-value filter runs (clean 0, token 1)" "[E] the installed brain finds sdlc's filter through the registry"
 hasnt "$O" "was not found" "[E] instrument: no missing-filter line"
 

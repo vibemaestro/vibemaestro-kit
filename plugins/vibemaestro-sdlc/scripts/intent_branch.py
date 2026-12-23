@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -510,7 +511,10 @@ def link_request(doc, root, number, url):
     if rc == 0:
         err("request %s closes with issue #%d now (brain op link)" % (req, number))
     else:
-        err("request %s not linked to issue #%d: %s; run brain op link %s --closes %s" % (req, number, why, req, url))
+        cmd = os.path.join(os.path.dirname(brain), "brain")
+        cmd = cmd if os.path.isfile(cmd) else os.path.join(os.path.dirname(os.path.dirname(brain)), "bin", "brain")  # a brain before scripts/brain
+        err("request %s not linked to issue #%d: %s; run /bin/sh %s op link %s --closes %s"
+            % (req, number, why, shlex.quote(cmd.replace(os.sep, "/")), req, url))
 
 
 def report_issue_created(doc, root, number, url):

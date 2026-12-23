@@ -6,7 +6,8 @@
 #       PLUGIN_REQUIRE_CLAUDE=1 bash …   # thiếu `claude` thì ĐỎ (mặc định: SKIP kêu to)
 #
 # Phần tĩnh: mỗi skills/<tên>/SKILL.md có frontmatter name khớp thư mục, description kiểu "Use when:", và mọi
-# đường script trong skill trỏ tới file CÓ THẬT của plugin. Phần CLI (không cần login/model; CLAUDE_CONFIG_DIR +
+# đường script trong skill trỏ tới file CÓ THẬT của plugin; không frontmatter skill/agent/command, không name/description manifest
+# nào của mọi plugin marketplace liệt kê chứa thẻ dạng XML (phần 1b). Phần CLI (không cần login/model; CLAUDE_CONFIG_DIR +
 # HOME tạm, nguồn chép sang thư mục tạm): `validate` plugin + marketplace xanh, cài từ marketplace cục bộ, `details`
 # liệt kê đủ hook + tám skill.
 # =============================================================================
@@ -44,6 +45,73 @@ done
 printf 'x ${CLAUDE_PLUGIN_ROOT}/scripts/khong-co.py y\n' | grep -oE '\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_./-]+' | sed 's|^\${CLAUDE_PLUGIN_ROOT}/||' | { read -r r; [ ! -f "$PLUGIN/$r" ] && ok "đối chứng dụng cụ: ref tới file không tồn tại bị bắt" || bad "dụng cụ không bắt ref chết"; }
 N=$(cat "$PLUGIN"/skills/*/SKILL.md 2>/dev/null | grep -c '\${CLAUDE_PLUGIN_ROOT}/scripts/'); [ "$N" -gt 0 ] && ok "skill dùng \${CLAUDE_PLUGIN_ROOT}/scripts/… ($N chỗ)" || bad "skill không trỏ script nào của plugin"
 eq "$(find "$PLUGIN" -type l | wc -l | tr -d " ")" 0 "không symlink nào trong plugin"
+
+echo "== phần 1b: frontmatter không chứa thẻ dạng XML (kho plugin của tổ chức từ chối 'description cannot contain XML tags') =="
+# tag_files <gốc repo> — mỗi plugin marketplace liệt kê: mọi dòng frontmatter của skills/*/SKILL.md, agents/*.md, commands/**/*.md,
+# và name/description của plugin.json và marketplace; in đường dẫn (tương đối với gốc) của file có thẻ: `<` + chữ cái hoặc `/`, rồi `>`
+tag_files() {
+  python3 -I -B - "$1" <<'PY'
+import glob, json, os, re, sys
+root = sys.argv[1]
+TAG = re.compile(r"<[A-Za-z/][^>]*>")
+hits = set()
+def front(path):
+    lines = open(path, encoding="utf-8-sig").read().split("\n")
+    if lines[0].strip() != "---":
+        return []
+    for i, line in enumerate(lines[1:], 1):
+        if line.strip() == "---":
+            return lines[1:i]
+    return lines[1:]   # frontmatter không đóng: coi cả file là frontmatter
+def check_json(path, entries):
+    for e in entries:
+        if any(TAG.search(str(e.get(k, ""))) for k in ("name", "description")):
+            hits.add(os.path.relpath(path, root))
+mp_path = os.path.join(root, ".claude-plugin/marketplace.json")
+mp = json.load(open(mp_path, encoding="utf-8"))
+check_json(mp_path, [mp] + mp["plugins"])
+for p in mp["plugins"]:
+    src = p["source"]
+    if not (isinstance(src, str) and src.startswith("./") and os.path.isdir(os.path.join(root, src))):
+        sys.exit("tag_files: plugin %s: source %r is not a directory of this tree, cannot read it" % (p.get("name"), src))
+    base = os.path.normpath(os.path.join(root, src))
+    man = os.path.join(base, ".claude-plugin/plugin.json")
+    if os.path.isfile(man):
+        check_json(man, [json.load(open(man, encoding="utf-8"))])
+    for pat in ("skills/*/SKILL.md", "agents/*.md", "commands/**/*.md"):
+        for f in glob.glob(os.path.join(base, pat), recursive=True):
+            if any(TAG.search(l) for l in front(f)):
+                hits.add(os.path.relpath(f, root))
+print("\n".join(sorted(hits)))
+PY
+}
+O=$(tag_files "$SRC_ROOT"); rc=$?
+eq "$rc" 0 "tag_files đọc hết cây xuất bản: rc 0 (lỗi giữa chừng không được thành 'không thẻ')"
+eq "$O" "" "không frontmatter skill/agent/command, không name/description manifest nào của plugin xuất bản chứa thẻ dạng XML"
+# đối chứng dụng cụ: một cây dựng sẵn — thẻ trong description, thẻ đóng của agent, thẻ trong argument-hint của command và trong
+# description của manifest thì báo; thẻ chỉ ở thân, `->`, `a < b`, `<1>` thì không
+TG="$TMP/tags"; mkdir -p "$TG/.claude-plugin" "$TG/p/a/.claude-plugin" "$TG/p/a/skills/bad" "$TG/p/a/skills/ok" "$TG/p/a/agents" "$TG/p/a/commands/sub" "$TG/p/b/skills/s"
+printf '{"name":"m","description":"a -> b","plugins":[{"name":"a","source":"./p/a","description":"x"},{"name":"b","source":"./p/b","description":"y"}]}\n' > "$TG/.claude-plugin/marketplace.json"
+printf '{"name":"a","description":"a < b"}\n' > "$TG/p/a/.claude-plugin/plugin.json"
+printf -- '---\nname: bad\ndescription: "write kb/intent/<date>-<slug>.md"\n---\n' > "$TG/p/a/skills/bad/SKILL.md"
+printf -- '---\nname: ok\ndescription: "intent -> spec, a < b, <1> step"\n---\n\nkb/intent/<date>-<slug>.md\n' > "$TG/p/a/skills/ok/SKILL.md"
+printf -- '---\nname: r\ndescription: "ends </b> here"\n---\n' > "$TG/p/a/agents/r.md"
+printf -- '---\ndescription: "plain"\nargument-hint: "<issue>"\n---\n' > "$TG/p/a/commands/sub/c.md"
+printf -- '---\nname: s\ndescription: "plain"\n---\n' > "$TG/p/b/skills/s/SKILL.md"
+eq "$(capped tag_files "$TG")" "p/a/agents/r.md
+p/a/commands/sub/c.md
+p/a/skills/bad/SKILL.md" "đối chứng: thẻ trong description skill, thẻ đóng agent, thẻ trong argument-hint command thì báo; thân, '->', 'a < b', '<1>', plugin không có agents/commands thì không"
+printf '{"name":"b","description":"see <b>bold</b>"}\n' > "$TG/p/a/.claude-plugin/plugin.json"   # not a break: dựng đầu vào xấu cho ca âm
+printf -- '\357\273\277---\nname: <s>\ndescription: "plain"\n---\n' > "$TG/p/b/skills/s/SKILL.md"   # not a break: BOM + thẻ trong name
+eq "$(capped tag_files "$TG")" "p/a/.claude-plugin/plugin.json
+p/a/agents/r.md
+p/a/commands/sub/c.md
+p/a/skills/bad/SKILL.md
+p/b/skills/s/SKILL.md" "đối chứng: thẻ trong description của plugin.json, thẻ trong name của skill có BOM thì báo"
+printf '{"name":"m","plugins":[{"name":"g","source":{"source":"github","repo":"o/r"}}]}\n' > "$TG/.claude-plugin/marketplace.json"   # not a break: nguồn không đọc được
+O=$(capped tag_files "$TG" 2>&1); rc=$?
+[ "$rc" != 0 ] && ok "đối chứng: plugin có source không phải thư mục của cây → rc $rc, không im lặng xanh" || bad "source không đọc được mà rc 0"
+has "$O" "plugin g: source" "đối chứng: lỗi nêu tên plugin có source không đọc được"
 
 echo "== phần 2: CLI claude plugin (offline, không model) =="
 if ! command -v claude >/dev/null 2>&1; then

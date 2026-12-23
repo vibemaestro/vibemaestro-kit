@@ -20,10 +20,13 @@ user's state directory, never in a repository; where the owner has not chosen, a
 **The owner's window.** In mode auto a stop-list baton is signed `coordinator-auto` with no dialog while a window the owner
 pinned in the brain for this very session covers it (`brain owner add --kind window … --lower <word>…`, at most 24 hours):
 every Stops word is one it lowers, or the baton is a `kit:` it names, and none is excluded. `go`'s line then ends
-`— window W<n>`. Never under a window: `secrets`, `cluster-lane`, `irreversible-delete`, `history-rewrite`, `money-org`, the
-batons that change the machine's permissions, a call naming a Claude Code settings file, `security-boundary` of a baton that is
-not a `kit:`, an owner merge of a pull request that changes the signing floor (`WINDOW_FLOOR_PATHS`, anything under `.vibemaestro/`, an existing baton), `go --row`, `go --queue`, a sandbox
-session. The owner says "stop": run `brain op close W<n> --reason <why>` at once (no dialog), and every signature and run after
+`— window W<n>`. A window that names `kit:merge-pr` also lets `go kit:merge-pr` merge a pull request whose trust-layer changes
+a plan row could cover, with no plan row; a baton file the pull request adds, a baton whose Stops it changes, or a change on a path a row the pull request names
+marks `(signs again)` (a help to a pull request that names its row, not a guarantee), stays the owner's merge. Only the main session's own call is served: write the baton call alone in its Bash call, its words literal
+(no variable, pipe, `cd` or script around it); a subagent gets neither a window nor `go --row`. Never under a window: `security-boundary`, `irreversible-delete`, `no-way-back`,
+`history-rewrite`, `secrets`, `cluster-lane`, `money-org`, the owner merge (`kit:owner-merge`), the batons that change the
+machine's permissions, a call naming a Claude Code settings file, `go --row`, `go --queue`, a sandbox
+session. The owner says "stop": run `brain op close W<n> --reason <why>` at once (no dialog; `brain` is the brain command its session start names, `/bin/sh <brain plugin root>/scripts/brain`), and every signature and run after
 it waits for the owner again. An exit-8 card that says `window: not lowered: <why>` names why the live window did not cover the
 call: tell the owner, never widen the window yourself (a window is the owner's dialog).
 
@@ -33,13 +36,31 @@ regular file, root's and closed to group and other, under directories that are a
 machine's own user namespace; a file there that fails any of this is ignored with a `NOTE` in `permissions --check`. `mode`
 names where the mode came from, on stderr; a mode change in a sandbox stays refused, and names the policy when it set the mode.
 
-**Not chosen yet.** A fresh install has no mode file: with no machine policy it reads as manual, and the card of an exit 8 on a
-`Stops: none` baton says `Stop:     mode manual (not chosen yet)`. Ask the owner once (AskUserQuestion where the harness has it),
-with what each mode means:
-**auto**, recommended on a solo machine (the session signs a `Stops: none` baton; a stop-list baton still needs the owner), or
-**manual** (the owner signs every baton). Only right after the owner's own answer, the session runs the command the card's
-`Mode:` line names, `<launcher> mode <answer>`, alone in its Bash call: the plugin's hook opens the owner's dialog and writes
-the record the change needs, whatever the permission rules say, and the owner's click there sets it.
+**Not chosen yet.** A fresh install has no mode file: with no machine policy it reads as manual, `permissions --check` says
+`mode manual (from the default)`, and the card of an exit 8 on a `Stops: none` baton says `Stop:     mode manual (not chosen
+yet)`. Ask the owner once, at the end of the setup (skill `bootstrap`) or at that card, whichever comes first (never in a
+sandbox: whoever answers there is not the owner). This is the question, put in the owner's language with every part kept and
+no kit word added (AskUserQuestion where the harness has it):
+
+> When Claude has to change something outside this session (merge a pull request, publish, delete, change your settings), it
+> does it as one run that is checked and rehearsed first. Who approves the runs?
+>
+> - **auto (recommended):** Claude approves the ordinary ones itself and tells you what it did, for example merging a pull
+>   request whose checks are green. It still asks you before it deletes something for good, opens something up or takes
+>   another big risk, for example using a secret, making something public, rewriting shared history, billing, or deleting
+>   data, a repository or files of yours that have no copy. Claude is the one who says which kind a run is; a check catches
+>   common mistakes, not all of them.
+> - **manual:** you approve every run, the ordinary ones too.
+>
+> You can change this whenever you want.
+
+A `mode` file in the state directory with no `dialog` line holds a choice made with an older version: name it and ask only to
+confirm it, as the card does.
+
+Only right after the owner's own answer, the session runs `<launcher> mode <answer>` (the card's `Mode:` line names it), `auto`
+and `manual` alike, alone in its Bash call: the plugin's hook opens the owner's dialog and writes the record the change needs,
+whatever the permission rules say, and the owner's click there sets it. When the call is refused, say that the mode is still
+`manual` and why, and where the owner can set it: inside a `claude` session in a terminal.
 
 **A mode change is the owner's click.** `mode manual|auto` and `mode trust|untrust <remote>` change the mode only with a fresh
 record of the owner's dialog for that very command, in that session and directory, written by the plugin's hook; reading
@@ -137,15 +158,15 @@ one atomic move decides: the loser is refused and nothing runs.
 ### Runs under the owner's plan approval
 
 When the owner has signed a plan (`sign --by owner --approve`: one dialog for every row) and a row declares a run in its
-`Trust touches` cell (`run <kit:name or project:name> Stops: <words> [runs: <n>]`), run that baton with
+`Trust touches` cell (`run <kit:name or project:name> [<field>=<value>…] Stops: <words> [runs: <n>]`), run that baton with
 `go --row [<owner/repo>:]kb/plans/<file>.md#<row> <baton> [args…]` in place of `go`, from the directory the plan was signed from.
 Where `go` would stop at exit 8, the call runs with no dialog and its one line ends with its signer,
 `go: ok — <n> writes — <run log> — plan:<approval>/<row>/<n>`. The plan never answers for the owner: a baton that asks the
 owner for a value, a file or the passphrase asks as in any run, and its use stays taken whatever the run's result.
 
 Exit 8 names the first part that did not match: a baton no run touch of the row names, Stops wider than the touch's, a
-`SIGN_AGAIN_STOPS` word, a touch marked `(signs again)`, a `secrets` run outside `PLAN_SECRETS_KITS`, a `project:` baton not
-reviewed on origin's default branch, the touch's runs used up, the row dropped or the plan changed at its default branch, or no
+`SIGN_AGAIN_STOPS` word, a touch marked `(signs again)`, a `secrets` run outside `PLAN_SECRETS_KITS` (or a boundary run of `PLAN_BOUNDARY_KITS` whose touch is not its exact target, once), a target the run
+presents (its rehearse's one `TARGET <field>=<value>…` line) that is not the touch's, a `project:` baton not reviewed on origin's default branch, the touch's runs used up, the row dropped or the plan changed at its default branch, or no
 approval in force from this directory (expired, revoked, signed elsewhere). That call is then the owner's, as any exit 8: bring
 the card, or queue it. Never reword the call, or the baton, to make it match. `go --row` is exit 64 in a sandbox and for a
 `user:` baton, a session file, a `kind:` or stdin. `log --digest --plan <approval>` lists the runs and merges under an approval

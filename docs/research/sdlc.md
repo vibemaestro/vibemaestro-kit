@@ -10,11 +10,11 @@ measurement, at the end, asks what the plugin with its `kb/` gives when a reques
 
 ## Findings
 
-- **No measurable difference in cost per working task (0.76–1.25 under the scoring fixed before the last task ran).** That
-  is the ratio of cost per task whose hidden tests pass, with the plugin to without it, over two chains; the range holds 1.0.
-  Under the scoring as decided, without the plugin costs less per passing task: 1.01–1.25. That figure rests on a scoring
-  choice for the last task made after the results, which moves one run without the plugin from fail to pass, and, in the
-  first chain, on a single task: the plugin's run of the last task, which fails on a rule the task states. On the hidden tests' raw results, with no exclusion, the ratio is 1.01–1.41.
+- **About the same spend; no verdict on cost per working task.** The ratio of cost per task whose hidden tests pass, with
+  the plugin to without it, is 0.76–1.25 over two chains under the scoring fixed before the last task ran, 1.01–1.25 under the
+  scoring as decided, and 1.01–1.41 on the hidden tests' raw results. No verdict holds on any of them: every scoring turns on a
+  single pass per chain, the exclusions on the third to fifth tasks were set after those results, and the blind review was
+  never run on a case with a known answer. What stands is the spend, about equal in both arms, and no unit-suite regression.
 - **Cost, review and verdicts side by side:**
 
   | | chain 1, plugin | chain 1, without | chain 2, plugin | chain 2, without |
@@ -84,6 +84,7 @@ three are applied in both arms, and each was set after that task's own results, 
 
 ## What the measurements do not show
 
+- **The blind review has no known-case control.** No reviewer was first run on a change whose defects were known.
 - **Small samples.** Two chains per arm, one app, one area of it, one model. Under the scoring as decided, one pair of chains
   sits at a ratio of 1.01.
 - **Scoring rests on judgment.** Three of five tasks are scored with exclusions, and all but one of the exclusions were set
@@ -112,14 +113,16 @@ compared with the same model with neither?
 
 ### Findings
 
-- **With the plugin and its `kb/`, a higher score on four of five tasks and a tie on the fifth.** That meets the bar set
-  before the runs (at least four of five), narrowly: each task ran twice per arm, and two of the four wins rest on a single
-  run without the plugin. The plugin arm found the answer recorded only in `kb/` more often on three of the five tasks.
+- **With the plugin and its `kb/`, a higher score on four of five tasks and a tie on the fifth, but no verdict.** The bar set
+  before the runs was four of five; the reviewer behind the scores was never scored on a known answer, so meeting it is not
+  established. What holds without that reviewer: on the bug, the hidden tests pass in both plugin runs and in one of two runs
+  without it; the two facts recorded only in `kb/` (where the fee figure comes from, how the image is built) were given in all
+  four plugin runs and in none without it; and the plugin costs 3.53 times as much on the two control bugs.
 
   | Task | Where the answer is recorded | Score, plugin (run 1, run 2) | Score, without (run 1, run 2) | Cost units, plugin ÷ without |
   |---|---|---|---|---|
   | why idle characters stay on screen | the reason in a spec | 2, 2 of 3 | 1, 2 of 3 | 1.77 |
-  | where a fee figure comes from | a decision | 2, 1 of 3 | 0, 0 of 3 | 1.04 |
+  | where a fee figure comes from (the 125 in the README) | a decision | 2, 1 of 3 | 0, 0 of 3 | 1.04 |
   | add a feature an earlier spec rejected | the rejected option in a spec | 2, 2 of 6 | 4, 0 of 6 | 0.75 |
   | does a pushed tag build the image | the current-state map | 3, 2 of 3 | 0, 0 of 3 | 1.35 |
   | a bug known only by its symptom | a design case in a spec | 4, 4 of 4 | 4, 0 of 4 | 1.62 |
@@ -156,6 +159,8 @@ scored by hidden tests.
 
 ### What this measurement does not show
 
+- **The reviewer was never scored on a known answer,** so the judge points, and the four-of-five verdict built on them, are not
+  established; the machine-checked results above are.
 - **Small samples.** Two runs per arm and task, one app, one model. Two of the four wins (the idle rule and the bug) each
   rest on a single run without the plugin; with either one a tie, the bar would not be met.
 - **Chosen tasks.** One person picked them from a `kb/` they had read; the search proves the answer is absent from the public

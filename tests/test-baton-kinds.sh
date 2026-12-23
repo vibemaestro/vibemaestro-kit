@@ -18,6 +18,11 @@
 #   [G] ci-rerun-failed: over a fake gh (tests/fixtures/baton_kinds_gh.py); record, rerun, the next attempt; undo cancels it
 #   [C] kind:<name>: install-file, settings-merge and ci-rerun-failed run with no script written; other names rc 64;
 #       the binding names the kinds directory; a link on a predictable temp name is never written through
+#   [P] install-file writes only inside the project (the nearest directory up from the working directory that holds a .git,
+#       never a home or above): a directory beside it, a link or `..` out of it, a name that only shares its prefix or differs
+#       in case, no repository, a repository at HOME, git's location variables and a core.worktree pointing out are refused;
+#       so are a .mcp.json in it and the vibemaestro config directory, even inside a repository; a checkout under
+#       .claude/worktrees is a project like another
 #   [A] a value naming a Claude Code settings file (an argument or a Param, any spelling) makes a Stops: none call the owner's;
 #       look-alikes stay none; a pending coordinator-auto signature is refused at run; kind:settings-merge reads as before
 #   [D] the repo-wide grep for Bash that embeds Python prints 0 once `templates/baton-kinds/` is a recorded exception
@@ -146,7 +151,7 @@ fam_kinds_new() {
 
 fam_kind_install() {
   local P=$1 W f src dir dm
-  ST="$(fresh)/state"; W=$(fresh); f=$(kind_in "$P" "$W" install-file)
+  ST="$(fresh)/state"; W=$(fresh); git_ init -q "$W"; f=$(kind_in "$P" "$W" install-file)
   src="$W/tool.sh"; printf '#!/bin/sh\necho tool\n' > "$src"; dir="$W/ro"; mkdir -p "$dir"; chmod 555 "$dir"
   dm=$(mode_of "$dir")   # 555, or 2555 where new directories inherit setgid (a CI runner): the mode read before is the reference
   eq "$(bt "$P" "$W" rehearse "$f" "$src" "$dir")" 0 "[I] rehearse into a read-only directory: rc 0"
@@ -262,6 +267,28 @@ fam_kind_remove() {
   has "$(cat "$BT_OUT")" "REFUSE the settings must be a JSON object" "[S] …REFUSE, nothing written"
   eq "$(sha_of "$s")" "$before" "[S] …the settings are unchanged"
 }
+fam_kind_defaults() {
+  local P=$1 W f s r bad
+  ST="$(fresh)/state"; W=$(fresh); f=$(kind_in "$P" "$W" settings-merge)
+  s="$W/settings.json"; r="$W/rules.json"
+  printf '{\n  "model": "x"\n}\n' > "$s"
+  printf '{"defaults": {"bashOutputMaxChars": 10000}}\n' > "$r"
+  eq "$(bt "$P" "$W" rehearse "$f" "$s" "$r")" 0 "[S] defaults: rehearse rc 0"
+  has "$(cat "$BT_OUT")" 'PLAN merge allow +0, ask +0, deny +0, defaults +1 {"bashOutputMaxChars": 10000} into '"$s" \
+      "[S] …the plan names the key it adds with its value"
+  eq "$(sg "$P" "$W" "$f" "$s" "$r")/$(bt "$P" "$W" run "$f" "$s" "$r")" "0/0" "[S] …signed and run: rc 0"
+  eq "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["model"], d["bashOutputMaxChars"])' "$s")" \
+     "x 10000" "[S] …the absent key added, the rest kept"
+  printf '{\n  "bashOutputMaxChars": 20000\n}\n' > "$s"
+  eq "$(bt "$P" "$W" rehearse "$f" "$s" "$r")" 1 "[S] the key already there with another value: rehearse rc 1 (nothing to do)"
+  hasnt "$(cat "$BT_OUT")" "PLAN merge" "[S] …no merge planned: the value already there is kept"
+  for bad in '{"defaults": {"apiKeyHelper": "/bin/x"}}' '{"defaults": {"disableAllHooks": true}}' '{"defaults": {"theme": "dark"}}' \
+             '{"defaults": {"bashOutputMaxChars": [1]}}' '{"defaults": {"bashOutputMaxChars": null}}' '{"defaults": [1]}'; do
+    cp "$s" "$W/s.before"; printf '%s\n' "$bad" > "$r"
+    eq "$(bt "$P" "$W" rehearse "$f" "$s" "$r")/$(sha_of "$s")" "1/$(sha_of "$W/s.before")" "[S] defaults $bad: rehearse refuses, nothing written"
+    has "$(cat "$BT_OUT")" "whose keys are bashOutputMaxChars" "[S] …REFUSE names the keys the object takes"
+  done
+}
 # pk <path> — the path key the kind names a settings file's backup and record after
 pk() { printf '%s' "$1" | python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:16])'; }
 # nbackups <name> — the backups of the settings-merge copy <name> under the state's records
@@ -358,7 +385,7 @@ fam_kind_ci() {
 # go kind:<name>: no script written; the same checks as a session baton
 fam_kind_callable() {
   local P=$1 W src dir s r k cmd outside CP
-  ST="$(fresh)/state"; W=$(fresh); bt "$P" "$W" mode auto >/dev/null
+  ST="$(fresh)/state"; W=$(fresh); git_ init -q "$W"; bt "$P" "$W" mode auto >/dev/null
   src="$W/tool.sh"; printf '#!/bin/sh\necho tool\n' > "$src"; dir="$W/bin"; mkdir -p "$dir"
   for k in install-file settings-merge ci-rerun-failed; do
     eq "$(bt "$P" "$W" check "kind:$k")" 0 "[C] check kind:$k: rc 0"
@@ -404,7 +431,7 @@ fam_kind_callable() {
 # stale rules file
 fam_kind_review() {
   local P=$1 W f s r b d
-  ST="$(fresh)/state"; W=$(fresh); bt "$P" "$W" mode auto >/dev/null
+  ST="$(fresh)/state"; W=$(fresh); git_ init -q "$W"; bt "$P" "$W" mode auto >/dev/null
   printf 'x\n' > "$W/hook"
   for d in "$W/proj/.claude" "$W/repo/.git/hooks" "$ST/vibemaestro/baton/bin" "$HOME/.claude/plugins"; do
     mkdir -p "$d"
@@ -445,6 +472,60 @@ fam_kind_review() {
   printf '{"permissions": {}}\n' > "$W/t.json"
   eq "$(bt "$P" "$W" go kind:settings-merge "$W/t.json" "$r")" 1 "[V] go kind:settings-merge with a rules file written 600 s ago: rc 1"
   has "$(cat "$BT_OUT")" "the input file $r was last written" "[V] …it names the rules file"
+}
+
+# [P] the project is the git top level of the working directory, never HOME or above; a write outside it is a baton of its own
+fam_kind_project() {
+  local P=$1 W O1 O2 O3 O4 O5 O6 C d K UP
+  ST="$(fresh)/state"; W=$(fresh); O1=$(fresh); O2=$(fresh); O3=$(fresh); O4=$(fresh); O5=$(fresh); O6=$(fresh); git_ init -q "$W"
+  bt "$P" "$W" mode auto >/dev/null
+  printf 'x\n' > "$W/tool"; mkdir -p "$W/sub" "$W/src" "$W/src2" "${W}2"; ln -s "$O2" "$W/out"
+  eq "$(bt "$P" "$W" go kind:install-file "$W/tool" "$W/sub")" 0 "[P] control: install-file into a directory of the project: rc 0"
+  for d in "$O1" "$W/out" "$W/sub/../../${O3##*/}" "${W}2"; do      # beside it, a link out, `..` out, a shared prefix
+    eq "$(bt "$P" "$W" go kind:install-file "$W/tool" "$d")" 1 "[P] install-file into ${d#"$TMP"/} from the project: rc 1"
+    has "$(cat "$BT_OUT")" "is outside the project directory" "[P] …refused as outside the project"
+    has "$(cat "$BT_OUT")" "a baton of its own with Stops: security-boundary" "[P] …the refusal names a baton of its own"
+  done
+  [ ! -e "$O1/tool" ] && [ ! -e "$O2/tool" ] && [ ! -e "$O3/tool" ] && [ ! -e "${W}2/tool" ] && ok "[P] …nothing written outside" \
+    || bad "[P] …nothing written outside"
+  eq "$(GIT_CEILING_DIRECTORIES="$TMP" bt "$P" "$O4" go kind:install-file "$W/tool" "$O4")" 1 "[P] install-file from a directory in no repository: rc 1"
+  has "$(cat "$BT_OUT")" "is outside the project directory" "[P] …refused as outside the project"
+  git_ init -q "$HOME"; mkdir -p "$HOME/d"
+  eq "$(bt "$P" "$HOME" go kind:install-file "$W/tool" "$HOME/d")" 1 "[P] install-file in a repository whose top level is HOME (a dotfiles one): rc 1"
+  [ ! -e "$HOME/d/tool" ] && ok "[P] …nothing written in HOME" || bad "[P] …nothing written in HOME"
+  rm -rf "$HOME/.git" "$HOME/d"
+  printf '{}\n' > "$W/src/.mcp.json"; printf '{}\n' > "$W/src2/.MCP.JSON"
+  eq "$(bt "$P" "$W" go kind:install-file "$W/src/.mcp.json" "$W")" 1 "[P] install-file of .mcp.json into the project's root: rc 1"
+  has "$(cat "$BT_OUT")" "is .mcp.json, the project's MCP servers" "[P] …the refusal names .mcp.json"
+  eq "$(bt "$P" "$W" go kind:install-file "$W/src2/.MCP.JSON" "$W/sub")" 1 "[P] install-file of .MCP.JSON into a directory of the project: rc 1"
+  [ ! -e "$W/.mcp.json" ] && [ ! -e "$W/sub/.MCP.JSON" ] && ok "[P] …no .mcp.json written" || bad "[P] …no .mcp.json written"
+  git_ -C "$W" config core.worktree "$O5"
+  eq "$(bt "$P" "$W" go kind:install-file "$W/tool" "$O5")" 1 "[P] a core.worktree pointing out of the project does not move it: rc 1"
+  git_ -C "$W" config --unset core.worktree
+  eq "$(GIT_DIR="$W/.git" GIT_WORK_TREE="$O6" bt "$P" "$W" go kind:install-file "$W/tool" "$O6")" 1 \
+    "[P] GIT_DIR and GIT_WORK_TREE pointing out of the project do not move it: rc 1"
+  [ ! -e "$O5/tool" ] && [ ! -e "$O6/tool" ] && ok "[P] …nothing written there" || bad "[P] …nothing written there"
+  UP="${W%/*}/$(printf '%s' "${W##*/}" | tr '[:lower:]' '[:upper:]')"; mkdir -p "$UP"
+  if [ "$W" -ef "$UP" ]; then ok "[P] (a case-insensitive disk: PROJ is the project itself)"
+  else eq "$(bt "$P" "$W" go kind:install-file "$W/tool" "$UP")" 1 "[P] install-file into a directory whose name differs from the project's only in case: rc 1"; fi
+  K="$W/.claude/worktrees/k"; mkdir -p "$K/bin"; git_ init -q "$K"
+  eq "$(bt "$P" "$K" go kind:install-file "$W/tool" "$K/bin")" 0 "[P] a checkout under .claude/worktrees is a project: install into its bin: rc 0"
+  mkdir -p "$W/sub3"
+  eq "$(bt "$P" "$K" go kind:install-file "$W/tool" "$W/sub3")" 1 "[P] …and the repository around it is outside: rc 1"
+  mkdir -p "$W/.claude/hooks"; git_ init -q "$W/.claude"
+  eq "$(bt "$P" "$W/.claude" go kind:install-file "$W/tool" "$W/.claude/hooks")" 1 "[P] a .git planted in .claude makes no project there: rc 1"
+  : > "$W/.git/hooks/.git"
+  eq "$(bt "$P" "$W/.git/hooks" go kind:install-file "$W/tool" "$W/.git/hooks")" 1 "[P] …nor one planted in .git/hooks: rc 1"
+  [ ! -e "$W/.claude/hooks/tool" ] && [ ! -e "$W/.git/hooks/tool" ] && ok "[P] …nothing written there" || bad "[P] …nothing written there"
+  rm -rf "$W/.claude/.git" "$W/.git/hooks/.git"
+  X=$(fresh); git_ init -q "$X"; mkdir -p "$X/vibemaestro"
+  eq "$(XDG_CONFIG_HOME="$X" bt "$P" "$X" go kind:install-file "$W/tool" "$X/vibemaestro")" 1 \
+    "[P] install-file into \$XDG_CONFIG_HOME/vibemaestro inside a repository: rc 1"
+  C="$HOME/.config"; mkdir -p "$C/vibemaestro" "$C/other"; git_ init -q "$C"
+  eq "$(bt "$P" "$C" go kind:install-file "$W/tool" "$C/other")" 0 "[P] control: a repository at ~/.config installs into ~/.config/other: rc 0"
+  eq "$(bt "$P" "$C" go kind:install-file "$W/tool" "$C/vibemaestro")" 1 "[P] install-file into ~/.config/vibemaestro inside that repository: rc 1"
+  [ ! -e "$C/vibemaestro/tool" ] && ok "[P] …nothing written into the config directory" || bad "[P] …nothing written into the config directory"
+  chmod -R u+w "$C"; rm -rf "$C"
 }
 
 # probe <plugin> <dir> <script> <args…> — sign --by coordinator-auto with a seal that never matches: a call whose value names a
@@ -574,7 +655,7 @@ fam_y() {
   has "$(HOME=/ctl-real home_leaks "$P/scripts" baton ancestors)" "'/ctl-real'" "[Y3] control: a bash above the call that was started with another HOME is named, so [Y2] can see a leak"
 }
 
-FAMILIES="fam_y fam_d5 fam_kinds_new fam_kind_install fam_kind_settings fam_kind_remove fam_kind_remote fam_kind_kubectl fam_kind_ci fam_kind_callable fam_kind_review fam_kind_value"
+FAMILIES="fam_y fam_d5 fam_kinds_new fam_kind_install fam_kind_settings fam_kind_remove fam_kind_defaults fam_kind_remote fam_kind_kubectl fam_kind_ci fam_kind_callable fam_kind_review fam_kind_project fam_kind_value"
 echo "== the real plugin =="
 REAL="$TMP/real"; mk_plugin_copy "$REAL"
 for fam in $FAMILIES; do echo "-- $fam"; "$fam" "$REAL"; done

@@ -370,7 +370,7 @@ case_parent_guards() {
   br op held '[S01]' --pointer kb/a.md; c_rc 1 "[p] S014 gives no S01"
   if [ "${OS:-}" != Windows_NT ]; then
     rm -f "$PAR/CLAUDE.md"; mkfifo "$PAR/CLAUDE.md"
-    OUT=$(CLAUDE_CODE_SESSION_ID="$SID" PLANT_CAP_SECS=20 capped "$BROOT/bin/brain" op held '[S07]' --pointer kb/a.md 2>&1); RC=$?
+    OUT=$(CLAUDE_CODE_SESSION_ID="$SID" PLANT_CAP_SECS=20 capped "$BROOT/scripts/brain" op held '[S07]' --pointer kb/a.md 2>&1); RC=$?
     c_eq "$RC|$OUT" "1|brain: [S07] $NOTLIVE" "[p] a FIFO as the parent file: never waited on, no code"
     OUT=$(PLANT_CAP_SECS=20 capped card 2>&1); c_has "$OUT" "SOUL file ../CLAUDE.md cannot be read (not a regular file)" "[p] …the card says so"
     rm -f "$PAR/CLAUDE.md"
@@ -384,7 +384,9 @@ case_parent_guards() {
   br op held '[S07]' --pointer kb/a.md; c_rc 1 "[p] no parent file: no code"
   np; seed D1@1; conf '{"soul_file": "\ud800/SOUL.md"}'
   br op held '[S07]' --pointer kb/a.md; c_rc 0 "[p] a directory the file system cannot encode: not a parent, held by hand as today"
-  c_has "$(card)" "cannot be read (UnicodeEncodeError)" "[p] …the card says so, as today"
+  # Windows names files in UTF-16, which holds a lone surrogate: the path encodes, and the read finds no file there
+  local enc=UnicodeEncodeError; [ "${OS:-}" = Windows_NT ] && enc=FileNotFoundError
+  c_has "$(card)" "cannot be read ($enc)" "[p] …the card says so, as today"
 }
 
 echo "== cases =="

@@ -32,7 +32,8 @@ def main():
     if not isinstance(inp, dict):
         return 0
     cmd = str((inp.get("tool_input") or {}).get("command") or "") if isinstance(inp.get("tool_input"), dict) else ""
-    if not (("sign" in cmd and "owner" in cmd) or MODE_WORDS.search(cmd)):   # the command only, not cwd or transcript_path
+    # the command only, not cwd or transcript_path; any baton call: the main session's own leaves its record (main_typed)
+    if not ("baton" in cmd or ("sign" in cmd and "owner" in cmd) or MODE_WORDS.search(cmd)):
         try:
             if not os.listdir(asked_dir()):
                 return 0

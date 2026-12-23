@@ -69,7 +69,7 @@ fam_app() {
   for f in kb/README.md kb/current-state.md kb/intent/.gitkeep kb/specs/.gitkeep kb/plans/.gitkeep kb/decisions/.gitkeep .vibemaestro/sdlc.json .vibemaestro/rules/README.md .vibemaestro/rules/example.instructions.md; do
     [ -f "$R/$f" ] && ok "[a] written: $f" || bad "[a] missing: $f"
   done
-  printf '{"schema":1,"language":"en","rules":{"dirs":[".vibemaestro/rules"]},"current_state":{"template":"ledger"},"merge":{"deny_globs":[".github/workflows/**",".vibemaestro/*",".vibemaestro/gates/**",".vibemaestro/rules/**","**/*secret*"]}}\n' > "$TMP/app-expect.json"
+  printf '{"schema":1,"language":"en","rules":{"dirs":[".vibemaestro/rules"]},"current_state":{"template":"ledger"},"merge":{"deny_globs":[".github/workflows/**",".vibemaestro/*",".vibemaestro/gates/**",".vibemaestro/rules/**","**/*secret*",".claude/**",".mcp.json"]}}\n' > "$TMP/app-expect.json"
   jeq "$R/.vibemaestro/sdlc.json" "$TMP/app-expect.json" && ok "[a] the config holds schema, the scaffold keys and nothing else (not a copy of the defaults)" || bad "[a] the config differs from the scaffold keys: $(cat "$R/.vibemaestro/sdlc.json")"
   has "$(cat "$R/.vibemaestro/rules/example.instructions.md")" "status: example" "[a] the example rule is status: example"
   eq "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import rules; print(len(rules.load_dir(sys.argv[2], rules.RULE_SUFFIX)))' "$PLX/scripts" "$R/.vibemaestro/rules")" 0 "[a] …so the engine delivers none of the files of the directory"

@@ -7,6 +7,7 @@ One line per check: `ok\t<label>` or `FAIL\t<label>`. Families:
   decide    synthetic facts: what counts as review and E2E evidence, pinned to the head, stale, carried over, ignored
   exempt    synthetic facts: evidence.exempt, the App's one-line image bump under named paths, and each condition that refuses it
   carry     real git repositories: a pure merge of the base keeps the patch-id, a PR-side change after the evidence does not
+  rounds    synthetic facts and real git: the round count and its cap of 3, the round-3 reason, the one fix check after round 3
   workflow  the template: the jobs' `if` evaluated per event (tests/fixtures/gh_expr.py), the re-run job's fences
 """
 import os
@@ -42,10 +43,14 @@ def cfg_of(E, data):
 N = [0]
 
 
-def c(body, assoc="MEMBER", t=None, author="alice", author_type="User", app=None):
-    N[0] += 1
-    return {"url": "https://example.invalid/c/%d" % N[0], "author": author, "association": assoc, "body": body,
-            "created_at": t or "2026-10-20T10:%02d:00Z" % N[0], "id": N[0], "author_type": author_type, "app": app}
+def c(body, assoc="MEMBER", t=None, author="alice", author_type="User", app=None, u=None):
+    """A comment; `u` is its updated_at (the API's own field), absent when not given."""
+    N[0] += 1                   # the time is minutes and seconds of the count, so it sorts as text past 99 comments
+    d = {"url": "https://example.invalid/c/%d" % N[0], "author": author, "association": assoc, "body": body,
+         "created_at": t or "2026-10-20T10:%02d:%02dZ" % divmod(N[0], 60), "id": N[0], "author_type": author_type, "app": app}
+    if u:
+        d["updated_at"] = d["created_at"] if u == "same" else u
+    return d
 
 
 def bot(body, slug="acme-ai", author=None, app=None):
@@ -146,6 +151,387 @@ def fam_decide(plugin, scratch):
     prefixed = cfg_of(E, {"tokens": {"round_comment_prefix": "Vòng:"}})
     case("the prefix comes from the config", 0, "review ok", prefixed, [c("Vòng: %s — review round 1" % H)])
     case("…and the default prefix no longer counts", 1, "no AI-review comment", prefixed, [c(rev % H)])
+
+
+def fam_rounds(plugin, scratch):
+    E = gate(plugin)
+    plain = cfg_of(E, {})
+    o1, o2, o3 = "1" * 40, "2" * 40, "3" * 40
+    rv = "SHA: %s — review round %d (fresh-context Opus)"
+    reach = "; reach: a person of the repo, git push, the PR branch the gate reads"
+    why = "\nRound 2 defect: the guard accepts an empty list as green" + reach
+    fx = "SHA: %s — fix check of round 3"
+    cap = lambda n, reason: "✗ round-cap: rounds=%d cap=3 head=%s (%s)" % (n, H, reason)          # noqa: E731
+    stop = lambda reason: "✗ round-stop: rounds=3 cap=3 head=%s (%s)" % (H, reason)               # noqa: E731
+    hint = "reach: <who writes the input, with what, through which entry>"
+    no4, noreason = "no round 4: the cap is 3", "round 3 names no defect of round 2: add a line \"Round 2 defect: <what>; %s\"" % hint
+    noreach = "round 3 names no reached defect of round 2: add \"%s\" to the line \"Round 2 defect: <what>\"" % hint
+    bare = ("the fix check names a defect with no reach: the reviewer deletes it and posts a new one whose line adds \"reach: …\", or "
+            "whose verdict is \"Fix check: pass\" with the finding as a hardening note")
+    missing = lambda reason: "✗ reach-missing: rounds=3 cap=3 head=%s (%s)" % (H, reason)          # noqa: E731
+
+    def case(label, want_rc, needles, comments, absent=(), **kw):
+        rc, out = run(E, plain, comments, **kw)
+        lines = out.split("\n")
+        good = rc == want_rc and all(n in lines for n in needles) and not any(a in out for a in absent)
+        say(good, "[R] %s: rc %d, lines %r (%s)" % (label, want_rc, needles, out.replace("\n", " | ")[:300]))
+
+    case("one round on the head", 0, ["rounds ok: rounds=1 cap=3"], [c(rv % (H, 1))])
+    case("no round at all: rounds=0, the review is red as before", 1, ["rounds ok: rounds=0 cap=3"], [])
+    case("two rounds, the second on the head", 0, ["rounds ok: rounds=2 cap=3"], [c(rv % (o1, 1)), c(rv % (H, 2))])
+    case("three rounds, the third names the defect of round 2", 0, ["rounds ok: rounds=3 cap=3"],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + why)])
+    case("three rounds, the third names no defect", 1, [cap(3, noreason)], [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3))],
+         absent=("rounds ok",))
+    case("…the round-3 reason in Vietnamese (NFD typed) counts", 0, ["rounds ok: rounds=3 cap=3"],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)),
+          c(rv % (H, 3) + "\n" + __import__("unicodedata").normalize("NFD", "Lỗi vòng 2: the guard accepts an empty list; tầm với: người của repo, git push, nhánh PR"))])
+    case("…a reason under 15 visible characters does not", 1, [cap(3, noreason)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: typo" + reach)])
+    case("…zero-width spaces are no reason", 1, [cap(3, noreason)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: " + "\u200b" * 20)])
+    case("…a reason only inside a fence does not count", 1, [cap(3, noreason)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\n```" + why + "\n```")])
+    case("…nor inside an HTML comment", 1, [cap(3, noreason)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\n<!--" + why + " -->")])
+    case("four rounds, each naming a reason", 1, [cap(4, no4)],
+         [c(rv % (o1, 1) + why), c(rv % (o2, 2) + why), c(rv % (o3, 3) + why), c(rv % (H, 4) + why)])
+    case("the number written is not the count: four comments all saying round 1", 1, [cap(4, no4)],
+         [c(rv % (o1, 1)), c(rv % (o2, 1)), c(rv % (o3, 1) + why), c(rv % (H, 1))])
+    case("…a first comment saying round 3 is round 1", 0, ["rounds ok: rounds=1 cap=3"], [c(rv % (H, 3))])
+    case("an outside commenter's rounds are not counted", 0, ["rounds ok: rounds=2 cap=3"],
+         [c(rv % (o1, 1)), c(rv % (o2, 2), assoc="NONE", author="mallory"), c(rv % (o3, 3), assoc="CONTRIBUTOR"),
+          c(rv % (H, 2))])
+    three = [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (o3, 3) + why)]
+    case("one fix check after round 3, a pass, on the head", 0, ["rounds ok: rounds=3 cap=3 fix-check=1"],
+         three + [c(fx % H + "\nFix check: pass")])
+    case("…its review line names the fix check", 0, ["review ok: https://example.invalid/c/%d pins the head %s" % (N[0] + 4, H)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (o3, 3) + why), c(fx % H + "\nFix check: pass")])
+    case("…in Vietnamese", 0, ["rounds ok: rounds=3 cap=3 fix-check=1"], three + [c(fx % H + "\nKiểm sửa: đạt")])
+    case("…carried over a pure merge of the base", 0, ["rounds ok: rounds=3 cap=3 fix-check=1"],
+         three + [c(fx % OLD + "\nFix check: pass")], carry={OLD: ("p" * 40, "")})
+    case("a second fix check", 1, [stop("a second fix check: the PR stops for the coordinator")],
+         three + [c(fx % o1 + "\nFix check: pass"), c(fx % H + "\nFix check: pass")], absent=("rounds ok",))
+    case("a fix check that found a defect", 1, [stop("the fix check found a defect: the PR stops for the coordinator")],
+         three + [c(fx % H + "\nFix check: defect: the empty list still passes" + reach)])
+    case("…in Vietnamese", 1, [stop("the fix check found a defect: the PR stops for the coordinator")],
+         three + [c(fx % H + "\nKiểm sửa: còn lỗi: danh sách rỗng vẫn qua; tầm với: người của repo, git push, nhánh PR")])
+    case("a fix check with no verdict line", 1, [stop("the fix check found a defect: the PR stops for the coordinator")],
+         three + [c(fx % H)])
+    case("a fix check with a pass and a defect", 1, [stop("the fix check found a defect: the PR stops for the coordinator")],
+         three + [c(fx % H + "\nFix check: pass\nFix check: defect: one more" + reach)])
+    case("a fix check whose verdict sits in a fence", 1, [stop("the fix check found a defect: the PR stops for the coordinator")],
+         three + [c(fx % H + "\n```\nFix check: pass\n```")])
+    case("a pass with words after it is a pass", 0, ["rounds ok: rounds=3 cap=3 fix-check=1"],
+         three + [c(fx % H + "\nFix check: pass — the new test is red on the base")])
+    case("…a word that only starts with pass is not", 1, [stop("the fix check found a defect: the PR stops for the coordinator")],
+         three + [c(fx % H + "\nFix check: passable")])
+    case("a short-SHA round, then the same round re-posted in full, is one round", 0, ["rounds ok: rounds=3 cap=3"],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H[:7], 3) + why), c(rv % (H, 3) + why)])
+    case("a short-SHA fix check, then the same in full, is one fix check", 0, ["rounds ok: rounds=3 cap=3 fix-check=1"],
+         three + [c(fx % H[:7] + "\nFix check: pass"), c(fx % H + "\nFix check: pass")])
+    case("…a short-SHA comment alone is still red, as before", 1, ["rounds ok: rounds=2 cap=3"],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H[:7], 3) + why)])
+    case("a reason of spaces only is no reason", 1, [cap(3, noreason)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: " + " " * 20)])
+    case("the round-3 reason in Vietnamese, precomposed", 0, ["rounds ok: rounds=3 cap=3"],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nLỗi vòng 2: danh sách rỗng vẫn qua cổng; tầm với: người của repo, git push")])
+    t = "2026-12-03T10:00:00Z"
+    early, mid, late = c(rv % (H, 3) + why, t=t), c(rv % (o1, 1), t=t), c(rv % (o2, 2), t=t)     # ids in this order
+    case("same posting time: the lower id is the earlier round, not the list order", 1, [cap(3, noreason)], [mid, late, early])
+    rc, out = run(E, plain, [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (o3, 3))])
+    say(rc == 1 and "First delete the comment of round 3 and post a new one with the line \"Round 2 defect: <what>; %s\" (an edited "
+        "round comment is red)" % hint in out,
+        "[R] round 3 with no reason and no review on the head: the hint says to post it again with the reason, not to edit it (%s)" % out.replace("\n", " | ")[:300])
+    # the reach bar (rule before-ready item 9): a defect line opens round 3 or stops the PR only with its reach
+    case("round 3 names a defect of round 2 with no reach", 1, [cap(3, noreach)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: the guard accepts an empty list as green")],
+         absent=("rounds ok",))
+    case("…a reach of 14 visible characters is none", 1, [cap(3, noreach)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: the guard accepts an empty list; reach: " + "x" * 14)])
+    case("…a reach of 15 is one", 0, ["rounds ok: rounds=3 cap=3"],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: the guard accepts an empty list; reach: " + "x" * 15)])
+    case("…zero-width characters are no reach", 1, [cap(3, noreach)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: the guard accepts an empty list; reach: " + "\u200b" * 20)])
+    case("…a reach on its own line is not the defect line's", 1, [cap(3, noreach)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: the guard accepts an empty list as green\n" + reach[2:])])
+    case("…a reach only inside a fence does not count", 1, [cap(3, noreason)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\n```" + why + "\n```")])
+    case("…an upper-case REACH counts", 0, ["rounds ok: rounds=3 cap=3"],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + why.replace("reach:", "REACH:"))])
+    case("…a reach that quotes the label counts", 0, ["rounds ok: rounds=3 cap=3"],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: the guard accepts an empty list as green; reach: real "
+                                                "data: comment 'reach: x' on an older pull request")])
+    case("…a reach only inside an HTML comment on the defect line is none", 1, [cap(3, noreach)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: the guard accepts an empty list as green <!--" + reach + " -->")])
+    case("…the word outreach: is no reach marker", 1, [cap(3, noreach)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: the guard accepts an empty list; outreach: the docs team, a wiki")])
+    case("…reach: right after the label leaves no defect, whatever follows", 1, [cap(3, noreason)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: reach: a person of the repo, git push")])
+    case("…in Vietnamese with a bare defect", 1, [cap(3, noreach)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nLỗi vòng 2: danh sách rỗng vẫn qua cổng")])
+    nr = three + [c(fx % H + "\nFix check: defect: the empty list still passes")]
+    case("a fix check naming a defect with no reach stops nothing", 1, [missing(bare)], nr, absent=("round-stop", "rounds ok"))
+    case("…in Vietnamese", 1, [missing(bare)], three + [c(fx % H + "\nKiểm sửa: còn lỗi: danh sách rỗng vẫn qua")])
+    case("…beside a pass", 1, [missing(bare)], three + [c(fx % H + "\nFix check: pass\nFix check: defect: one more case to cover")])
+    case("…the review part still holds the fix check as its comment", 1,
+         ["review ok: https://example.invalid/c/%d pins the head %s" % (N[0] + 1, H)], three + [c(fx % H + "\nFix check: defect: x")])
+    case("…a fix check whose reach quotes the label stops the PR", 1, [stop("the fix check found a defect: the PR stops for the coordinator")],
+         three + [c(fx % H + "\nFix check: defect: the empty list still passes; reach: real data: comment 'reach: x' on an older pull request")])
+    case("…but a reached defect beside a bare one stops the PR", 1, [stop("the fix check found a defect: the PR stops for the coordinator")],
+         three + [c(fx % H + "\nFix check: defect: one more case to cover\nFix check: defect: the empty list passes" + reach)])
+    case("…and a line that is neither pass nor defect stops it", 1, [stop("the fix check found a defect: the PR stops for the coordinator")],
+         three + [c(fx % H + "\nFix check: defect: one more case\nFix check: passable")])
+    case("round 3 and its fix check both with no reach: round-cap first", 1, [cap(3, noreach)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: the guard accepts an empty list as green"),
+          c(fx % H + "\nFix check: defect: the empty list still passes")], absent=("reach-missing",))
+    case("a pass with hardening notes after it is a pass", 0, ["rounds ok: rounds=3 cap=3 fix-check=1"],
+         three + [c(fx % H + "\nFix check: pass\nHardening: a FIFO named dify.json hangs the check; would be real if: an actor "
+                  "of the spec could make a FIFO under agents_root")])
+    case("the coordinator's hardening decision: a new fix check posted as a pass, never edited", 0, ["rounds ok: rounds=3 cap=3 fix-check=1"],
+         three + [c(fx % H + "\nFix check: pass\nReach decision: hardening: the agent's guard gives no tool that makes a symlink"
+                  "\nHardening: a cases file symlinked into thu/ is read")])
+    case("…the decision line beside a reached defect is not read: round-stop", 1,
+         [stop("the fix check found a defect: the PR stops for the coordinator")],
+         three + [c(fx % H + "\nFix check: defect: a symlinked cases file is read" + reach +
+                  "\nReach decision: hardening: the agent's guard gives no tool that makes a symlink")])
+    case("an outside commenter's reach is not counted", 1, [cap(3, noreach)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (H, 3) + "\nRound 2 defect: the guard accepts an empty list as green"),
+          c(rv % (H, 3) + why, assoc="NONE", author="mallory")])
+    # after round 1 or 2: the first fix check after the last round, when it passes, stands in for a review of the head; nothing stops
+    fx1, fx2 = "SHA: %s — fix check of round 1", "SHA: %s — fix check of round 2"
+    nxt = lambda n: "is not a first fix check after round %d with no fix check failing: round %d reviews the fix" % (n, n + 1)  # noqa: E731
+    one = [c(rv % (o1, 1))]
+    fc = c(fx1 % H + "\nFix check: pass")
+    case("a passing fix check after round 1 on the head: green, its comment the review", 0,
+         ["review ok: %s pins the head %s" % (fc["url"], H), "rounds ok: rounds=1 cap=3 fix-check=1"], one + [fc])
+    case("…after round 2", 0, ["rounds ok: rounds=2 cap=3 fix-check=1"], [c(rv % (o1, 1)), c(rv % (o2, 2)), c(fx2 % H + "\nFix check: pass")])
+    case("…carried over a pure merge of the base", 0, ["rounds ok: rounds=1 cap=3 fix-check=1"],
+         [c(rv % (o1, 1)), c(fx1 % OLD + "\nFix check: pass")], carry={OLD: ("p" * 40, "")})
+    one = [c(rv % (o1, 1))]
+    fc = c(fx1 % H + "\nFix check: defect: the empty list still passes" + reach)
+    case("a fix check after round 1 that finds a defect: no evidence, no stop, round 2 next", 1,
+         ["fix check ignored: %s %s" % (fc["url"], nxt(1)), "rounds ok: rounds=1 cap=3"], one + [fc], absent=("round-stop", "fix-check=1"))
+    two = [c(rv % (o1, 1)), c(rv % (o2, 2))]
+    fc = c(fx2 % H + "\nFix check: defect: the empty list still passes" + reach)
+    rc, out = run(E, plain, two + [fc])
+    say(rc == 1 and "fix check ignored: %s %s" % (fc["url"], nxt(2)) in out.split("\n") and "round-stop" not in out
+        and "naming the defect of round 2 it re-checks (or the one its fix check found)." in out and "Or, when" not in out,
+        "[R] a fix check after round 2 that finds a defect: round 3 next, its Round 2 defect line names that defect (%s)"
+        % out.replace("\n", " | ")[:300])
+    one = [c(rv % (o1, 1))]
+    bad, good = c(fx1 % o2 + "\nFix check: defect: the empty list still passes" + reach), c(fx1 % H + "\nFix check: pass")
+    case("a defect fix check, a fix, a passing second one: only the first counts, round 2 next", 1,
+         ["fix check ignored: %s %s" % (bad["url"], nxt(1)), "fix check ignored: %s %s" % (good["url"], nxt(1))], one + [bad, good],
+         absent=("fix-check=1", "round-stop"))
+    one = [c(rv % (o1, 1))]
+    good, bad = c(fx1 % H + "\nFix check: pass"), c(fx1 % H + "\nFix check: defect: the empty list still passes" + reach)
+    case("a passing fix check, then one on the same head that finds a defect: no evidence, round 2 next", 1,
+         ["fix check ignored: %s %s" % (good["url"], nxt(1)), "fix check ignored: %s %s" % (bad["url"], nxt(1)), "rounds ok: rounds=1 cap=3"],
+         one + [good, bad], absent=("fix-check=1", "review ok", "round-stop"))
+    one = [c(rv % (o1, 1))]
+    x = c(fx1 % H + "\nFix check: pass", u="2026-12-11T01:03:00Z")
+    case("a counted fix check after round 1, edited: red, naming it", 1,
+         ["✗ edited: %s (created %s, updated 2026-12-11T01:03:00Z): a round or fix-check comment is never edited; delete it and post a "
+          "new one (deleting one to hide a defect breaks rule before-ready item 9)" % (x["url"], x["created_at"]),
+          "rounds ok: rounds=1 cap=3 fix-check=1"], one + [x])
+    one = [c(rv % (o1, 1))]
+    first, second = c(fx1 % o2 + "\nFix check: pass"), c(fx1 % H + "\nFix check: pass")
+    rc, out = run(E, plain, one + [first, second])
+    say(rc == 1 and "fix check ignored: %s %s" % (second["url"], nxt(1)) in out.split("\n") and "pins %s" % o2 in out
+        and "Review the head again and post its round comment." in out and "Or, when" not in out and "round-stop" not in out,
+        "[R] a commit after a passing fix check: one fix check per round, the review is red, round 2 next (%s)"
+        % out.replace("\n", " | ")[:300])
+    one = [c(rv % (o1, 1))]
+    fc = c(fx1 % o1 + "\nFix check: pass")
+    case("a round posted after a fix check: the fix check comes before it", 0,
+         ["fix check ignored: %s comes before round 2" % fc["url"], "rounds ok: rounds=2 cap=3"], one + [fc, c(rv % (H, 2))],
+         absent=("fix-check=1",))
+    fc = c(fx1 % H + "\nFix check: pass")
+    case("a fix check with no round: no evidence, it never replaces round 1", 1,
+         ["fix check ignored: %s comes before round 1" % fc["url"], "rounds ok: rounds=0 cap=3"], [fc], absent=("review ok",))
+    case("a first line with both review and fix check is a round", 1, [cap(4, no4)],
+         three + [c("SHA: %s — review round 4, fix check" % H + why + "\nFix check: pass")])
+    case("a fix check pinned to an older head, then a commit: the review is red, the cap is spent", 1,
+         ["rounds ok: rounds=3 cap=3 fix-check=1"], three + [c(fx % o1 + "\nFix check: pass")])
+    rc, out = run(E, plain, three + [c(fx % o1 + "\nFix check: pass")])
+    say(rc == 1 and "the PR stops for the coordinator" in out and "The cap is spent" in out,
+        "[R] …and its review line says the cap is spent (%s)" % out.replace("\n", " | ")[:300])
+    rc, out = run(E, plain, [c(rv % (o1, 1)), c(rv % (o2, 2))])
+    want = ("Post round 3 on the head: first line \"SHA: %s — review round 3 (<model>)\" and a line \"Round 2 defect: <what>; %s\" "
+            "naming the defect of round 2 it re-checks (or the one its fix check found). Or, when the head only fixes what round 2 "
+            "found, one fix check: first line \"SHA: %s — fix check of round 2\"." % (H, hint, H))
+    say(rc == 1 and want in out, "[R] a head with no review after round 2 says what to post next: round 3 with its reason (%s)"
+        % out.replace("\n", " | ")[:300])
+    rc, out = run(E, plain, three)
+    want = ("Post one fix check on the head, not a round: first line \"SHA: %s — fix check of round 3\", then \"Fix check: pass\" or "
+            "\"Fix check: defect: <what>; %s\"" % (H, hint))
+    say(rc == 1 and want in out, "[R] a head with no review after round 3 says to post one fix check (%s)" % out.replace("\n", " | ")[:300])
+    rc, out = run(E, plain, [c(rv % (o1, 1))])
+    say(rc == 1 and "Review the head again and post its round comment. Or, when the head only fixes what round 1 found, one fix check: "
+        "first line \"SHA: %s — fix check of round 1\"." % H in out,
+        "[R] a head with no review after round 1 asks for round 2 or one fix check (%s)" % out.replace("\n", " | ")[:300])
+
+    # a round or fix-check comment edited after it was posted (GitHub's updated_at differs from its created_at) is red
+    later = "2026-12-11T01:03:00Z"
+    ed = lambda x: ("✗ edited: %s (created %s, updated %s): a round or fix-check comment is never edited; delete it and post a new one "   # noqa: E731
+                    "(deleting one to hide a defect breaks rule before-ready item 9)" % (x["url"], x["created_at"], later))
+    x = c(fx % H + "\nFix check: pass", u=later)
+    case("a defect fix check edited into a pass: red, naming it", 1, [ed(x), "rounds ok: rounds=3 cap=3 fix-check=1"], three + [x])
+    x = c(rv % (o3, 3) + why, u=later)
+    case("an edited round 3, the fix check on the head a pass: red", 1, [ed(x)],
+         [c(rv % (o1, 1)), c(rv % (o2, 2)), x, c(fx % H + "\nFix check: pass")])
+    x = c(rv % (o1, 1), u=later)
+    case("an edited round 1, a review counted for the cap: red", 1, [ed(x), "rounds ok: rounds=2 cap=3"], [x, c(rv % (H, 2))])
+    x = c(fx % o1 + "\nFix check: pass", u=later)
+    case("an edited fix check before round 3, ignored as evidence, is still red", 1, [ed(x)],
+         [c(rv % (o1, 1)), x, c(rv % (H, 2))])
+    case("updated_at equal to created_at is no edit: as today", 0, ["rounds ok: rounds=3 cap=3 fix-check=1"],
+         [c(rv % (o1, 1), u="same"), c(rv % (o2, 2), u="same"), c(rv % (o3, 3) + why, u="same"),
+          c(fx % H + "\nFix check: pass", u="same")], absent=("edited",))
+    case("an edited comment that is no round (no SHA pin) is not judged", 0, ["rounds ok: rounds=1 cap=3"],
+         [c("Thanks, looks good", u=later), c(rv % (H, 1))], absent=("edited",))
+    case("…nor an outsider's edited round, which is not counted", 0, ["rounds ok: rounds=1 cap=3"],
+         [c(rv % (o1, 1), assoc="NONE", author="mallory", u=later), c(rv % (H, 1))], absent=("✗ edited",))
+    case("…nor a short-SHA round, which counts for nothing", 0, ["rounds ok: rounds=1 cap=3"],
+         [c(rv % (H[:7], 1), u=later), c(rv % (H, 1))], absent=("✗ edited",))
+
+    # the fixed round-3 defect stays a round-stop, named so the owner may merge it through kit:owner-merge
+    dfx = "\nFix check: defect: the empty list still passes the gate" + reach
+    bad, good = c(fx % o1 + dfx), c(fx % H + "\nFix check: pass")
+    fixed = ("a fixed round-3 defect: the fix check %s found one at %s, the fix check %s passes the fix commit: the PR stops; the owner "
+             "may merge it through kit:owner-merge" % (bad["url"], o1, good["url"]))
+    case("a defect fix check, a fix commit, a passing fix check of it: round-stop naming the lane", 1, [stop(fixed)], three + [bad, good],
+         absent=("rounds ok", "a second fix check"))
+    lane, why_not = E.fixed_round3({"head": H, "comments": three + [bad, good]}, plain)
+    say(why_not is None and lane == {"defect": bad["url"], "what": "the empty list still passes the gate", "at": o1, "fix": H,
+                                     "passed": good["url"]},
+        "[R] …fixed_round3 names the defect, its words, the fix commit and the passing fix check (%r %r)" % (lane, why_not))
+    second = stop("a second fix check: the PR stops for the coordinator")
+    for label, chain, why_want in [
+            ("the passing fix check pins another commit than the head, not carried", [c(fx % o1 + dfx), c(fx % o3 + "\nFix check: pass")],
+             "the passing fix check https://example.invalid/c/%d pins %s, not the head %s, and no carry-over was read" % (N[0], o3, H)),
+            ("the defect and the pass on the same commit", [c(fx % H + dfx), c(fx % H + "\nFix check: pass")],
+             "the passing fix check pins the same commit %s as the defect: no fix commit" % H),
+            ("the second fix check finds a defect too", [c(fx % o1 + dfx), c(fx % H + dfx)],
+             "the second fix check https://example.invalid/c/%d is not a pass" % N[0]),
+            ("a pass, then a defect", [c(fx % o1 + "\nFix check: pass"), c(fx % H + dfx)],
+             "the first fix check https://example.invalid/c/%d names no reached defect" % (N[0] - 1)),
+            ("a defect with no reach first", [c(fx % o1 + "\nFix check: defect: the empty list still passes"), c(fx % H + "\nFix check: pass")],
+             "the first fix check https://example.invalid/c/%d names no reached defect" % (N[0] - 1)),
+            ("three fix checks", [c(fx % o1 + dfx), c(fx % o2 + "\nFix check: pass"), c(fx % H + "\nFix check: pass")],
+             "3 fix check(s) after round 3, not a defect then a pass"),
+            ("the fixed chain with the defect fix check edited", [c(fx % o1 + dfx, u=later), c(fx % H + "\nFix check: pass")],
+             "an edited round or fix-check comment: https://example.invalid/c/%d" % (N[0] - 1))]:
+        ch = three + chain
+        rc, out = run(E, plain, ch, carry={o2: ("p" * 40, "")})
+        lane, why_not = E.fixed_round3({"head": H, "comments": ch}, plain)
+        say(rc == 1 and second in out.split("\n") and "fixed round-3" not in out and lane is None and why_not == why_want,
+            "[R] %s: the plain round-stop, no lane (%s) (%s)" % (label, why_not, out.replace("\n", " | ")[:200]))
+    # a head that adds only clean merges of the base since the passing fix check (carried) keeps the lane; one that does not, loses it
+    ch = three + [bad, c(fx % o2 + "\nFix check: pass")]
+    rc, out = run(E, plain, ch, carry={o2: ("p" * 40, "")})
+    say(rc == 1 and "(a fixed round-3 defect: the fix check %s found one at %s, the fix check %s passes the fix commit: the PR stops; "
+        "the owner may merge it through kit:owner-merge)" % (bad["url"], o1, ch[-1]["url"]) in out and "a second fix check" not in out,
+        "[R] the passing fix check carried to the head (only merges of the base since): round-stop naming the lane (%s)"
+        % out.replace("\n", " | ")[:300])
+    lane, why_not = E.fixed_round3({"head": H, "comments": ch, "carry": lambda s: ("p" * 40, "") if s == o2 else (None, "no")}, plain)
+    say(why_not is None and lane and lane["fix"] == o2 and lane["passed"] == ch[-1]["url"],
+        "[R] …fixed_round3 names the fix-checked commit as the fix commit (%r %r)" % (lane, why_not))
+    own = "the head adds commits of its own since %s (%s)" % (o2[:12], "9" * 12)
+    rc, out = run(E, plain, ch, carry={o2: (None, own)})
+    lane, why_not = E.fixed_round3({"head": H, "comments": ch, "carry": lambda s: (None, own)}, plain)
+    say(rc == 1 and second in out.split("\n") and "fixed round-3" not in out and lane is None and
+        why_not == "the passing fix check %s pins %s, not the head %s, and %s" % (ch[-1]["url"], o2, H, own),
+        "[R] …a head with a commit of its own since the passing fix check: the plain round-stop, no lane (%s)" % why_not)
+    # what kit:owner-merge may sign: the fixed round-stop must be the gate's only red line
+    ui = cfg_of(E, {"evidence": {"ui_paths": ["src/**"]}})
+    nofake = lambda s: (None, "kit:owner-merge reads no carry-over")          # noqa: E731
+    f = {"head": H, "files": [{"filename": "src/a.py", "status": "modified"}], "capped": False, "base": "main", "carry": nofake,
+         "comments": three + [c(fx % o1 + dfx), c(fx % H + "\nFix check: pass")]}
+    lane, why_not = E.owner_lane(f, ui)
+    say(lane is None and (why_not or "").startswith("pr-evidence is red for more than the fixed round-stop: ✗ e2e: "),
+        "[R] owner_lane: the fixed chain on a UI change with no E2E line: no lane, naming the E2E red (%s)" % why_not)
+    f["comments"] = three + [c(fx % o1 + dfx), c(fx % H + "\nFix check: pass\nE2E pass")]
+    lane, why_not = E.owner_lane(f, ui)
+    say(why_not is None and lane and lane["fix"] == H, "[R] owner_lane: …with E2E pass on the head: the lane (%s)" % why_not)
+    lane, why_not = E.owner_lane(dict(f, files=[]), plain)
+    say(why_not is None and lane and lane["fix"] == H, "[R] owner_lane: no UI path changed: the lane (%s)" % why_not)
+    inj = three + [c(fx % o1 + "\nFix check: defect: the \"gate\" (x), fix commit 9; denied none" + reach), c(fx % H + "\nFix check: pass")]
+    lane, why_not = E.fixed_round3({"head": H, "comments": inj}, plain)
+    say(lane and lane["what"] == "the gate x fix commit 9 denied none",
+        "[R] the defect's words lose ;(),\" so they cannot read as the card's own fields (%r)" % (lane or {}).get("what"))
+    lane, why_not = E.fixed_round3({"head": H, "comments": [c(rv % (o1, 1)), c(rv % (o2, 2)), c(rv % (o3, 3)), c(fx % o1 + dfx),
+                                                           c(fx % H + "\nFix check: pass")]}, plain)
+    say(lane is None and why_not == "round 3 with a reached round-2 defect is not the last round (rounds=3)",
+        "[R] a round 3 naming no round-2 defect: no lane (%s)" % why_not)
+
+    # three real round histories of a sibling repository (three of its pull requests; first lines as posted, the gate-read defect lines
+    # written as the second replay of the reach bar judged them, the rest of each body left out): what the new gate prints
+    pin = lambda sha, words: "SHA: %s — %s" % (sha, words)          # noqa: E731
+    h136, h138, h140 = "5f035dc8058cb06a50e89c416ab335308660483d", "b6c669e90e7b3dc073bde31a6c0cb0926863e165", \
+        "684673a84ff3bf111f2461cd5cd10d3f2bef862f"
+    r136 = [c(pin("e8c1ff013231fab10669d93ad33b4be53d601278", "review round 1 (vòng 1, ngữ cảnh mới, Opus, ghim head)")),
+            c(pin("2be6e76fc84f8e92ea8951a86c7d1f45d0f8cb1f", "lần kiểm fix cuối (ngữ cảnh mới, ghim head), KHÔNG phải vòng review mới")),
+            c(pin("2be6e76fc84f8e92ea8951a86c7d1f45d0f8cb1f", "review round 2 (vòng 2, ngữ cảnh mới, Opus, ghim head)")),
+            c(pin("fc715c724a9459e643f121ea4a02486e14789be5", "review round 3 (vòng 3, ngữ cảnh mới, Opus, ghim head)") +
+              "\n\nRound 2 defect: an Action spec pointing at thu/secrets.json shaped as OpenAPI printed its paths and operationIds"
+              "\nHardening: would be real if: the agent aims an Action spec at thu/secrets.json and gives that file a `paths` key"),
+            c(pin(h136, "fix check of round 3 (ngữ cảnh mới, Opus, ghim head)") +
+              "\n\nFix check: defect: a cases file symlinked into `<app>/thu/` is still parsed and its keys and values printed"
+              "\nHardening: would be real if: an actor symlinks a cases file into thu/; the agent has no symlink tool")]
+    rc, lines = E.decide({"head": h136, "files": [], "capped": False, "base": "main", "comments": r136,
+                          "carry": lambda s: (None, "differ")}, plain)
+    say(rc == 1 and ("✗ round-cap: rounds=3 cap=3 head=%s (%s)" % (h136, noreach)) in lines and not any("round-stop" in x for x in lines),
+        "[R] history 136: round 3 had no reached defect of round 2, so the cap line, not the round-stop that opened a follow-up PR (%s)"
+        % " | ".join(lines)[:300])
+    r138 = [c(pin("dca34496852d3a7609d6cc7f56f2100ce8a60229", "review round 1 (vòng 1, ngữ cảnh mới, Opus, ghim head)")),
+            c(pin("303bcf5830a3436c90aaa44aab5f6059af49b98f", "review round 2 (vòng 2, ngữ cảnh mới, Opus, ghim head)")),
+            c(pin(h138, "review round 3 (vòng 3, vòng cuối, ngữ cảnh mới, Opus, ghim head)") +
+              "\n\nRound 2 defect: a file linked into the thu/ of another app whose project folder is linked out of agents_root was "
+              "opened and its values printed\nHardening: would be real if: a person links a file into another app's thu/")]
+    rc, lines = E.decide({"head": h138, "files": [], "capped": False, "base": "main", "comments": r138,
+                          "carry": lambda s: (None, "differ")}, plain)
+    say(rc == 1 and ("✗ round-cap: rounds=3 cap=3 head=%s (%s)" % (h138, noreach)) in lines,
+        "[R] history 138: round 3 had no reached defect of round 2: the cap line (%s)" % " | ".join(lines)[:300])
+    vong = cfg_of(E, {"commits": {"round_pattern": r"\b(?:round|vong)\s*(\d+)\b"}})       # that repository writes the round in Vietnamese
+    r140 = [c(pin("9ac5e71b203ccdd926e5d624892df1451159cb49", "review vòng 1 (ngữ cảnh mới, vai kẻ tấn công)")),
+            c(pin("50f06bf4dc792ae7d9661d7fa21a717807ffb84d", "review vòng 2 (ngữ cảnh mới, vai kẻ tấn công)")),
+            c(pin(h140, "review vòng 3 (vòng cuối, ngữ cảnh mới, vai kẻ tấn công)") +
+              "\n\nRound 2 defect: tên trần `kit` khớp dòng `- kit:deploy:` nên cỡ [ĐO] sai; reach: user, an own skill named like "
+              "an installed plugin (`kit` beside `kit:deploy`), Claude Code listing in the transcript"
+              "\nDefect (low, reached, a known limit): the legend counts files, not sessions; reach: user, command line, a session "
+              "file plus its subagent file, legend")]
+    rc, lines = E.decide({"head": h140, "files": [], "capped": False, "base": "main", "comments": r140,
+                          "carry": lambda s: (None, "differ")}, vong)
+    say(rc == 0 and "rounds ok: rounds=3 cap=3" in lines,
+        "[R] history 140: round 3 names a reached defect of round 2: within the cap, green (%s)" % " | ".join(lines)[:300])
+    r140[-1] = c(r140[-1]["body"].split("; reach:")[0])          # the same round 3 as posted, with no reach: not a break
+    rc, lines = E.decide({"head": h140, "files": [], "capped": False, "base": "main", "comments": r140,
+                          "carry": lambda s: (None, "differ")}, vong)
+    say(rc == 1 and ("✗ round-cap: rounds=3 cap=3 head=%s (%s)" % (h140, noreach)) in lines,
+        "[R] …the same round 3 with no reach: the cap line (%s)" % " | ".join(lines)[:300])
+
+    # real git: a fix commit after round 2 that fixes only what round 2 found still needs round 3 (a fix check there is ignored)
+    r = os.path.join(scratch, "rounds")
+    os.makedirs(r)
+    git(r, "init", "-q", "-b", "main")
+    commit(r, "README", "base\n", "base")
+    git(r, "checkout", "-q", "-b", "pr")
+    r1 = commit(r, "src/a.py", "def ok(xs):\n    return all(xs)\n", "feat: the check")
+    r2 = commit(r, "src/a.py", "def ok(xs):\n    return bool(xs) and all(xs)\n", "fix: round 1 defect")
+    fixed = commit(r, "tests/test_a.py", "assert not ok([])\n", "fix: round 2 defect, its test")
+    facts = {"head": fixed, "files": [], "capped": False, "base": "main", "carry": E.carry_fn(r, "main", fixed),
+             "comments": [c(rv % (r1, 1)), c(rv % (r2, 2))]}
+    fcheck = c(fx % fixed + "\nFix check: pass")
+    facts["comments"].append(fcheck)
+    rc, lines = E.decide(facts, plain)
+    say(rc == 0 and "rounds ok: rounds=2 cap=3 fix-check=1" in lines and "review ok: %s pins the head %s" % (fcheck["url"], fixed) in lines,
+        "[R] real git: the fix of round 2 with a passing fix check on its head is green (%s)" % " | ".join(lines)[:300])
+    facts["comments"].append(c(rv % (fixed, 3) + why))
+    rc, lines = E.decide(facts, plain)
+    say(rc == 0 and "rounds ok: rounds=3 cap=3" in lines and "fix check ignored: %s comes before round 3" % fcheck["url"] in lines,
+        "[R] real git: …round 3 with its reason posted after it is green, the fix check before it ignored (%s)" % " | ".join(lines)[:300])
 
 
 # the pair a gatekeeper App's promotion PR changes: kustomize images[].digest, 4-space indent (public image digests)

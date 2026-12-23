@@ -10,7 +10,8 @@
 #   [C] each refusal alone exits 1, is named, and is the only failed condition: closed, draft, head, conflict
 #   [K] checks: the latest run per check, superseded runs, pending, empty, skipped, another workflow, a status, the required
 #       floor (a path-skipped required check), accepted red steps (exact check, whole-word prefix, every failed step)
-#   [F] files: deny (also the config itself, so a PR cannot turn admin bypass on), brief, rename source, case, symlink,
+#   [F] files: deny (also the config itself, so a PR cannot turn admin bypass on; the sensitive allowlist whatever the globs),
+#       brief, rename source, case, symlink,
 #       submodule, a count that does not add up, a truncated tree
 #   [B] behind base: refused, printed, listed with --behind-ok, overlapping, unlisted; the compare API failing with a 5xx or a
 #       dropped connection is asked again (4 attempts) and, when it keeps failing, could not conclude and says transient; a 4xx is not
@@ -43,6 +44,11 @@
 #   [T] the kit baton through baton.py: check, rehearse = dry run, sign and run = one merge, a deny PR cannot be signed, a
 #       second run is refused, a merged PR read back as open is rc 5, an escape from batons/ is refused; a 502 on a merge that
 #       landed is run ok, and undo advises no revert for a merge at the signed head
+#   [W] a delegation window through the kit baton: a live window of the session's brain that names kit:merge-pr is an approval
+#       with no row for the changes a row may declare (a workflow, a baton the PR modifies), with no count; refused, FAIL touches
+#       and nothing merged: no window, one not naming kit:merge-pr, of another session, expired, ended before the run, a
+#       subagent's call, a sandbox, a baton file the PR adds or moves in, a change of the floor
+#   [D] the code digest: the files it hashes and, after each, every *.py of the package <name>_parts beside it, in path order
 # =============================================================================
 set -uo pipefail
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -194,6 +200,37 @@ fam_files() {
     alone "[F] a .claude-plugin path no deny glob names ($p)" deny "file=$p" -- --allow '**'
     has "$OUT" "denied: $p" "[F] …named"
   done
+  # Claude Code project settings, agents and the project MCP file are an owner merge in a repo on the skill's list, whatever the case
+  for p in .claude/settings.json .claude/agents/x.md .Claude/Settings.json .mcp.json; do
+    alone "[F] a Claude Code project file under the proposed deny globs ($p)" deny "file=$p" -- --allow '**'
+    has "$OUT" "denied: $p" "[F] …named"
+  done
+  # the allowlist of the sensitive-data gate (sensitive.allowlist at the base) widens that gate: denied whatever merge.deny_globs says
+  alone "[F] the default sensitive allowlist changed" deny file=.pr-sensitive-allow -- --allow '**'
+  has "$OUT" "denied: .pr-sensitive-allow" "[F] …named"
+  alone "[F] the sensitive allowlist in another case" deny file=.PR-Sensitive-Allow -- --allow '**'
+  alone "[F] the sensitive allowlist deleted" deny removed=.pr-sensitive-allow -- --allow '**'
+  alone "[F] the sensitive allowlist renamed away (its old path counts)" deny rename=.pr-sensitive-allow:docs/allow.txt -- --allow '**'
+  has "$OUT" "denied: .pr-sensitive-allow" "[F] …the old path named"
+  alone "[F] the sensitive allowlist under a deny list of its own that is empty" deny deny-none file=.pr-sensitive-allow -- --allow '**'
+  alone "[F] the configured sensitive allowlist, spelled with a ./ segment" deny sensitive-allow=sec/./allow.txt file=sec/allow.txt -- --allow '**'
+  has "$OUT" "denied: sec/allow.txt" "[F] …named as git prints it"
+  d=$(mkfx file=docs/.pr-sensitive-allow); guard "$PL" "$d" "${STD[@]}"
+  eq "$RC" 0 "[F] control: the default allowlist, a PR that changes docs/.pr-sensitive-allow passes deny: rc 0"
+  for p in .pr-sensitive-allow docs/.pr-sensitive-allow; do   # the allowlist is sec/allow.txt here: the default name is a plain file
+    d=$(mkfx sensitive-allow=sec/allow.txt "file=$p"); guard "$PL" "$d" "${STD[@]}" --allow '**'
+    eq "$RC" 0 "[F] control: allowlist sec/allow.txt, a PR that changes $p passes deny: rc 0"
+  done
+  for p in README.md docs/.mcp.json; do      # .mcp.json is denied at the root only
+    d=$(mkfx "file=$p"); guard "$PL" "$d" "${STD[@]}" --allow '**'
+    eq "$RC" 0 "[F] control: a PR that changes $p passes deny: rc 0"
+  done
+  # the kit's own config denies them too, read through the guard's own matcher
+  OUT=$(cd "$PL/gates" && python3 -B -c 'import json, sys, merge_guard as M
+deny = json.load(open(sys.argv[1]))["merge"]["deny_globs"]
+print(" ".join(str(any(M.match_fold(g, p) for g in deny)) for p in sys.argv[2:]))' "$SRC_ROOT/.vibemaestro/sdlc.json" \
+      .claude/settings.json .claude/agents/x.md .Claude/Settings.json .mcp.json README.md docs/.mcp.json 2>&1)
+  eq "$OUT" "True True True True False False" "[F] the kit's merge.deny_globs deny .claude/settings.json, .claude/agents/x.md, .Claude/Settings.json, .mcp.json, not README.md or docs/.mcp.json"
   deny=$(python3 -c 'import json,re,sys
 for l in open(sys.argv[1]):
     lists = re.findall(r"`(\[.*?\])`", l) if "`merge.deny_globs`" in l else []
@@ -326,7 +363,11 @@ fam_boot() {
   alone "[P] bootstrap: a .claude-plugin path is never a scaffold path (rules directory .vibemaestro/.claude-plugin)" deny bootstrap=plugin-rules -- "${BA[@]}"
   has "$OUT" "denied: .vibemaestro/.claude-plugin/README.md" "[P] …named"
   alone "[P] bootstrap: gate code the PR adds under .vibemaestro/ is denied (CI runs it)" deny bootstrap file=.vibemaestro/gates/pr_sensitive.py -- "${BA[@]}"
+  alone "[P] bootstrap: the sensitive allowlist is never a scaffold path" deny bootstrap file=.pr-sensitive-allow -- "${BA[@]}" --allow '**'
   alone "[P] bootstrap: an added config that denies nothing still gets the init default" deny bootstrap=empty-deny file=.github/workflows/ci.yml -- "${BA[@]}" --allow '.github/**'
+  for p in .claude/settings.json .mcp.json; do
+    alone "[P] bootstrap: an added config that denies nothing still gets the init default ($p)" deny bootstrap=empty-deny "file=$p" -- "${BA[@]}" --allow '**'
+  done
   d=$(mkfx bootstrap=empty-deny file=.vibemaestro/batons/x.sh); guard "$PL" "$d" "${STD[@]}" "${BA[@]}"
   eq "$RC" 0 "[P] bootstrap: the init default leaves a project baton (.vibemaestro/batons/x.sh) to the guard: rc 0"
   alone "[P] bootstrap: …while it still denies the rules directory" deny bootstrap=empty-deny file=.vibemaestro/rules/x.sh -- "${BA[@]}"
@@ -810,8 +851,8 @@ fam_auto() {
   has "$OUT" "src/lib.py (not docs" "[A] …refused: code is not a clean class"
   alone "[A] a shared CLAUDE.md that merges clean (an agent loads it as instructions)" behind planner shared=CLAUDE.md auto -- --allow 'CLAUDE.md' "${AU[@]}"
   has "$OUT" "CLAUDE.md (not docs" "[A] …refused under (b): not in the docs class"
-  alone "[A] a shared .claude/x.md that merges clean (a dot-directory)" behind planner shared=.claude/x.md auto -- --allow '.claude/**' "${AU[@]}"
-  has "$OUT" ".claude/x.md (not docs" "[A] …refused under (b): a dot-directory is not docs"
+  alone "[A] a shared .config/x.md that merges clean (a dot-directory)" behind planner shared=.config/x.md auto -- --allow '.config/**' "${AU[@]}"
+  has "$OUT" ".config/x.md (not docs" "[A] …refused under (b): a dot-directory is not docs"
   for n in AGENT.md AGENTS.md AGENTS.override.md CLAUDE.local.md GEMINI.md QWEN.md CRUSH.md SKILL.md; do
     alone "[A] a shared $n that merges clean (no suite reads it)" behind planner shared=$n auto -- --allow "$n" "${AU[@]}"
     has "$OUT" "$n (not docs" "[A] …refused under (b): an agent's instruction file by name ($n)"
@@ -1096,6 +1137,20 @@ Intent: kb/intent/i.md · Spec: kb/specs/s.md · Issue: #1
 
 - none yet
 EOF
+  cat > "$W/kb/plans/b.md" <<'EOF'
+# Plan B
+
+Intent: kb/intent/i.md · Spec: kb/specs/s.md · Issue: #1
+
+## Rows
+
+| Row | Must be true | Trust touches | Link |
+|---|---|---|---|
+| B | b | boundary clusters/prod networking.k8s.io/NetworkPolicy shop/deny-all network-policy; unjudged clusters/prod helm.toolkit.fluxcd.io/HelmRelease shop/web; PRs: 3 | — |
+| C | c | other src/c.txt | — |
+| N | n | unjudged clusters/prod ConfigMap shop/1; unjudged clusters/prod ConfigMap shop/2; PRs: 2 | — |
+| R | r | boundary clusters/prod external-secrets.io/ClusterSecretStore race secret-store; PRs: 2 | — |
+EOF
   git_ -C "$W" add -A; git_ -C "$W" commit -q -m plan; C1=$(git_ -C "$W" rev-parse HEAD)
 }
 # tapprove <dir> <rows> [expires in s] [plan repo] [commit] [plan path] — an approval of those rows (`*`: every row, a spec with no
@@ -1178,6 +1233,8 @@ PY
   trefused "a baton touch with other Stops at the head" "baton acme/app:batons/b.sh Stops: publish (a denied path): not a touch of row A" \
     baton-head=batons/b.sh:publish "$(pl kb/plans/p.md#A)"
   trefused "no plan: line" "the body has 0 plan-row line(s)" file=.github/workflows/x.yml
+  trefused "the sensitive allowlist, which no row declares" "acme/app:.pr-sensitive-allow (a denied path): not a touch of row A" \
+    file=.pr-sensitive-allow "$(pl kb/plans/p.md#A)"
   trefused "two plan: lines" "the body has 2 plan-row line(s)" file=.github/workflows/x.yml "body=plan: kb/plans/p.md#A|plan: kb/plans/p.md#B"
   # [plan-line-planner] the CI planner's `plan: N/M suites` line is no plan line; two plan-row lines are still not one
   d=$(mkfx touch="$W" file=.github/workflows/x.yml "body=plan: kb/plans/p.md#A|plan: 8/45 suites — 15 changed paths"); tg "$d"
@@ -1249,8 +1306,8 @@ PY
      "[T6] …a touches used line in baton's log.tsv, keyed by the plan's repo, path, commit and the row"
   has "$(tail -n 1 "$TS/vibemaestro/merge-log.jsonl")" "\"touches\": {\"approval\": \"$A1\"" "[T6] …the merge log line names the approval"
   has "$(tail -n 1 "$TS/vibemaestro/merge-log.jsonl")" "[\"workflow\", \"acme/app\", \".github/workflows/x.yml\", null, null]" "[T6] …and the covered change"
-  has "$(cd "$W" && cenv XDG_STATE_HOME="$TS" python3 "$PL/scripts/baton.py" log --digest 2>&1)" "kit:merge-pr	approval:$A1	touches acme/app:kb/plans/p.md@$C1#a	-" \
-      "[T6] …log --digest lists the merge under the approval, with the row it used"
+  has "$(cd "$W" && cenv XDG_STATE_HOME="$TS" python3 "$PL/scripts/baton.py" log --digest --full 2>&1)" "kit:merge-pr	approval:$A1	touches acme/app:kb/plans/p.md@$C1#a	-" \
+      "[T6] …log --digest --full lists the merge under the approval, with the row it used"
   trefused "a second PR for a used row" "an earlier merge used row A of acme/app kb/plans/p.md @ ${C1:0:12} (1 of its PRs: 1)" \
     file=.github/workflows/x.yml "$(pl kb/plans/p.md#A)"
   tapprove "$W" "A"
@@ -1266,6 +1323,8 @@ PY
   while [ "$(date +%s)" -le "$EX" ]; do sleep 1; done
   trefused "an expired approval" "expired at" file=.github/workflows/xx.yml "$(pl kb/plans/p.md#X)"
   fam_touches_plan
+  fam_touches_once
+  fam_touches_new
 }
 
 # [T7] one owner signature for every row of a plan (kb/plans/q.md, a spec with no rows): PRs: <n>, other, test, the floor, the
@@ -1394,79 +1453,93 @@ fam_touches_plan() {
     touch-head=h2 file=.github/workflows/l.yml "$(q L)"
 }
 
-# ── [charter-*] touches under a focus charter, read after the approvals ────────────────────────────────────────────────────────
-# The owner signs a charter (sign --by owner --charter, through the plugin's guard hook) from a copy of the plugin in a plugin
-# cache whose registry names a brain beside it: a fake built from scratch that answers `show <P> --json` for P8 and P9, live
-# focuses with their done when, as the dialog reads a focus. W's plans c.md (focus: P8), c9.md (focus: P9) and c7.md (focus: P7)
-# are committed on main (C2); the guard runs from that copy, from W, with the state TS.
-cbrain() {  # cbrain <claude dir> <sdlc copy> — the fake brain beside the copy, and the registry naming both
-  mkdir -p "$1/brain/scripts"   # its file written from inside the directory: a fake, not a path the planner reads as the brain plugin's
-  ( cd "$1/brain/scripts" && cat > brain.py ) <<'PY'
-import json, sys
-src = {"type": "session", "quote": "q", "where": "chat"}
-items = {p: {"kind": "focus", "status": "live", "text": "focus " + p, "goal": "G1", "source": src, "done": "it shipped"} for p in ("P8", "P9")}
-if sys.argv[1:2] != ["show"] or sys.argv[3:] != ["--json"] or sys.argv[2] not in items:
-    sys.exit("brain: no such item")
-print(json.dumps(dict(items[sys.argv[2]], id=sys.argv[2])))
-PY
-  python3 - "$1/plugins/installed_plugins.json" "$2" "$1/brain" <<'PY'
-import json, sys
-e = lambda p: [{"scope": "user", "installPath": p, "version": "1.0.0", "lastUpdated": "2026-11-09T00:00:00.000Z"}]
-json.dump({"version": 2, "plugins": {"vibemaestro-sdlc@vibemaestro": e(sys.argv[2]), "vibemaestro-brain@vibemaestro": e(sys.argv[3])}},
-          open(sys.argv[1], "w"))
-PY
+# [T8] the touches a row names exactly and each merge uses once: boundary (a security-boundary object) and unjudged (a unit the
+# gate names but cannot judge), findings of a trust-touches v2 block (kb/plans/b.md, signed whole)
+fam_touches_once() {
+  local d d2 G='touch-name=risk-tier' NP='networking.k8s.io/NetworkPolicy shop/deny-all network-policy'
+  b() { printf 'body=plan: kb/plans/b.md#%s' "$1"; }
+  tapprove "$W" "*" 86400 acme/app "$C1" kb/plans/b.md
+  qok "a boundary finding the row names" $G "sr-red2=boundary:clusters/prod:$NP:-" "$(b B)"
+  qok "an unjudged finding the row names" $G "sr-red2=unjudged:clusters/prod:helm.toolkit.fluxcd.io/HelmRelease shop/web:-" "$(b B)"
+  qno "the declared object with another boundary word" \
+    "boundary acme/app:clusters/prod networking.k8s.io/NetworkPolicy shop/deny-all host-network (a finding of risk-tier): not a touch of row B" \
+    $G "sr-red2=boundary:clusters/prod:networking.k8s.io/NetworkPolicy shop/deny-all host-network:-" "$(b B)"
+  qno "a boundary finding of another object of the declared path" \
+    "boundary acme/app:clusters/prod networking.k8s.io/NetworkPolicy shop/allow-all network-policy (a finding of risk-tier): not a touch of row B" \
+    $G "sr-red2=boundary:clusters/prod:networking.k8s.io/NetworkPolicy shop/allow-all network-policy:-" "$(b B)"
+  qno "a boundary finding a row does not name" "boundary acme/app:clusters/prod $NP (a finding of risk-tier): not a touch of row C" \
+    $G "sr-red2=boundary:clusters/prod:$NP:-" "$(b C)"
+  qno "an unjudged finding of a secret" "unjudged acme/app:clusters/prod v1/Secret shop/web (a finding of risk-tier): kind unjudged, a finding of a secret: the floor" \
+    $G "sr-red2=unjudged:clusters/prod:v1/Secret shop/web:-" "$(b B)"
+  qno "a boundary finding of no object" "kind boundary, a finding of no object, never covered" $G "sr-red2=boundary:clusters/prod:-:-" "$(b B)"
+  qno "a boundary finding of a v1 block" "kind boundary of a trust-touches v1 block or of signing-rules" $G "sr-red=boundary:clusters/prod:$NP:-" "$(b B)"
+  qno "a boundary finding of signing-rules" "boundary acme/app:clusters/prod $NP (a finding of signing-rules): kind boundary of a trust-touches v1 block or of signing-rules" \
+    "sr-red2=boundary:clusters/prod:$NP:-" "$(b B)"
+  # one use each, whatever the row's PRs: the touch's own key, from the marker or the log line
+  d=$(mkfx touch="$W" $G "sr-red2=boundary:clusters/prod:$NP:-" "$(b B)"); tg "$d" --merge
+  eq "$RC/$(merges "$d")" "0/1" "[T8] the boundary touch, its first PR: merged"
+  has "$(grep "	touches	" "$TS/vibemaestro/baton/log.tsv" | cut -f12)" \
+    "acme/app:kb/plans/b.md@$C1#b [\"boundary\", \"acme/app\", \"clusters/prod\", \"$NP\"]" "[T8] …its use logged under the touch's own key"
+  qno "the same boundary touch again, the row's PRs left (1 of 3)" \
+    "an earlier merge used touch [\"boundary\", \"acme/app\", \"clusters/prod\", \"$NP\"] of row B of acme/app kb/plans/b.md @ ${C1:0:12} (each is used once)" \
+    $G "sr-red2=boundary:clusters/prod:$NP:-" "$(b B)"
+  qok "control: the row's unjudged touch, unused" $G "sr-red2=unjudged:clusters/prod:helm.toolkit.fluxcd.io/HelmRelease shop/web:-" "$(b B)"
+  rm -rf "$TS/vibemaestro/baton/touches"                               # the use markers deleted: an input, not a break
+  qno "the boundary touch again, its marker deleted (the log line still counts)" "an earlier merge used touch [\"boundary\"" \
+    $G "sr-red2=boundary:clusters/prod:$NP:-" "$(b B)"
+  # two objects whose names end in /<digit> count apart (a key never ends in what touch_row reads as a use number)
+  d=$(mkfx touch="$W" $G "sr-red2=unjudged:clusters/prod:ConfigMap shop/1:-" "$(b N)"); tg "$d" --merge
+  eq "$RC/$(merges "$d")" "0/1" "[T8] unjudged ConfigMap shop/1: merged"
+  qok "unjudged ConfigMap shop/2 of the same row, unused" $G "sr-red2=unjudged:clusters/prod:ConfigMap shop/2:-" "$(b N)"
+  # one finding named twice (two lines of the block, as two runs of a check can name it): one use, and the PR merges
+  d=$(mkfx touch="$W" $G "sr-red2=unjudged:clusters/prod:ConfigMap shop/2:-;unjudged:clusters/prod:ConfigMap shop/2:-" "$(b N)"); tg "$d" --merge
+  eq "$RC/$(merges "$d")" "0/1" "[T8] one unjudged finding named twice in the block: merged, one use"
+  # two merges at once of one touch, the row's PRs left for both: exactly one merges
+  d=$(mkfx touch="$W" $G "sr-red2=boundary:clusters/prod:external-secrets.io/ClusterSecretStore race secret-store:-" "$(b R)")
+  d2=$(mkfx touch="$W" $G "sr-red2=boundary:clusters/prod:external-secrets.io/ClusterSecretStore race secret-store:-" "$(b R)")
+  ( tg "$d" --merge ) & ( tg "$d2" --merge ) & wait
+  eq "$(( $(merges "$d") + $(merges "$d2") ))" 1 "[T8] two merges of one boundary touch at once, PRs: 2: exactly one pr merge call"
 }
-# tcharter <dir> <focus> <repos> <kinds> <max_stops> — the owner's charter (each list space-separated, `-` for none, a day ahead)
-# signed from <dir> into TS through the dialog; its id in TC
-tcharter() {
-  python3 - "$1/c.json" "$2" "$3" "$4" "$5" <<'PY'
-import json, sys, time
-p, focus, repos, kinds, stops = sys.argv[1:6]
-w = lambda s: [] if s == "-" else s.split()
-json.dump({"focus": focus, "repos": w(repos), "kinds": w(kinds), "max_stops": w(stops),
-           "expires": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 86400))}, open(p, "w"))
-PY
-  [ "$(owner_asked "$PL" "$1" "$TS" "$SID" --by owner --charter "$1/c.json")" = ask ] || bad "[charter] fixture: the charter dialog did not ask ($2)"
-  TC=$(cd "$1" && cenv XDG_STATE_HOME="$TS" CLAUDE_CODE_SESSION_ID="$SID" python3 "$PL/scripts/baton.py" sign --by owner --charter "$1/c.json" 2>&1 \
-       | sed -n 's/^signed charter \([0-9a-f]\{16\}\) by owner: .*/\1/p')
-  [ -n "$TC" ] || bad "[charter] fixture: no charter signed ($2)"
-}
-# cplans — c.md, c9.md and c7.md on W's main (C2), and the PR heads m1 (row M widened), m2 (focus P9), m3 (a row N2 added),
-# m4 (row M's Link cell), m5 (p.md given focus: P8), m6 (row M dropped) and m7 (row M deleted), each a branch of W from C2
-cplans() {  # W's plans and the PR heads built as inputs: not a break
-  local f
-  for f in "c P8" "c9 P9" "c7 P7"; do
-    printf -- '---\nfocus: %s\n---\n\n# Plan %s\n\nIntent: kb/intent/i.md · Spec: kb/specs/s.md\n\n## Rows\n\n| Row | Must be true | Trust touches | Link |\n|---|---|---|---|\n' \
-      "${f#* }" "${f%% *}" > "$W/kb/plans/${f%% *}.md"
-  done
-  cat >> "$W/kb/plans/c.md" <<'EOF'
-| A | a | workflow .github/workflows/ca.yml; baton batons/cb.sh Stops: secrets; test tests/fixtures/; PRs: 2 | — |
-| A2 | a2 | workflow acme/app:.github/workflows/ca2.yml | — |
-| B | b | workflow .github/workflows/cbb.yml | — |
-| O | o | rbac deploy/r.yaml Role/app/reader | — |
-| X | x | rbac deploy/r.yaml Role/app/reader; baton batons/cp.sh Stops: publish | — |
-| F | f | workflow .github/workflows/signing-rules.yml; other plugins/p/.claude-plugin/p.json (signs again); workflow .github/workflows/fs.yml (signs again); baton batons/fq.sh Stops: none; baton batons/cw.sh Stops: irreversible-delete; other plugins/x/baton.py GRANT_NEVER | — |
-| M | m | workflow .github/workflows/cm.yml | — |
-| D | d | workflow .github/workflows/cd.yml | dropped: not needed |
-EOF
-  printf '| K | k | workflow acme/app:.github/workflows/k9.yml | — |\n' >> "$W/kb/plans/c9.md"
-  printf '| A | a | workflow .github/workflows/c7.yml | — |\n' >> "$W/kb/plans/c7.md"
-  git_ -C "$W" add -A; git_ -C "$W" commit -q -m "plans of a focus"; C2=$(git_ -C "$W" rev-parse HEAD)
-  for f in 'm1|s#^| M | m | workflow .github/workflows/cm.yml |#| M | m | workflow .github/workflows/cm.yml; workflow .github/workflows/cm2.yml |#' \
-           'm2|s#^focus: P8$#focus: P9#' 'm3|$a\| N2 | n2 | workflow .github/workflows/cn2.yml | — |' \
-           'm4|s#^\(| M | m | workflow .github/workflows/cm.yml | \)— |#\1intent/m-branch |#' \
-           'm6|s#^\(| M | m | workflow .github/workflows/cm.yml | \)— |#\1dropped: not needed |#' 'm7|/^| M | m |/d'; do
-    git_ -C "$W" checkout -q -b "${f%%|*}" "$C2"; sed -i "${f#*|}" "$W/kb/plans/c.md"; git_ -C "$W" commit -q -am "${f%%|*}"
-  done
-  git_ -C "$W" checkout -q -b m5 "$C2"; sed -i '1i ---\nfocus: P8\n---\n' "$W/kb/plans/p.md"; git_ -C "$W" commit -q -am m5
+
+# [T9] the first row of a new plan whose plan, intent and spec arrive in the PR itself (kit#746): absent at the default branch's tip, the
+# row is read at the PR's head alone, as signed; a plan at the tip, or one of another repository, keeps the two-sided read
+fam_touches_new() {
+  local CN
+  nr() { printf 'body=plan: %skb/plans/n.md#A' "${1-}"; }
+  git_ -C "$W" checkout -q -b np main
+  printf '# Intent\n\nThe owner, verbatim: a new plan.\n' > "$W/kb/intent/n.md"
+  printf '# Spec\n\n## Acceptance criteria\n\n1. Row A merges.\n' > "$W/kb/specs/n.md"
+  printf '# Plan N\n\nIntent: kb/intent/n.md · Spec: kb/specs/n.md · Issue: #1\n\n## Rows\n\n| Row | Must be true | Trust touches | Link |\n|---|---|---|---|\n| A | one | workflow .github/workflows/n1.yml | — |\n' > "$W/kb/plans/n.md"
+  git_ -C "$W" add -A; git_ -C "$W" commit -q -m "plan n"; CN=$(git_ -C "$W" rev-parse HEAD)
+  git_ -C "$W" checkout -q -b np-spec; printf '\nA head-only line.\n' >> "$W/kb/specs/n.md"; git_ -C "$W" commit -q -am "spec n at the head"
+  git_ -C "$W" checkout -q -b np-drop np; sed -i 's/^| A | one | \(.*\) | — |$/| A | one | \1 | dropped: not needed |/' "$W/kb/plans/n.md"
+  git_ -C "$W" commit -q -am "row A dropped at the head"
   git_ -C "$W" checkout -q main
+  tapprove "$W" "*" 86400 acme/app "$CN" kb/plans/n.md
+  tapprove "$W" "*" 86400 acme/plans "$CN" kb/plans/n.md
+  qok "row A of a plan absent at the tip, the PR carrying it as signed" touch-head=np file=.github/workflows/n1.yml "$(nr)"
+  qno "…its spec changed at the PR's head" "the plan changed since the owner signed it (its spec kb/specs/n.md, at the PR's head)" \
+    touch-head=np-spec file=.github/workflows/n1.yml "$(nr)"
+  qno "…row A dropped at the PR's head" "row A is dropped at the PR's head (not needed)" touch-head=np-drop file=.github/workflows/n1.yml "$(nr)"
+  qno "…a plan of another repository, absent at its tip" \
+    "row A is not one row of the plan at the default branch's tip (merge acme/plans kb/plans/n.md there first)" \
+    touch-head=np file=.github/workflows/n1.yml "$(nr acme/plans:)"
+  printf '# Plan N\n\nIntent: kb/intent/n.md · Spec: kb/specs/n.md · Issue: #1\n\n## Rows\n\n| Row | Must be true | Trust touches | Link |\n|---|---|---|---|\n| B | two | none | — |\n' > "$W/kb/plans/n.md"
+  git_ -C "$W" add -A; git_ -C "$W" commit -q -m "plan n at the tip, without row A"
+  qno "…a plan at the tip without the row" \
+    "row A is not one row of the plan at the default branch's tip (merge acme/app kb/plans/n.md there first)" \
+    touch-head=np file=.github/workflows/n1.yml "$(nr)"
+  git_ -C "$W" checkout -q "$CN" -- kb/plans/n.md kb/intent/n.md kb/specs/n.md; git_ -C "$W" commit -q -m "plan n at the tip, as signed"
+  git_ -C "$W" checkout -q -b np-row; sed -i 's/^| A | one |/| A | one, and more |/' "$W/kb/plans/n.md"; git_ -C "$W" commit -q -am "row A at the head"
+  git_ -C "$W" checkout -q main
+  qok "control: the plan at the tip and at the PR's head as signed" touch-head=np file=.github/workflows/n1.yml "$(nr)"
+  qno "…a plan at the tip, row A changed at the PR's head" "the plan changed since the owner signed it (row A's cells, at the PR's head)" \
+    touch-head=np-row file=.github/workflows/n1.yml "$(nr)"
 }
-tagged() { [ "$FAIL" = "$2" ] && echo "[$1] ok" || echo "[$1] FAIL"; }   # tagged <tag> <FAIL before its checks>
-cok() {   # cok <tag> <label> <mutations...> — covered: rc 0 in dry run, ok touches
-  local tag=$1 label=$2 d; shift 2
-  d=$(mkfx touch="$W" "$@"); tg "$d"
-  eq "$RC/$(merges "$d")" "0/0" "[$tag] $label: rc 0 in dry run"; has "$OUT" "  ok    touches: " "[$tag] …ok touches"
-}
+
+# ── [charter-gone] a charter an older kit left on the machine: it never covers a merge, the uses it took still count ─────────────
+# W's plan c.md (focus: P8) is committed on main (C2); a charter record for P8, signed from W as an older kit wrote it (its file and
+# its `grant signed` line: charter_left), is in TS, with the use of row B that kit took under it.
 cno() {   # cno <tag> <label> <reason> <mutations...> — refused: rc 1, FAIL touches with the reason, no merge call
   local tag=$1 label=$2 why=$3 d; shift 3
   d=$(mkfx touch="$W" "$@"); tg "$d"
@@ -1475,149 +1548,216 @@ cno() {   # cno <tag> <label> <reason> <mutations...> — refused: rc 1, FAIL to
 }
 c() { printf 'body=plan: %skb/plans/%s' "${2:+$2:}" "$1"; }   # c <file#row> [<owner/repo>] — the PR body's plan line
 
-fam_charter() {
-  local C="$TMP/claude" CP CP9 f0
-  PL="$C/plugins/cache/vibemaestro/vibemaestro-sdlc/1.0.0"; mkdir -p "$(dirname "$PL")"; mk_plugin_copy "$PL"; cbrain "$C" "$PL"
-  TS=$(fresh)/state; tplan; cplans
-  tcharter "$W" P8 "acme/app acme/ops" "baton workflow script test" secrets; CP=$TC
-  tcharter "$W" P9 "acme/plans" workflow -; CP9=$TC
-  f0=$FAIL; charter_inside; tagged charter-inside "$f0"
-  f0=$FAIL; charter_floor; tagged charter-floor "$f0"
-  f0=$FAIL; charter_row_moved; tagged charter-row-moved "$f0"
-  f0=$FAIL; charter_plan_repo; tagged charter-plan-repo-outside "$f0"
-  f0=$FAIL; charter_approval_first; tagged approval-first "$f0"
-  f0=$FAIL; charter_outside; tagged charter-outside "$f0"
-}
-
-charter_inside() {  # [charter-inside] every change a touch of the row inside the envelope: covered, the plan line, the uses
-  local T=charter-inside d
-  d=$(mkfx touch="$W" file=.github/workflows/ca.yml "$(c c.md#A)"); tg "$d"
-  eq "$RC/$(merges "$d")" "0/0" "[$T] a declared workflow of row A of a plan whose focus P8 a charter holds, no approval: rc 0 in dry run"
-  has "$OUT" "  ok    touches: 1 trust-layer change(s), each a touch of row A inside charter $CP for P8" "[$T] …ok touches names the row and the charter"
-  has "$(printf '%s\n' "$OUT" | grep '^merge-plan: ')" " touches:charter-$CP/A" "[$T] …the plan line says touches:charter-<id>/<row>"
-  d=$(mkfx touch="$W" file=.github/workflows/ca.yml baton-head=batons/cb.sh:secrets file=tests/fixtures/a.pin file=tests/fixtures/sub/b.pin "$(c c.md#A)"); tg "$d"
-  eq "$RC" 0 "[$T] a workflow, a baton with Stops secrets (within max_stops) and two files of a declared test directory: rc 0"
-  has "$OUT" "  ok    touches: 4 trust-layer change(s), each a touch of row A inside charter $CP for P8" "[$T] …all four covered"
-  d=$(mkfx touch="$W" file=.github/workflows/ca.yml "$(c c.md#A)"); tg "$d" --merge
-  eq "$RC/$(merges "$d")" "0/1" "[$T] --merge: rc 0, one pr merge call"
-  eq "$(grep "	touches	" "$TS/vibemaestro/baton/log.tsv" | cut -f8,10,12)" "$(printf 'charter:%s\tused\tacme/app:kb/plans/c.md#a' "$CP")" \
-     "[$T] …a touches used line signed charter:<id>, keyed by the plan's repo, path and the row (no commit)"
-  has "$(tail -n 1 "$TS/vibemaestro/merge-log.jsonl")" "\"touches\": {\"charter\": \"$CP\"" "[$T] …the merge log line names the charter"
-  d=$(mkfx touch="$W" file=.github/workflows/ca.yml "$(c c.md#A)"); tg "$d" --merge
-  eq "$RC/$(merges "$d")" "0/1" "[$T] PRs: 2, the second PR: merged"
-  has "$(grep "	touches	" "$TS/vibemaestro/baton/log.tsv" | cut -f12)" "acme/app:kb/plans/c.md#a/2" "[$T] …logged as use 2"
-  cno "$T" "PRs: 2, a third PR" "charter $CP for P8: an earlier merge used row A of acme/app kb/plans/c.md (2 of its PRs: 2)" \
+fam_charter() {  # [charter-gone]
+  local T=charter-gone f0=$FAIL
+  PL=$1; TS=$(fresh)/state; tplan
+  printf -- '---\nfocus: P8\n---\n\n# Plan c\n\nIntent: kb/intent/i.md · Spec: kb/specs/s.md\n\n## Rows\n\n| Row | Must be true | Trust touches | Link |\n|---|---|---|---|\n| A | a | workflow .github/workflows/ca.yml | — |\n| B | b | workflow .github/workflows/cbb.yml | — |\n' \
+    > "$W/kb/plans/c.md"
+  git_ -C "$W" add -A; git_ -C "$W" commit -q -m "a plan of a focus"; C2=$(git_ -C "$W" rev-parse HEAD)
+  charter_left "$PL" "$TS" "$W" acme/app:kb/plans/c.md#b >/dev/null
+  cno "$T" "row A of a plan of focus P8, a charter for P8 left in force by an older kit, no approval" \
+    "1 trust-layer change(s), and no approval in force signed from this directory lists row A of acme/app kb/plans/c.md: an owner merge" \
     file=.github/workflows/ca.yml "$(c c.md#A)"
-  has "$OUT" "1 trust-layer change(s), and no approval in force signed from this directory lists row A of acme/app kb/plans/c.md, nor does a charter for P8 cover it: an owner merge" \
-    "[$T] …an owner merge, the approvals and the charter named"
-  cno "$T" "a fourth PR naming the plan kb/plans/./c.md (GitHub serves the same file; another use key)" \
-    "charter $CP for P8: the plan's path kb/plans/./c.md is not written plainly (kb/plans/c.md)" file=.github/workflows/ca.yml "$(c ./c.md#A)"
-  cno "$T" "…or kb/plans/x/../c.md" "charter $CP for P8: the plan's path kb/plans/x/../c.md is not written plainly (kb/plans/c.md)" \
-    file=.github/workflows/ca.yml "$(c x/../c.md#A)"
-  d=$(mkfx touch="$W" file=.github/workflows/ca2.yml fail-path=repos/acme/app/contents/kb/plans/c.md "$(c c.md#A2)"); tg "$d"
-  eq "$RC/$(merges "$d")" "2/0" "[$T] the plan cannot be read (HTTP 500) under a charter: rc 2, could not conclude, never an owner merge"
-  has "$OUT" "merge_guard: could not conclude: " "[$T] …said so"
-}
-
-charter_floor() {  # [charter-floor] the floor and a marked touch, never covered by a charter, declared or not
-  local T=charter-floor
-  cno "$T" "a touch_inputs path the row declares" "charter $CP for P8: workflow acme/app:.github/workflows/signing-rules.yml (a denied path): it judges a later PR: the floor, never covered by a charter" \
-    file=.github/workflows/signing-rules.yml "$(c c.md#F)"
-  cno "$T" "a .claude-plugin path the row marks" "charter $CP for P8: other acme/app:plugins/p/.claude-plugin/p.json (a denied path): a .claude-plugin path: the floor, never covered by a charter" \
-    file=plugins/p/.claude-plugin/p.json "$(c c.md#F)"
-  cno "$T" "a touch the row marks (signs again)" "charter $CP for P8: workflow acme/app:.github/workflows/fs.yml (a denied path): row F marks it (signs again): the owner merges it" \
-    file=.github/workflows/fs.yml "$(c c.md#F)"
-  cno "$T" "a baton whose head drops a SIGN_AGAIN_STOPS word its base holds" \
-    "charter $CP for P8: baton acme/app:batons/fq.sh Stops: none (a denied path): its head drops irreversible-delete, which its base's Stops (irreversible-delete) hold: the floor, never covered by a charter" \
-    baton-head=batons/fq.sh:none baton-base=batons/fq.sh:irreversible-delete "$(c c.md#F)"
-  cok "$T" "control: the same baton over a base Stops off the floor (publish)" baton-head=batons/fq.sh:none baton-base=batons/fq.sh:publish "$(c c.md#F)"
-  has "$OUT" "each a touch of row F inside charter $CP for P8" "[$T] …covered by the charter"
-  cno "$T" "a declared baton whose Stops hold a SIGN_AGAIN_STOPS word" \
-    "charter $CP for P8: baton acme/app:batons/cw.sh Stops: irreversible-delete (a denied path): Stops irreversible-delete go beyond charter $CP's max_stops (secrets)" \
-    baton-head=batons/cw.sh:irreversible-delete "$(c c.md#F)"
-  cno "$T" "a declared signing-rules finding of kind other" \
-    "charter $CP for P8: other acme/app:plugins/x/baton.py GRANT_NEVER (a finding of signing-rules): a signing-rules finding of kind other changes who signs: the floor, never covered by a charter" \
-    sr-red2=other:plugins/x/baton.py:GRANT_NEVER:- "$(c c.md#F)"
-}
-
-charter_row_moved() {  # [charter-row-moved] the plan read at the tip and at the PR's head: a PR cannot widen its own row
-  local T=charter-row-moved
-  cok "$T" "control: the PR's head changes row M's Link cell only" touch-head=m4 file=.github/workflows/cm.yml "$(c c.md#M)"
-  cno "$T" "a touch added to row M at the PR's head, and the change it adds" \
-    "charter $CP for P8: row M's cells at the PR's head are not those at the default branch's tip: row moved in this PR" \
-    touch-head=m1 file=.github/workflows/cm2.yml "$(c c.md#M)"
-  cno "$T" "…and a change the row declared before" "row moved in this PR" touch-head=m1 file=.github/workflows/cm.yml "$(c c.md#M)"
-  cno "$T" "the plan's focus changed at the PR's head" "charter $CP for P8: the plan says focus P9 at the PR's head, not P8: row moved in this PR" \
-    touch-head=m2 file=.github/workflows/cm.yml "$(c c.md#M)"
-  cno "$T" "a row the PR's head adds" "charter $CP for P8: row N2 is not one row of the plan at the default branch's tip" \
-    touch-head=m3 file=.github/workflows/cn2.yml "$(c c.md#N2)"
-  cno "$T" "row M dropped at the PR's head" "charter $CP for P8: row M is dropped at the PR's head (not needed): row moved in this PR" \
-    touch-head=m6 file=.github/workflows/cm.yml "$(c c.md#M)"
-  cno "$T" "row M deleted at the PR's head" "charter $CP for P8: row M is not one row of the plan at the PR's head: row moved in this PR" \
-    touch-head=m7 file=.github/workflows/cm.yml "$(c c.md#M)"
-  cno "$T" "a plan with no focus at the tip, given focus P8 at the PR's head: read as today" \
-    "1 trust-layer change(s), and no approval in force signed from this directory lists row B of acme/app kb/plans/p.md: an owner merge" \
-    touch-head=m5 file=.github/workflows/y.yml "$(c p.md#B)"
-}
-
-charter_plan_repo() {  # [charter-plan-repo-outside] the plan's own repository in the charter's repos (decision 09/11)
-  local T=charter-plan-repo-outside
-  cok "$T" "control: row A2 of the plan in acme/app, its touch on acme/app" file=.github/workflows/ca2.yml "$(c c.md#A2)"
-  has "$OUT" "each a touch of row A2 inside charter $CP for P8" "[$T] …covered by the charter"
-  cno "$T" "the same plan and row read in acme/plans, a repository the charter does not list" \
-    "charter $CP for P8: the plan's repository acme/plans is outside its repos (acme/app, acme/ops)" \
-    file=.github/workflows/ca2.yml "$(c c.md#A2 acme/plans)"
-}
-
-charter_approval_first() {  # [approval-first] an approval in force that holds the row covers first; the uses are the row's
-  local T=approval-first d AB
-  tapprove "$W" "B O" 86400 acme/app "$C2" kb/plans/c.md; AB=$TA
-  d=$(mkfx touch="$W" file=.github/workflows/cbb.yml "$(c c.md#B)"); tg "$d"
-  eq "$RC" 0 "[$T] row B, held by an approval and inside the charter: rc 0"
-  has "$OUT" "  ok    touches: 1 trust-layer change(s), each a touch of row B, approval $AB at ${C2:0:12}" "[$T] …the approval covers it"
-  has "$(printf '%s\n' "$OUT" | grep '^merge-plan: ')" " touches:$AB/B" "[$T] …the plan line says touches:<approval>/<row>"
-  cok "$T" "row O's rbac object, a kind no charter holds, under the approval" sr-red=rbac:deploy/r.yaml:Role/app/reader:- "$(c c.md#O)"
-  has "$OUT" "approval $AB at ${C2:0:12}" "[$T] …the approval covers it"
-  eq "$(cd "$W" && cenv XDG_STATE_HOME="$TS" python3 "$PL/scripts/baton.py" grant revoke "$AB" >/dev/null 2>&1; echo $?)" 0 "[$T] the approval revoked"
-  d=$(mkfx touch="$W" file=.github/workflows/cbb.yml "$(c c.md#B)"); tg "$d"
-  eq "$RC" 0 "[$T] …row B: rc 0"
-  has "$OUT" "each a touch of row B inside charter $CP for P8" "[$T] …the charter covers it now"
-  has "$(printf '%s\n' "$OUT" | grep '^merge-plan: ')" " touches:charter-$CP/B" "[$T] …the plan line says touches:charter-<id>/<row>"
-  cno "$T" "…row O's rbac object" "charter $CP for P8: rbac acme/app:deploy/r.yaml Role/app/reader (a finding of signing-rules): kind rbac is outside charter $CP's kinds (baton, workflow, script, test)" \
-    sr-red=rbac:deploy/r.yaml:Role/app/reader:- "$(c c.md#O)"
-  d=$(mkfx touch="$W" file=.github/workflows/cbb.yml "$(c c.md#B)"); tg "$d" --merge
-  eq "$RC/$(merges "$d")" "0/1" "[$T] --merge of row B under the charter: merged"
+  hasnt "$OUT" "charter" "[$T] …no charter named as covering it"
   tapprove "$W" "B" 86400 acme/app "$C2" kb/plans/c.md
-  cno "$T" "an approval of row B signed again: the use the charter took counts" \
+  cno "$T" "an approval of row B, which an older kit merged once under that charter" \
     "an earlier merge used row B of acme/app kb/plans/c.md @ ${C2:0:12} (1 of its PRs: 1)" file=.github/workflows/cbb.yml "$(c c.md#B)"
-  has "$OUT" "1 trust-layer change(s) not covered by approval $TA of row B, nor does a charter for P8 cover it: an owner merge" "[$T] …neither covers it"
-  has "$OUT" "charter $CP for P8: an earlier merge used row B of acme/app kb/plans/c.md (1 of its PRs: 1)" "[$T] …nor the charter, its use taken"
+  [ "$FAIL" = "$f0" ] && echo "[$T] ok" || echo "[$T] FAIL"
 }
 
-charter_outside() {  # [charter-outside] a touch outside the envelope, or no charter in force for the focus here: an owner merge
-  local T=charter-outside WT d
-  cno "$T" "a declared rbac object: a kind outside the charter's" "charter $CP for P8: rbac acme/app:deploy/r.yaml Role/app/reader (a finding of signing-rules): kind rbac is outside charter $CP's kinds (baton, workflow, script, test)" \
-    sr-red=rbac:deploy/r.yaml:Role/app/reader:- "$(c c.md#X)"
-  cno "$T" "a declared baton whose Stops (publish) go beyond max_stops" "charter $CP for P8: baton acme/app:batons/cp.sh Stops: publish (a denied path): Stops publish go beyond charter $CP's max_stops (secrets)" \
-    baton-head=batons/cp.sh:publish "$(c c.md#X)"
-  cno "$T" "a declared change in a repository the charter does not list" "charter $CP9 for P9: workflow acme/app:.github/workflows/k9.yml (a denied path): its repository acme/app is outside charter $CP9's repos (acme/plans)" \
-    file=.github/workflows/k9.yml "$(c c9.md#K acme/plans)"
-  cno "$T" "a change the row does not declare" "charter $CP for P8: workflow acme/app:.github/workflows/zz.yml (a denied path): not a touch of row X at the default branch's tip" \
-    file=.github/workflows/zz.yml "$(c c.md#X)"
-  cno "$T" "a row dropped at the tip" "charter $CP for P8: row D is dropped at the default branch's tip (not needed)" file=.github/workflows/cd.yml "$(c c.md#D)"
-  cno "$T" "a plan whose focus (P7) no charter holds, while P8's and P9's are in force" \
-    "1 trust-layer change(s), and no approval in force signed from this directory lists row A of acme/app kb/plans/c7.md, nor does a charter for P7 cover it: an owner merge" \
-    file=.github/workflows/c7.yml "$(c c7.md#A)"
-  has "$OUT" "no charter in force for P7 signed from this directory" "[$T] …named"
-  WT=$(fresh)/wt; git_ -C "$W" worktree add -q --detach "$WT" main; WT=$(cd "$WT" && pwd -P)
-  d=$(mkfx touch="$W" file=.github/workflows/ca2.yml "$(c c.md#A2)"); ( W=$WT; tg "$d"; printf '%s\n%s' "$RC" "$OUT" ) > "$TMP/wt.out"
-  eq "$(head -n 1 "$TMP/wt.out")" 1 "[$T] the guard run from another worktree of the project: rc 1"
-  has "$(cat "$TMP/wt.out")" "no charter in force for P8 signed from this directory; charter $CP was signed from $W, not from $WT" "[$T] …named"
-  eq "$(cd "$W" && cenv XDG_STATE_HOME="$TS" python3 "$PL/scripts/baton.py" grant revoke "$CP" >/dev/null 2>&1; echo $?)" 0 "[$T] the charter revoked"
-  cno "$T" "a revoked charter" "no charter in force for P8 signed from this directory; grant $CP was revoked" file=.github/workflows/ca2.yml "$(c c.md#A2)"
+# dig <module file> — the guard's code digest with `touches` on, <module file> standing where baton.py and kb_plan.py stand (the
+# real Touch.modules() only knows ../scripts, which a test adds nothing to); the module is named, never run
+dig() {
+  python3 - "$PL" "$1" <<'PY'
+import importlib.util, sys, types
+sys.path[:0] = [sys.argv[1] + "/gates", sys.argv[1] + "/scripts"]
+sys.dont_write_bytecode = True
+import merge_guard as M
+import kb_index  # noqa: F401  (with `touches` on kb_plan.py has loaded it)
+mod = importlib.util.module_from_spec(importlib.util.spec_from_file_location("dig", sys.argv[2]))
+print(M.code_digest([], types.SimpleNamespace(modules=lambda: (mod,))))
+PY
+}
+# shacat <file>... — the sha256 of the files' bytes, one after the other in the order given
+shacat() { python3 -c 'import hashlib, sys; print(hashlib.sha256(b"".join(open(p, "rb").read() for p in sys.argv[1:])).hexdigest())' "$@"; }
+
+fam_digest() {
+  PL=$1; local d m k n old before
+  d=$(fresh); m="$d/dig.py"; k="$d/dig_parts"; printf 'X = 1\n' > "$m"
+  old=("$PL/gates/merge_guard.py")
+  for n in __init__ app/__init__ app/back_merge app/behind_lane app/bootstrap app/cli app/image_lane app/pending app/plan_touch \
+           app/pr_reads app/tally domain/__init__ domain/approval domain/ci_runs domain/constants domain/shapes; do
+    old+=("$PL/gates/merge_guard_parts/$n.py")
+  done
+  old+=("$PL/gates/gate_common.py" "$PL/scripts/sdlc_config.py" "$PL/gates/backends/__init__.py" "$PL/scripts/current_state.py" "$m")
+  eq "$(dig "$m")" "$(shacat "${old[@]}" "$PL/scripts/kb_index.py")" "[D] no package beside a hashed file: the digest is the sha256 of the files alone, in the guard's order"
+  mkdir -p "$k/app" "$k/domain"
+  printf 'A = 1\n' > "$k/__init__.py"; printf 'Z = 1\n' > "$k/app/z.py"; printf 'B = 1\n' > "$k/b.py"; printf 'C = 1\n' > "$k/domain/c.py"
+  printf 'not code\n' > "$k/app/notes.txt"
+  before=$(dig "$m")
+  eq "$before" "$(shacat "${old[@]}" "$k/__init__.py" "$k/app/z.py" "$k/b.py" "$k/domain/c.py" "$PL/scripts/kb_index.py")" \
+     "[D] a package dig_parts beside dig.py: each *.py of it follows the file, in path order (app/z.py before b.py), and no other file"
+  printf '#' >> "$k/domain/c.py"
+  ne "$(dig "$m")" "$before" "[D] one byte more in a file of the package: another digest"
 }
 
-FAMILIES="fam_conditions fam_checks fam_files fam_behind fam_clean fam_boot fam_amend fam_floor fam_image fam_options fam_merge fam_baton fam_backmerge fam_auto fam_auto_stale fam_touches fam_charter"
+# wraw <case dir> <baton args...> — baton.py of the installed copy WS from the case directory as session WSID (plus WENV), the fake gh
+WS=""; WB=""; WSID=s-main; WENV=(); WCD=""; WST=""
+wraw() {
+  local d=$1; shift
+  cd "${WCD:-$d}" && cenv XDG_STATE_HOME="${WST:-$d/state}" CLAUDE_CODE_SESSION_ID="$WSID" FAKE_GH_FX="$d/fx.json" FAKE_GH_LOG="$d/gh.log" \
+    FAKE_GH_STATE="$d/merged.json" MERGE_GUARD_RETRY_WAIT_S=0 ${WENV[@]+"${WENV[@]}"} python3 -B "$WS/scripts/baton.py" "$@"
+}
+# wbt <case dir> <baton args...> — wraw for a call the main session typed alone in a Bash call: the plugin's hook sees it first
+# (BATON_ASK_AGENT=<id>: as a subagent's call); OUT, RC. wbtc: for a call that must be refused, through capped. WCD and WST,
+# when set: the directory the call runs from and its state (the approval world's), not the case directory's
+wbt() { typed "$WS" "${WCD:-$1}" "${WST:-$1/state}" "$WSID" "${@:2}"; OUT=$(wraw "$@" 2>&1); RC=$?; }
+wbtc() { typed "$WS" "${WCD:-$1}" "${WST:-$1/state}" "$WSID" "${@:2}"; OUT=$(capped wraw "$@" 2>&1); RC=$?; }
+# wno <label> <the window's lowers> <reason> <mutations...> — go kit:merge-pr refused: rc 1, FAIL touches with the reason, no merge call
+wno() {
+  local label=$1 lowers=$2 why=$3 d; shift 3
+  d=$(mkfx touch "$@"); baton_set_mode "$d/state" auto; window_says "$WB" s-main "$lowers"
+  wbtc "$d" go "${KW[@]}"
+  eq "$RC" 1 "[W] $label: rc 1"
+  has "$OUT" "  FAIL  touches: " "[W] …FAIL touches"
+  has "$OUT" "$why" "[W] …the reason named: $why"
+  eq "$(merges "$d")" 0 "[W] …no pr merge call"
+}
+# wrow <label> <rc/merges> <line> <mutations...> — go kit:merge-pr under the live window from the case directory (no approval
+# there), W's plans served: the rc and the merge calls, and the line in the output
+wrow() {
+  local label=$1 want=$2 line=$3 d; shift 3
+  d=$(mkfx touch="$W" "$@"); baton_set_mode "$d/state" auto; window_says "$WB" s-main kit:merge-pr
+  wbtc "$d" go "${KW[@]}"
+  eq "$RC/$(merges "$d")" "$want" "[W] $label: rc/merge calls $want"
+  has "$OUT" "$line" "[W] …named: $line"
+}
+cbrain() {  # cbrain <claude dir> <sdlc copy> — the registry naming the copy and a brain beside it at <claude dir>/brain (window_brain writes it)
+  python3 - "$1/plugins/installed_plugins.json" "$2" "$1/brain" <<'PY'
+import json, sys
+e = lambda p: [{"scope": "user", "installPath": p, "version": "1.0.0", "lastUpdated": "2026-11-09T00:00:00.000Z"}]
+json.dump({"version": 2, "plugins": {"vibemaestro-sdlc@vibemaestro": e(sys.argv[2]), "vibemaestro-brain@vibemaestro": e(sys.argv[3])}},
+          open(sys.argv[1], "w"))
+PY
+}
+
+fam_window() {  # [W] the window is the brain's answer, an input: window_says (tests/fixtures/baton-owner.sh) writes it
+  local C d seal KW wf=.github/workflows/x.yml PL TS W C1 TA
+  KW=(kit:merge-pr --repo acme/app --pr 7 --head "$H" --brief brief.txt --allow '**')
+  C="$(fresh)/claude"; WS="$C/plugins/cache/vibemaestro/vibemaestro-sdlc/1.0.0"; mkdir -p "$(dirname "$WS")"; mk_plugin_copy "$WS"
+  cbrain "$C" "$WS"; WB="$C/brain"; window_brain "$WB"   # the registry, the brain in it one that answers windows
+  # covered: what a row may declare, with no plan line
+  d=$(mkfx touch file=$wf); baton_set_mode "$d/state" auto; window_says "$WB" s-main "owner-acts kit:merge-pr"
+  wbt "$d" rehearse "${KW[@]}"
+  eq "$RC" 0 "[W] a PR changing the denied $wf, no plan line, a live window naming kit:merge-pr: rehearse rc 0"
+  has "$OUT" "  ok    touches: 1 trust-layer change(s), each one a row may declare, under window W1 (no plan row)" "[W] …ok touches names the window"
+  has "$OUT" " touches:window-W1" "[W] …the plan line says touches:window-<id>"
+  wbt "$d" go "${KW[@]}"
+  eq "$RC/$(merges "$d")" "0/1" "[W] go kit:merge-pr: rc 0, one pr merge call"
+  has "$(tail -n 1 "$d/state/vibemaestro/merge-log.jsonl")" "\"result\": \"merged\"" "[W] …the merge log's last line is the merge"
+  has "$(tail -n 1 "$d/state/vibemaestro/merge-log.jsonl")" "\"touches\": {\"covered\": [[\"workflow\", \"acme/app\", \"$wf\", null, null]], \"window\": \"W1\"}" \
+     "[W] …and names the window and the change it covered"
+  eq "$(grep -c "	touches	" "$d/state/vibemaestro/baton/log.tsv")" 0 "[W] …no use is taken: a window has no row and no count"
+  d=$(mkfx touch baton-head=batons/q.sh:none baton-base=batons/q.sh:none); baton_set_mode "$d/state" auto; wbt "$d" go "${KW[@]}"
+  eq "$RC/$(merges "$d")" "0/1" "[W] a PR that modifies the denied baton batons/q.sh, its Stops as its base's, under the same window: rc 0, merged"
+  has "$(tail -n 1 "$d/state/vibemaestro/merge-log.jsonl")" "\"touches\": {\"covered\": [[\"baton\", \"acme/app\", \"batons/q.sh\", null, \"none\"]], \"window\": \"W1\"}" \
+     "[W] …the merge log line names the baton and its Stops under W1"
+  # refused: each call the window does not reach, and each change it never covers
+  wno "no window (control: as before)" "" "the body has 0 plan-row line(s)" file=$wf
+  hasnt "$OUT" "window" "[W] …and nothing says window"
+  wno "a window that does not name kit:merge-pr" "owner-acts publish" "window: W1 does not lower kit:merge-pr" file=$wf
+  WSID=s-other; wno "a window another session pinned" kit:merge-pr "window: W1 was pinned by another session" file=$wf; WSID=s-main
+  d=$(mkfx touch file=$wf); baton_set_mode "$d/state" auto; window_says "$WB" s-main kit:merge-pr -7200 -3600; wbtc "$d" go "${KW[@]}"
+  eq "$RC/$(merges "$d")" "1/0" "[W] a window past its expiry: rc 1, nothing merged"
+  has "$OUT" "window: W1 is not in force now" "[W] …named"
+  export BATON_ASK_AGENT=agent-1
+  wno "a subagent's call (the hook input names it)" kit:merge-pr "window: the main session did not type this very call itself" file=$wf
+  unset BATON_ASK_AGENT
+  WENV=(VIBEMAESTRO_ROLE=worker); wno "a sandbox session" kit:merge-pr "the body has 0 plan-row line(s)" file=$wf; WENV=()
+  hasnt "$OUT" "window" "[W] …no window is read there"
+  wno "a baton file the PR adds" kit:merge-pr "window W1: baton acme/app:batons/new.sh Stops: none (a denied path): a baton file this PR adds, never covered by a window" \
+    baton-add=batons/new.sh:none
+  wno "the same beside a change the window covers" kit:merge-pr "a baton file this PR adds, never covered by a window" file=$wf baton-add=batons/new.sh:none
+  wno "a file moved into the baton directory" kit:merge-pr "a baton file this PR adds, never covered by a window" rename=src/old.sh:batons/moved.sh
+  wno "a change of the merge config (the floor)" kit:merge-pr "never covered by a window" file=.vibemaestro/sdlc.json
+  wno "a boundary finding" kit:merge-pr "window W1: boundary acme/app:clusters/prod apps/Deployment shop/web privileged (a finding of risk-tier): a boundary touch, covered only by a row that names it, never by a window" \
+    touch-name=risk-tier "sr-red2=boundary:clusters/prod:apps/Deployment shop/web privileged:-"
+  wno "an unjudged finding" kit:merge-pr "unjudged acme/app:clusters/prod ConfigMap shop/x (a finding of risk-tier): an unjudged touch, covered only by a row that names it, never by a window" \
+    touch-name=risk-tier "sr-red2=unjudged:clusters/prod:ConfigMap shop/x:-"
+  wno "a baton whose Stops change, no sign-again word dropped" kit:merge-pr \
+    "window W1: baton acme/app:batons/q.sh Stops: owner-acts (a denied path): its Stops change (its base's: secrets), never covered by a window" \
+    baton-head=batons/q.sh:owner-acts baton-base=batons/q.sh:secrets
+  wno "a baton that gains its first Stops line" kit:merge-pr "its Stops change (its base's: no Stops line), never covered by a window" baton-head=batons/q.sh:none
+  d=$(mkfx touch file=$wf); baton_set_mode "$d/state" manual; window_says "$WB" s-main kit:merge-pr; wbtc "$d" go "${KW[@]}"
+  eq "$RC/$(merges "$d")" "1/0" "[W] the same window in mode manual: rc 1, nothing merged"
+  has "$OUT" "window: the mode is not auto: a window lowers nothing" "[W] …named"
+  # the row the PR names, in an approval in force, marks the change (signs again): the window does not undo the owner's mark
+  PL=$WS; TS=$(fresh)/state; tplan; tapprove "$W" "*" 86400 acme/app "$C1" kb/plans/q.md
+  d=$(mkfx touch="$W" file=.github/workflows/s.yml "$(q S)"); baton_set_mode "$TS" auto; window_says "$WB" s-main kit:merge-pr
+  WCD=$W; WST=$TS; wbtc "$d" go kit:merge-pr --repo acme/app --pr 7 --head "$H" --brief "$d/brief.txt" --allow '**'; WCD=""; WST=""
+  eq "$RC/$(merges "$d")" "1/0" "[W] a change the named row of an approval marks (signs again), a live window: rc 1, nothing merged"
+  has "$OUT" "window W1: workflow acme/app:.github/workflows/s.yml: row S marks it (signs again): the owner merges it" "[W] …the window line names the mark"
+  # the mark is the plan's, not the approval's: typed from a directory the approval was not signed from, it still holds
+  d=$(mkfx touch="$W" file=.github/workflows/s.yml "$(q S)"); window_says "$WB" s-main kit:merge-pr
+  WCD=$(fresh); WST=$TS; wbtc "$d" go kit:merge-pr --repo acme/app --pr 7 --head "$H" --brief "$d/brief.txt" --allow '**'; WCD=""; WST=""
+  eq "$RC/$(merges "$d")" "1/0" "[W] the same call typed from another directory than the approval's: rc 1, nothing merged"
+  has "$OUT" "window W1: workflow acme/app:.github/workflows/s.yml: row S marks it (signs again): the owner merges it" "[W] …the mark named"
+  wrow "two plan lines, one of a row that marks the change" 1/0 \
+    "window W1: workflow acme/app:.github/workflows/s.yml: row S marks it (signs again): the owner merges it" \
+    file=.github/workflows/s.yml "body=plan: kb/plans/q.md#L|plan: kb/plans/q.md#S"
+  # PR heads built as inputs, not a break: row L marked at the head only, and its cell one that does not parse
+  git_ -C "$W" checkout -q -b wm main; sed -i 's/^| L | l | workflow .github\/workflows\/l.yml |/| L | l | workflow .github\/workflows\/l.yml (signs again) |/' "$W/kb/plans/q.md"   # input, not a break
+  git_ -C "$W" commit -q -am "row L marked at the head"
+  git_ -C "$W" checkout -q -b wz main; sed -i 's/^| L | l | workflow /| L | l | gadget /' "$W/kb/plans/q.md"   # input, not a break
+  git_ -C "$W" commit -q -am "row L's cell does not parse"
+  git_ -C "$W" checkout -q main
+  has "$(git_ -C "$W" show wm:kb/plans/q.md)" "| L | l | workflow .github/workflows/l.yml (signs again) | — |" "[W] fixture: row L marked at the head wm"
+  has "$(git_ -C "$W" show wz:kb/plans/q.md)" "| L | l | gadget .github/workflows/l.yml | — |" "[W] fixture: row L's cell at the head wz"
+  wrow "a mark the named row has at the PR's head only" 1/0 \
+    "window W1: workflow acme/app:.github/workflows/l.yml: row L marks it (signs again): the owner merges it" touch-head=wm file=.github/workflows/l.yml "$(q L)"
+  wrow "a named row whose Trust touches cell does not parse at the PR's head" 1/0 \
+    "window W1: workflow acme/app:.github/workflows/l.yml: row L has a Trust touches cell that does not parse: the owner merges it" \
+    touch-head=wz file=.github/workflows/l.yml "$(q L)"
+  # the mark holds its repository and path, not one exact touch: another object, a deleted baton, other Stops, a file under it
+  whead() {   # whead <branch> <row L's Trust touches cell> — a PR head of the plan, built as an input, not a break
+    git_ -C "$W" checkout -q -b "$1" main; sed -i "s#^| L | l | workflow .github/workflows/l.yml |#| L | l | $2 |#" "$W/kb/plans/q.md"   # input, not a break
+    git_ -C "$W" commit -q -am "$1"; git_ -C "$W" checkout -q main
+    has "$(git_ -C "$W" show "$1":kb/plans/q.md)" "| L | l | $2 | — |" "[W] fixture: row L's cell at the head $1"
+  }
+  whead wo "rbac clusters/prod Role/shop/maker (signs again)"
+  whead wr "baton batons/q.sh Stops: none (signs again)"
+  whead ws "baton batons/q.sh Stops: secrets (signs again)"
+  whead wt "test tests/m/ (signs again)"
+  wrow "a marked touch that names another object on the changed path" 1/0 \
+    "window W1: rbac acme/app:clusters/prod Role/shop/admin: row L marks it (signs again): the owner merges it" \
+    touch-head=wo sr-red2=rbac:clusters/prod:Role/shop/admin:- "$(q L)"
+  wrow "a marked baton the PR deletes" 1/0 \
+    "window W1: baton acme/app:batons/q.sh Stops: removed: row L marks it (signs again): the owner merges it" \
+    touch-head=wr removed=batons/q.sh baton-base=batons/q.sh:none "$(q L)"
+  wrow "a marked baton touch with other Stops than the baton keeps" 1/0 \
+    "window W1: baton acme/app:batons/q.sh Stops: none: row L marks it (signs again): the owner merges it" \
+    touch-head=ws baton-head=batons/q.sh:none baton-base=batons/q.sh:none "$(q L)"
+  wrow "a marked directory, a file under it changed" 1/0 \
+    "window W1: test acme/app:tests/m/other.pin: row L marks it (signs again): the owner merges it" \
+    touch-head=wt file=tests/m/other.pin "$(q L)"
+  d=$(mkfx touch="$W" touch-head=wo file=.github/workflows/l.yml "$(q L)"); baton_set_mode "$d/state" auto; window_says "$WB" s-main kit:merge-pr
+  wbt "$d" go "${KW[@]}"
+  eq "$RC/$(merges "$d")" "0/1" "[W] control: a mark on another path than the change's: the window covers it, one merge"
+  d=$(mkfx touch="$W" file=.github/workflows/l.yml "$(q L)"); baton_set_mode "$d/state" auto; window_says "$WB" s-main kit:merge-pr
+  wbt "$d" go "${KW[@]}"
+  eq "$RC/$(merges "$d")" "0/1" "[W] control: a named row that does not mark the change, no approval of it here: the window covers it, one merge"
+  # ended between the signature and the run
+  d=$(mkfx touch file=$wf); baton_set_mode "$d/state" auto; window_says "$WB" s-main kit:merge-pr
+  wbt "$d" rehearse "${KW[@]}"; seal=$(seal_of); wbt "$d" sign --by coordinator-auto --seal "${seal:-none}" "${KW[@]}"
+  eq "$RC" 0 "[W] rehearse and sign --by coordinator-auto under the window: rc 0"
+  window_says "$WB" s-main ""; wbtc "$d" run "${KW[@]}"
+  eq "$RC" 3 "[W] the window ended before the run: run refused, rc 3"
+  has "$OUT" "run refused, nothing ran: the rehearse before the run failed" "[W] …by the rehearse before the run"
+  has "$OUT" "  FAIL  touches: " "[W] …whose touches fails"
+  eq "$(merges "$d")" 0 "[W] …nothing merged"
+}
+
+FAMILIES="fam_window fam_conditions fam_checks fam_files fam_behind fam_clean fam_boot fam_amend fam_floor fam_image fam_options fam_merge fam_baton fam_backmerge fam_auto fam_auto_stale fam_touches fam_charter fam_digest"
 PL0="$TMP/plugin-real"; mk_plugin_copy "$PL0"
 for f in ${ONLY:-$FAMILIES}; do echo "-- $f"; "$f" "$PL0"; done
 

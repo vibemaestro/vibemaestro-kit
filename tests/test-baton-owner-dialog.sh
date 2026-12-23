@@ -455,6 +455,30 @@ print(json.dumps({"session_id": "s-owner", "permission_mode": "default", "cwd": 
      "[L] a mode change: a poller started before the ask rc 3, the dialog's own call rc 0, the mode set"
 }
 
+# baton_lin_row <id> — owner_lineage's setup: a fresh state and W for the copy with LINEAGE on (LCOPY), its exports
+baton_lin_row() {
+  setup "$LCOPY"
+  local pl
+  pl() { python3 -c 'import json, sys
+print(json.dumps({"session_id": "s-owner", "permission_mode": "default", "cwd": sys.argv[1], "hook_event_name": "PreToolUse",
+                  "tool_name": "Bash", "tool_input": {"command": sys.argv[2]}}))' "$W" "$1"; }
+  export ASK="env XDG_STATE_HOME=$(printf %q "$ST") python3 $(printf %q "$LCOPY/scripts/baton-guard.py")"
+  export -f cenv                                       # the sign runs in the environment its seal was made in
+  export CALL="cd $(printf %q "$W") && cenv XDG_STATE_HOME=$(printf %q "$ST") CLAUDE_CODE_SESSION_ID=s-owner $CMD"
+  export PAYLOAD; PAYLOAD=$(pl "$CMD")
+  export PREFIXED; PREFIXED=$(pl "X=1 $CMD")
+  export SHIFT; SHIFT="python3 -c $(printf %q 'import glob, json, sys
+for p in glob.glob(sys.argv[1] + "/*.json"):
+    r = json.load(open(p)); r["claude"][1] += 5; json.dump(r, open(p, "w"))   # an input built for the case, not a break') $(printf %q "$ST/vibemaestro/baton/asked")"
+}
+
+fam_owner_lin_rows() {  # [LIN] the shared table (owner_lineage), on a copy with LINEAGE on
+  local P=$1
+  LCOPY="$P.linrows"; rm -rf "$LCOPY"; cp -r "$P" "$LCOPY"; mutate "$LCOPY/scripts/baton.py" 'LINEAGE = False ' 'LINEAGE = True ' || return
+  owner_lineage "$(fresh)" eq has baton_lin_row
+  unset ASK CALL PAYLOAD PREFIXED SHIFT
+}
+
 # baton_host_row <mode> — under the row's HOST and HOST_ENV (owner_hosts): the guard's decision, then the sign's rc after an ask
 # or the deny's reason
 baton_host_row() {
@@ -584,7 +608,7 @@ baton.record_asked("s-owner", "default", ["--by", "owner", "--void", sys.argv[2]
 }
 
 FAMILIES="fam_owner_record fam_owner_modes fam_owner_who fam_owner_where fam_owner_spelling fam_owner_rules fam_owner_auto fam_owner_mode fam_owner_oldcopy
-fam_owner_version fam_owner_lineage fam_owner_wiring fam_owner_hosts fam_owner_launchers fam_owner_void"
+fam_owner_version fam_owner_lineage fam_owner_lin_rows fam_owner_wiring fam_owner_hosts fam_owner_launchers fam_owner_void"
 echo "== the real plugin =="
 REAL="$TMP/real"; mk_plugin_copy "$REAL"
 for f in $FAMILIES; do echo "-- $f"; "$f" "$REAL"; done

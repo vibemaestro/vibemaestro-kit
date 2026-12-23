@@ -56,222 +56,30 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kb_index  # noqa: E402
 import sdlc_config  # noqa: E402
 
-COLUMNS = {                                   # header words (lower case, parentheses dropped) → the column
-    "row": "row", "pr": "row", "hàng": "row",
-    "must be true": "must", "title": "must", "delivers": "must", "phải đúng": "must",
-    "acceptance": "acceptance", "nghiệm thu": "acceptance",
-    "depends on": "depends", "phụ thuộc": "depends",
-    "version": "version", "phiên bản": "version",
-    "model": "model",
-    "current state": "current", "hiện trạng": "current",
-    "shared files": "shared", "file chung": "shared",
-    "trust touches": "touches",
-    "link": "link", "liên kết": "link",
-}
-DECISIONS_RX = re.compile(r"\b(decisions?|quyết định)\b", re.I)   # a `## …` heading of owner decisions ("Decisions", "Owner decisions")
-ROW_ID_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-PLAN_REF_RX = re.compile(r"^(kb/plans/[^#\s]+\.md)#([A-Za-z0-9][A-Za-z0-9._-]*)$")
-KB_PATH_RX = re.compile(r"(?:(?<=(?<!\.)\./)|(?<![\w/.-]))(kb/[A-Za-z0-9._/-]+?\.md)(?![A-Za-z0-9_/-]|\.[A-Za-z0-9])(#[A-Za-z0-9][A-Za-z0-9._-]*)?")
-RAW_REL_RX = re.compile(r"(?<![\w/.-])((?:\.\./)+[A-Za-z0-9._/-]+?\.md)(?![A-Za-z0-9_/-]|\.[A-Za-z0-9])(#[A-Za-z0-9][A-Za-z0-9._-]*)?")
-MD_LINK_RX = re.compile(r"\]\(\s*([^)\s#]+\.md)(#[A-Za-z0-9][A-Za-z0-9._-]*)?\s*\)")      # a relative markdown link `[x](../a.md)`
-PR_RX = re.compile(r"(?<![\w#&/])#(\d+)\b")                               # `#N`, not `o/r#N`, not `…/#N` in a URL
-PULL_RX = re.compile(r"https?://[^\s/]+/([^\s/]+/[^\s/]+)/pull/(\d+)\b")  # a PR URL: counted only when it is this repository's
-BRANCH_RX = re.compile(r"(?<![\w/.-])(intent/[A-Za-z0-9._/-]+)")          # the whole token: no backtracking to a shorter prefix
-VERSION_RX = re.compile(r"([A-Za-z][A-Za-z0-9_.-]*)\s+v?(\d+\.\d+\.\d+)\b")
-SHA_RX = re.compile(r"@([0-9a-f]{7,40})\b", re.I)                                # the recon SHA of a Current state cell
-MERGE_MAIN_RX = re.compile(r"\(?\s*merge main\s*\)?", re.I)
-DROPPED_RX = re.compile(r"^(?:dropped|bỏ)\b\s*:?\s*(.*)$", re.I)
-NONE_CELL = ("", "—", "–", "-", "none", "không")
-GH_TIMEOUT = 60
-PR_LIMIT = 1000
+# The definitions that left this file live in kb_plan_parts/ (domain/: values and pure decisions, no input or output; app/:
+# the rest), imported here under the names they had.
+from kb_plan_parts.domain.plan_constants import (  # noqa: E402,F401
+    COLUMNS, DECISIONS_RX, ROW_ID_RX, PLAN_REF_RX, KB_PATH_RX, RAW_REL_RX, MD_LINK_RX, PR_RX, PULL_RX, BRANCH_RX, VERSION_RX,
+    SHA_RX, MERGE_MAIN_RX, DROPPED_RX, NONE_CELL, GH_TIMEOUT, PR_LIMIT)
 PR_ARGS = ["pr", "list", "--state", "all", "--limit", str(PR_LIMIT), "--json",
            "number,state,headRefName,headRefOid,mergeCommit,isDraft,url,title,labels"]
-CI_FAIL = {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
+from kb_plan_parts.domain.plan_constants import CI_FAIL  # noqa: E402,F401
 
 
 # ── reading a plan ──────────────────────────────────────────────────────────────────────────────────
-def _cells(line):
-    """The cells of a markdown table line; `\\|` is a pipe inside a cell."""
-    s = line.strip()
-    if s.startswith("|"):
-        s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
-        s = s[:-1]
-    return [c.replace("\\|", "|").strip() for c in re.split(r"(?<!\\)\|", s)]
-
-
-def _plain(cell):
-    """A cell without markdown emphasis and code marks."""
-    return re.sub(r"[*`]", "", cell).strip()
-
-
-def _header_word(cell):
-    """A header cell's words: plain, its parentheses and `@…` dropped, lower case."""
-    return re.sub(r"\(.*?\)|@\S*", "", _plain(cell)).strip().lower()
-
-
-def _header_key(cell):
-    k = COLUMNS.get(_header_word(cell))
-    return None if k == "current" and "@" not in cell else k     # `Current state` without `@SHA`: an older plan's own column
-
-
-def header_keys(header):
-    """The column kinds of a table's header cells. `Title` reads as the Must be true column (an earlier plan's) only when no other
-    header is one; beside a Delivers or Must be true column it is the row's own short title."""
-    keys = [_header_key(c) for c in header]
-    if any(k == "must" and _header_word(c) != "title" for k, c in zip(keys, header)):
-        keys = ["title" if k == "must" and _header_word(c) == "title" else k for k, c in zip(keys, header)]
-    return keys
-
-
-def kb_paths(text, src=""):
-    """[(repo path, anchor)] of the kb/ paths in `text`: written from the repo root (`kb/…`, `./kb/…`), or relative (a markdown
-    link, or a path that starts with `../`) and resolved against the directory of `src`."""
-    out = [(posixpath.normpath(p), a) for p, a in KB_PATH_RX.findall(text)]
-    for t, a in MD_LINK_RX.findall(text) + RAW_REL_RX.findall(text):     # relative to the file: `[x](../a.md)`, `../a.md`
-        if re.match(r"^[a-z]+:", t) or t.startswith("/"):
-            continue
-        q = posixpath.normpath(posixpath.join(posixpath.dirname(src), t)) if not t.startswith("kb/") else posixpath.normpath(t)
-        if q.startswith("kb/") and (q, a) not in out:
-            out.append((q, a))
-    return out
-
-
-def parse_link(cell, src=""):
-    """{prs, pulls, branches, intents, dropped, empty} of a Link cell; `pulls` are (owner/repo, N) of PR URLs; `empty` is true when
-    the cell is not `—`/`dropped:` and names no PR, branch or intent (a link the parser cannot read)."""
-    plain = _plain(cell)
-    m = DROPPED_RX.match(plain)
-    seen = set()
-    prs = [int(n) for n in PR_RX.findall(plain) if not (n in seen or seen.add(n))]
-    pulls = [(o.lower(), int(n)) for o, n in PULL_RX.findall(plain)]
-    branches = [b.rstrip(".") for b in BRANCH_RX.findall(plain) if not b.rstrip(".").endswith(".md")]
-    intents = [p for p, _a in kb_paths(plain, src) if p.startswith("kb/intent/")]
-    named = prs or pulls or branches or intents
-    return {"prs": prs, "pulls": pulls, "branches": branches, "intents": intents,   # a dropped row still names its PR: a merge is drift
-            "dropped": (m.group(1).strip() or "no reason written") if m else None,
-            "empty": not named and not m and plain.split(" ")[0].lower() not in NONE_CELL}
-
-
-def _ids(cell):
-    p = _plain(cell)
-    if p.lower() in NONE_CELL:
-        return []
-    return [x for x in re.split(r"[,\s]+", p) if x and x.lower() not in NONE_CELL]
-
-
-def _shared(cell):
-    """(paths, merge main) of a Shared files cell."""
-    p = _plain(cell)
-    mm = bool(MERGE_MAIN_RX.search(p))
-    p = MERGE_MAIN_RX.sub("", p)
-    return [x for x in (y.strip() for y in re.split(r"[,;]", p)) if x and x.lower() not in NONE_CELL], mm
-
-
-def read_plan(root, rel):
-    """{path, rows, problems, decision_lines} of a plan, or None when the file cannot be read. A row: {id, line, must, acceptance,
-    depends, versions, model, link, cells, cols, current_cell, current, shared, merge_main, touches, header, link_col}; `current`
-    is {sha, text} or None, `cols` the column kinds its table has, `touches` the Trust touches cell as written (None without the
-    column), `title` the Title cell as written (None without it), `header` its table's header cells, `link_col` the index of its Link cell; problems: [(line, message)] of the table
-    itself; focus: its frontmatter's `focus:` (None without one)."""
-    try:
-        with open(os.path.join(root, *rel.split("/")), encoding="utf-8") as f:
-            return read_plan_text(f.read(), rel)
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
-def read_plan_text(text, rel):
-    """read_plan of a plan's text (as read at a commit through the API)."""
-    lines = text.split("\n")
-    rows, probs, decision_lines, head_lines, tables = [], [], [], [], 0
-    fence, in_decisions, in_comment, seen_h2 = None, False, False, False
-    front, flen = kb_index.front_block(lines)
-    i = flen
-    while i < len(lines):
-        ln = lines[i]
-        if in_comment or re.match(r"^ {0,3}<!--", ln):              # an HTML comment block is not rendered: no rows, no links
-            in_comment = "-->" not in ln
-            i += 1
-            continue
-        fm = re.match(r"^ {0,3}(`{3,}|~{3,})", ln)
-        if fm:
-            fence = None if fence and fm.group(1)[0] == fence[0] and len(fm.group(1)) >= len(fence) else (fence or fm.group(1))
-            i += 1
-            continue
-        if fence:
-            i += 1
-            continue
-        h = re.match(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$", ln)
-        if h:
-            if len(h.group(1)) == 2:
-                in_decisions, seen_h2 = bool(DECISIONS_RX.search(h.group(2))), True
-            i += 1
-            continue
-        if in_decisions:
-            decision_lines.append((i + 1, ln))
-        elif not seen_h2 and i >= flen:                               # the preamble: the plan's own Intent/Spec/Issue lines
-            head_lines.append((i + 1, ln))
-        nxt = lines[i + 1] if i + 1 < len(lines) else ""
-        if ln.lstrip().startswith("|") and re.match(r"^\s*\|?\s*:?-{3,}", nxt):
-            header = _cells(ln)
-            keys = header_keys(header)
-            j = i + 2
-            if "row" in keys and "link" in keys:
-                tables += 1
-                col = {}
-                for n, k in enumerate(keys):
-                    if k and k not in col:          # the first column of a kind wins
-                        col[k] = n
-                while j < len(lines) and lines[j].lstrip().startswith("|"):
-                    cells = _cells(lines[j])
-                    get = lambda k: cells[col[k]] if k in col and col[k] < len(cells) else ""  # noqa: E731
-                    rid = _plain(get("row"))
-                    if not ROW_ID_RX.match(rid):
-                        probs.append((j + 1, "row id '%s' is not a short id (letters, digits, . _ -)" % rid))
-                    else:
-                        cur = _plain(get("current"))
-                        sha = SHA_RX.search(cur)
-                        shared, mm = _shared(get("shared"))
-                        rows.append({"id": rid, "line": j + 1, "must": _plain(get("must")), "acceptance": get("acceptance"),
-                                     "depends": _ids(get("depends")), "versions": VERSION_RX.findall(_plain(get("version"))),
-                                     "model": _plain(get("model")), "link": parse_link(get("link"), rel), "cells": cells,
-                                     "cols": set(col), "current_cell": cur,
-                                     "current": {"sha": sha.group(1), "text": cur} if sha else None,
-                                     "shared": shared, "merge_main": mm,
-                                     "touches": get("touches") if "touches" in col else None,
-                                     "title": get("title") if "title" in col else None,
-                                     "header": header, "link_col": col["link"]})
-                    j += 1
-            else:
-                while j < len(lines) and lines[j].lstrip().startswith("|"):
-                    j += 1
-            i = j
-            continue
-        i += 1
-    seen = {}
-    for r in rows:
-        if r["id"] in seen:
-            probs.append((r["line"], "row id '%s' is used twice (first on line %d)" % (r["id"], seen[r["id"]])))
-        else:
-            seen[r["id"]] = r["line"]
-    return {"path": rel, "rows": rows, "problems": probs, "decision_lines": decision_lines, "head_lines": head_lines, "tables": tables,
-            "focus": front.get("focus") or None}
-
-
-def parse_plan_ref(value):
-    """(plan path, row id) of a `plan:` value, or None."""
-    m = PLAN_REF_RX.match((value or "").strip())
-    return (posixpath.normpath(m.group(1)), m.group(2)) if m else None
-
-
-def _front(text):
-    return kb_index.front_block(text.split("\n"))[0]
+from kb_plan_parts.domain.table_cells import (  # noqa: E402,F401
+    _cells, _plain, _header_word, _header_key, header_keys, _ids, _shared)
+from kb_plan_parts.app.plan_text import (  # noqa: E402,F401
+    kb_paths, parse_link, read_plan, read_plan_text, parse_plan_ref, _front)
 
 
 # ── trust touches: what a row declares it changes in the trust layer (plan-approved merges, gates/merge_guard.py `touches`) ──
 # the kinds a path touch may name: `other` is one exact path (and object) no gate judged otherwise, `test` test data by its path
-TOUCH_KINDS = ("script", "baton", "workflow", "rbac", "admission", "vault-policy", "config", "other", "test")
+# a touch a gate finds and names exactly, but no rule judges: each one used once, on a line of its own on the owner's card.
+# `boundary`: a rendered object and one security-boundary word of it; `unjudged`: a rendered unit the gate names but cannot judge
+# (its content unchecked). Both name the render root and the gate's object label, as risk-tier's trust-touches v2 block writes them.
+TOUCH_ONCE_KINDS = ("boundary", "unjudged")
+TOUCH_KINDS = ("script", "baton", "workflow", "rbac", "admission", "vault-policy", "config", "other", "test") + TOUCH_ONCE_KINDS
 TOUCH_OBJECT_KINDS = ("rbac", "admission", "vault-policy")     # these name the rendered object <Kind>/<namespace or ->/<name>
 # what judges a later PR, whatever a repository's config adds (judges): the floor, never covered by a plan signature
 TOUCH_JUDGES = (".vibemaestro/sdlc.json", ".vibemaestro/risk-tier.yaml")
@@ -280,12 +88,31 @@ TOUCH_REPO_RX = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+):(.+)$
 TOUCH_PATH_RX = re.compile(r"^[^\x00-\x20\x7f*?\[\]{}\\:]+$")             # exact: no glob, space, control or backslash
 TOUCH_OBJECT_RX = re.compile(r"^[A-Za-z][A-Za-z0-9]*/(?:-|[a-z0-9][a-z0-9.-]*)/[A-Za-z0-9][A-Za-z0-9.:_-]*$")
 TOUCH_OTHER_OBJECT_RX = re.compile(r"^[^\x00-\x20\x7f]+(?: [^\x00-\x20\x7f]+)?$")   # risk-tier's label `<group/Kind> <ns/name>` or a key
+# `[<group>/]<Kind> [<namespace>/]<name>`, a boundary one then its word (the gate holds the closed list of words; a word it never
+# writes covers nothing)
+TOUCH_ONCE_OBJECT_RX = re.compile(r"^(?:[A-Za-z0-9.-]+/)?([A-Za-z][A-Za-z0-9]*) (?:[a-z0-9][a-z0-9.-]*/)?[A-Za-z0-9][A-Za-z0-9.:_-]*"
+                                  r"( [a-z][a-z-]*)?$")
 TOUCH_WORD_RX = re.compile(r"^[a-z][a-z-]*$")
 TOUCH_RUN_RX = re.compile(r"^(?:kit|project):[a-z0-9][a-z0-9._-]*$")      # a reviewed baton: never user:, a session file or a kind:
 TOUCH_RUNS_RX = re.compile(r"\sruns:\s*(\S*)\s*$")
 TOUCH_PRS_RX = re.compile(r"^PRs:\s*(\S*)$")
 TOUCH_AGAIN = "(signs again)"
 TOUCH_COUNT_MAX = 20                                           # `PRs: <n>` and `runs: <n>`: 1 to this, 1 when absent
+# a run touch's target (question 5 of the signing review, choice A): the fields a row names for these kit batons, each in its
+# engine's own grammar (script_run.py's REPO_RE and SCRIPT_RE; vault_put's NAME_RE for the mount, SEGMENT_RE for each
+# segment). The commit and the arguments are never a field. The rehearse of such a baton presents
+# its target in one line `TARGET <field>=<value>...`, which the same grammar reads.
+TARGET_SEG = r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}"
+TARGET_FIELDS = {"repo": re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/%s/%s\Z" % (TARGET_SEG, TARGET_SEG)),
+                 "script": re.compile(r"%s(?:/%s){0,15}\Z" % (TARGET_SEG, TARGET_SEG)),
+                 "path": re.compile(r"[a-z0-9][a-z0-9_-]{0,63}(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*\Z")}
+RUN_TARGETS = {"kit:script-run": ("repo", "script"), "kit:script-run-upload": ("repo", "script"),
+               "kit:vault-put-text": ("path",), "kit:vault-put-file": ("path",), "kit:vault-put-random": ("path",)}
+# a boundary run's target (question 6, choice B): a kit: run outside RUN_TARGETS whose Stops hold security-boundary may name
+# fields of these names, each value in TARGET_FIELDS' grammar for its name, else one TARGET_SEG; which fields a baton must name is
+# baton's PLAN_BOUNDARY_KITS, judged by its run_floor
+TARGET_NAME_RX = re.compile(r"[a-z][a-z_]{0,31}\Z")
+TARGET_ANY = re.compile(TARGET_SEG + r"\Z")
 PLUGIN_DIR = ".claude-plugin"
 # test data by its path (risk-tier's rule less what reads the content): no agent instruction file or directory, no secret-file name
 TEST_DIRS = ("tests", "test")
@@ -312,6 +139,49 @@ def test_data_path(path):
             and not any(".sops." in s or s.endswith(".sops") or "kubeconfig" in s for s in low))
 
 
+def secret_touch(path, obj):
+    """True when a touch names a secret, never declarable: its object label's Kind is `Secret` or ends in `Secret` (an ExternalSecret,
+    a SealedSecret makes one; a SecretStore does not), or holds `sops`, case ignored; or its path has a secret-file name."""
+    m = TOUCH_ONCE_OBJECT_RX.match(obj or "")
+    kind = (m.group(1) if m else (obj or "").split(" ")[0].split("/")[-1]).casefold()
+    low = [s.casefold() for s in (path or "").split("/")]
+    return (kind.endswith("secret") or "sops" in kind or any(".sops." in s or s.endswith(".sops") or "kubeconfig" in s for s in low))
+
+
+def parse_target(baton, words, want=None):
+    """(target, problems) of the words that name a run's target, in a plan cell or a TARGET line: for a baton of RUN_TARGETS, or
+    the fields `want` names, one `<field>=<value>` per field, each once, in its grammar (target {field: value}); for any other
+    baton no word (target None)."""
+    want = want or RUN_TARGETS.get(baton)
+    if want is None:
+        return None, ["%s names no target (only %s do)" % (baton, ", ".join(sorted(RUN_TARGETS)))] if words else []
+    got, probs = {}, []
+    for w in words:
+        k, eq, v = w.partition("=")
+        if not eq or k not in want:
+            probs.append("%s is not a target field of %s (%s)" % (w, baton, " ".join("%s=" % f for f in want)))
+        elif k in got:
+            probs.append("the target field %s= is given twice" % k)
+        elif not TARGET_FIELDS.get(k, TARGET_ANY).match(v) or k == "repo" and v.endswith(".git"):
+            probs.append("the target field %s=%s is not in its engine's grammar" % (k, v))
+        else:
+            got[k] = v
+    missing = [f for f in want if f not in got and not any(w.startswith(f + "=") for w in words)]
+    if missing:
+        probs.append("a run of %s names its target: %s missing" % (baton, " ".join("%s=" % f for f in missing)))
+    return (None if probs else got), probs
+
+
+def target_differs(declared, presented):
+    """The first field (by name) of a declared target that a presented one does not match, else None: `path` a prefix by whole
+    segments (a/b holds a/b and a/b/c, never a/bc), every other field equal."""
+    for k in sorted(declared):
+        d, p = declared[k], presented.get(k)
+        if p is None or (p.split("/")[:len(d.split("/"))] != d.split("/") if k == "path" else p != d):
+            return k
+    return None
+
+
 def _count(text, what):
     """(n, problem) of a `PRs:` or `runs:` value: 1 to TOUCH_COUNT_MAX."""
     ok = re.fullmatch(r"[1-9][0-9]?", text or "") and int(text) <= TOUCH_COUNT_MAX
@@ -320,11 +190,13 @@ def _count(text, what):
 
 def parse_cell(cell, repo):
     """({touches, prs}, problems) of a Trust touches cell: None for no cell (empty or `—`); {[], 1} for `none`; else one item per
-    `;`, each a touch `<kind> [<owner/repo>:]<path> [<object>] [Stops: <words>]`, `run <kit:name or project:name> Stops: <words>
-    [runs: <n>]` or `PRs: <n>` (the row's PRs, 1 when absent); a touch may end in `(signs again)`. A touch is {kind, repo, path,
+    `;`, each a touch `<kind> [<owner/repo>:]<path> [<object>] [Stops: <words>]`, `run <kit:name or project:name> [<field>=<value>...]
+    Stops: <words> [runs: <n>]` (the target parse_target reads, which a baton of RUN_TARGETS must name, and a kit: one whose Stops
+    hold security-boundary may: a boundary run) or `PRs: <n>` (the row's PRs, 1 when absent); a touch may end in `(signs again)`. A touch is {kind, repo, path,
     object, stops, runs, again}: repo defaults to the plan's `repo`; stops None or the words as baton's stops_of joins them (sorted,
     `, `); object None, <Kind>/<namespace or ->/<name>, or for `other` the exact object of its finding; runs the count of a run
-    touch, else None; a `test` path may end in `/` (every file under that directory). A path with a `.claude-plugin` segment is
+    touch, else None; a run touch also has target (None or parse_target's); a `test` path may end in `/` (every file under that directory); `boundary` and `unjudged` name a render
+    root and the gate's object label (a boundary one with its word), never a secret (secret_touch), never twice in one cell. A path with a `.claude-plugin` segment is
     refused unless marked `(signs again)`. Which Stops words exist, and the rest of the floor, are baton's to judge."""
     p = (cell or "").replace("`", "").strip()                         # not _plain: a `*` is a glob here, never emphasis
     if p in ("", "—", "–", "-"):
@@ -360,7 +232,7 @@ def parse_cell(cell, repo):
         where, path = (m.group(1), m.group(2)) if m else (repo, ws[1] if len(ws) > 1 else "")
         obj = " ".join(ws[2:]) or None
         stops = sorted(set(w.strip() for w in words.split(",") if w.strip())) if sep else None
-        runs, why = None, []
+        runs, why, target = None, [], None
         if kind == "run":
             if not TOUCH_RUN_RX.match(path):
                 why.append("a run touch names one kit: or project: baton, never a user: baton, a session file or a kind:")
@@ -381,8 +253,23 @@ def parse_cell(cell, repo):
         elif kind == "other":
             if obj is not None and not TOUCH_OTHER_OBJECT_RX.match(obj):
                 why.append("other names one path and at most one object (a rendered object's `<group/Kind> <ns/name>`, a key)")
+        elif kind in TOUCH_ONCE_KINDS:
+            om = TOUCH_ONCE_OBJECT_RX.match(obj or "")
+            if not om or (om.group(2) is None) == (kind == "boundary"):
+                why.append("%s names one render root and one object as the gate labels it, `<group/Kind> <namespace/name>`%s" % (
+                    kind, " and its boundary word" if kind == "boundary" else ", no more"))
+            elif secret_touch(path, obj):
+                why.append("%s names a secret (a Kind Secret, ending in Secret or holding sops, or a secret-file path): never "
+                           "declarable, the owner merges it" % kind)
+            elif any(x["kind"] == kind and x["repo"].lower() == where.lower() and x["path"] == path and x["object"] == obj for x in out):
+                why.append("declared twice: each %s touch is used once" % kind)
+        elif kind == "run":
+            bound = path.startswith("kit:") and path not in RUN_TARGETS and "security-boundary" in (stops or [])
+            names = tuple(dict.fromkeys(w.partition("=")[0] for w in ws[2:] if TARGET_NAME_RX.match(w.partition("=")[0])))
+            target, tw = parse_target(path, ws[2:], names if bound else None)
+            why += tw
         elif obj is not None:
-            why.append("only %s and other name an object" % ", ".join(TOUCH_OBJECT_KINDS))
+            why.append("only %s, %s and other name an object" % (", ".join(TOUCH_OBJECT_KINDS), ", ".join(TOUCH_ONCE_KINDS)))
         if (kind in ("baton", "run")) != (stops is not None) or (stops is not None and not (stops and all(TOUCH_WORD_RX.match(w) for w in stops))):
             why.append("a %s touch names its Stops: <words> (stop words, none%s)" % (kind, " or removed" if kind == "baton" else "")
                        if kind in ("baton", "run") else "only a baton or run touch names Stops")
@@ -391,8 +278,8 @@ def parse_cell(cell, repo):
         if why:
             probs.append("%s: %s" % (raw.strip(), "; ".join(why)))
         else:
-            out.append({"kind": kind, "repo": where, "path": path, "object": obj, "stops": ", ".join(stops) if stops else None,
-                        "runs": runs, "again": again})
+            out.append(dict({"kind": kind, "repo": where, "path": path, "object": obj, "stops": ", ".join(stops) if stops else None,
+                             "runs": runs, "again": again}, **({"object": None, "target": target} if kind == "run" else {})))
     return {"touches": out, "prs": prs or 1}, probs
 
 
@@ -402,24 +289,8 @@ def parse_touches(cell, repo):
     return (c["touches"] if c is not None else None), probs
 
 
-def row_cells(row):
-    """A plan row's cells but its Link cell, each [its column's header, the cell]: what a plan signature binds of the row."""
-    head = row["header"]
-    return [[head[i] if i < len(head) else "", c] for i, c in enumerate(row["cells"]) if i != row["link_col"]]
-
-
-def plan_refs(doc):
-    """((intent path, spec path), problems) of a parsed plan: the one `kb/intent/` path after `Intent:` and the one `kb/specs/`
-    path after `Spec:` on its preamble line(s)."""
-    text = " ".join(ln for _n, ln in doc.get("head_lines") or [])
-    out, probs = [], []
-    for key, d in (("Intent", "kb/intent/"), ("Spec", "kb/specs/")):
-        m = re.search(r"\b%s:([^·]*)" % key, text)
-        got = list(dict.fromkeys(q for q, _a in kb_paths(m.group(1), doc.get("path") or "") if q.startswith(d))) if m else []
-        if len(got) != 1:
-            probs.append("the plan's preamble names %d %s path(s) after `%s:`, not one" % (len(got), d, key))
-        out.append(got[0] if len(got) == 1 else None)
-    return tuple(out), probs
+from kb_plan_parts.domain.table_cells import row_cells  # noqa: E402,F401
+from kb_plan_parts.app.plan_text import plan_refs  # noqa: E402,F401
 
 
 # a spec's acceptance criteria: the `## ` section `kb.py check spec` requires, by the name each language preset gives it
@@ -489,39 +360,7 @@ def is_judge(path, judged):
 
 
 # ── git and gh, read-only ───────────────────────────────────────────────────────────────────────────
-def _git(root, *args, data=None):
-    try:
-        r = subprocess.run(["git", "-C", root] + list(args), input=data, capture_output=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return 1, b""
-    return r.returncode, r.stdout
-
-
-def git_read_many(root, specs):
-    """{"<rev>:<path>": text or None} for every spec, in one `git cat-file --batch` (None: no such object locally)."""
-    out = {}
-    if not specs:
-        return out
-    rc, data = _git(root, "cat-file", "--batch", data=("\n".join(specs) + "\n").encode())
-    if rc != 0:
-        return {s: None for s in specs}
-    pos = 0
-    for s in specs:
-        nl = data.find(b"\n", pos)
-        head = data[pos:nl].decode("utf-8", "replace")
-        pos = nl + 1
-        parts = head.split()
-        if len(parts) == 3 and parts[1] == "blob":
-            n = int(parts[2])
-            out[s] = data[pos:pos + n].decode("utf-8", "replace")
-            pos += n + 1
-        else:
-            out[s] = None
-    return out
-
-
-def git_has(root, sha):
-    return bool(sha) and _git(root, "cat-file", "-e", sha + "^{commit}")[0] == 0
+from kb_plan_parts.app.vcs import _git, git_read_many, git_has  # noqa: E402,F401
 
 
 class GitHub:
@@ -605,158 +444,13 @@ class GitHub:
 
 
 # ── plan status ─────────────────────────────────────────────────────────────────────────────────────
-def ci_state(rollup):
-    if not rollup:
-        return "none"
-    pending = False
-    for c in rollup:
-        concl = (c.get("conclusion") or "").upper()
-        state = (c.get("state") or "").upper()
-        status = (c.get("status") or "").upper()
-        if concl in CI_FAIL or state in CI_FAIL:
-            return "fail"
-        if c.get("__typename") == "StatusContext" or ("state" in c and "status" not in c):   # a commit status
-            pending = pending or state != "SUCCESS"
-        elif status != "COMPLETED":                                                       # a check run
-            pending = True
-    return "pending" if pending else "pass"
-
-
-def local_intents(root):
-    """{path: frontmatter} of kb/intent/*.md in the working tree."""
-    out = {}
-    d = os.path.join(root, "kb", "intent")
-    for n in sorted(os.listdir(d)) if os.path.isdir(d) else ():
-        if n.endswith(".md"):
-            try:
-                with open(os.path.join(d, n), encoding="utf-8") as f:
-                    out["kb/intent/" + n] = _front(f.read())
-            except (OSError, UnicodeDecodeError):
-                continue
-    return out
+from kb_plan_parts.domain.branches import ci_state  # noqa: E402,F401
+from kb_plan_parts.app.intents import local_intents  # noqa: E402,F401
 
 
 # ── key branches (`issue.code`): `intent/<key>-<slug>` is the intent kb/intent/<date>-<slug>.md whose frontmatter says `key: <key>` ──
-KEY_RX = re.compile(r"^[A-Z]{3}-[1-9][0-9]*$")
-KEY_BRANCH_RX = re.compile(r"^([A-Z]{3}-[1-9][0-9]*)-(.+)$")
-DATE_STEM_RX = re.compile(r"^\d{4}-\d{2}-\d{2}-")
-
-
-def branch_names(path, fm):
-    """The branch names (after `intent/`) of the intent at `path`: its stem, and `<key>-<slug>` when its `key:` is a key."""
-    stem = path[len("kb/intent/"):-len(".md")]
-    key = str(fm.get("key") or "").strip()
-    return [stem] + (["%s-%s" % (key, DATE_STEM_RX.sub("", stem, count=1))] if KEY_RX.match(key) else [])
-
-
-def key_candidates(names, rest):
-    """The kb/intent paths among `names` whose stem, less its date, is the slug of the key branch `rest` (`<key>-<slug>`); [] when
-    `rest` is not one. A candidate is that intent only when its `key:` says the same key (branch_names)."""
-    m = KEY_BRANCH_RX.match(rest)
-    return [n for n in names if n.startswith("kb/intent/") and n.endswith(".md")
-            and DATE_STEM_RX.sub("", n[len("kb/intent/"):-3], count=1) == m.group(2)] if m else []
-
-
-def intent_of_branch(root, rest):
-    """The kb/intent path in the working tree of the branch `intent/<rest>` (any prefix): `kb/intent/<rest>.md`, else the intent
-    whose `key:` names the branch; None when neither."""
-    if os.path.isfile(os.path.join(root, "kb", "intent", rest + ".md")):
-        return "kb/intent/%s.md" % rest
-    d = os.path.join(root, "kb", "intent")
-    for p in key_candidates(["kb/intent/" + n for n in sorted(os.listdir(d))] if os.path.isdir(d) else [], rest):
-        try:
-            with open(os.path.join(root, p), encoding="utf-8") as f:
-                if rest in branch_names(p, _front(f.read())):
-                    return p
-        except (OSError, UnicodeDecodeError):
-            continue
-    return None
-
-
-def intent_names_at(root, gh, rev):
-    """The kb/intent/ paths at commit `rev`: `git ls-tree` when it is local, else the contents API."""
-    if git_has(root, rev):
-        rc, out = _git(root, "ls-tree", "--name-only", rev, "--", "kb/intent/")
-        return out.decode("utf-8", "replace").split("\n") if rc == 0 else []
-    got = gh.json(["api", "repos/{owner}/{repo}/contents/kb/intent?ref=%s" % rev])
-    return ["kb/intent/" + x["name"] for x in got if isinstance(x, dict) and isinstance(x.get("name"), str)] if isinstance(got, list) else []
-
-
-def manifest_version(root, gh, sha, name):
-    """The version `name` has at commit `sha`: its manifest's `version`, else (a manifest with none: the private kit) the released
-    version its CHANGELOG.md records (the first `## ` heading when it is X.Y.Z); None when neither can be read."""
-    cands = ["plugins/%s/.claude-plugin/plugin.json" % name, "plugins/vibemaestro-%s/.claude-plugin/plugin.json" % name,
-             ".claude-plugin/plugin.json", "package.json"]
-    logs = ["plugins/%s/CHANGELOG.md" % name, "plugins/vibemaestro-%s/CHANGELOG.md" % name]
-    texts = git_read_many(root, ["%s:%s" % (sha, p) for p in cands + logs]) if git_has(root, sha) else {}
-    read = lambda p: texts.get("%s:%s" % (sha, p)) if texts else gh.file_at(sha, p)[0]
-    found = None
-    for p in cands:
-        t = read(p)
-        if not t:
-            continue
-        try:
-            m = json.loads(t)
-        except ValueError:
-            continue
-        if isinstance(m, dict) and m.get("name") in (name, "vibemaestro-" + name):
-            if m.get("version"):
-                return str(m["version"])
-            found = p
-            break
-    released = None
-    if found and found.startswith("plugins/"):
-        for line in (read(found.rsplit("/.claude-plugin/", 1)[0] + "/CHANGELOG.md") or "").split("\n"):
-            if line.startswith("## "):
-                v = line[3:].strip()
-                released = v if re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", v) else None
-                break
-    return released if found else None
-
-
-def gather_intents(root, gh, prs, src=None):
-    """{path: frontmatter + path, source (+ pr)} of every intent: in the working tree (`src`, {path: text} read from another
-    repository's default branch, in its place), at each PR head (open) or merge commit (merged) of an `intent/` branch, then on
-    origin/intent/* refs (this repository only)."""
-    base = local_intents(root) if src is None else {p: _front(t or "") for p, t in src.items()
-                                                    if p.startswith("kb/intent/") and p.endswith(".md")}
-    intents = {p: dict(fm, path=p, source="working tree" if src is None else "default branch") for p, fm in base.items()}
-    named = lambda: {b: p for p, fm in sorted(intents.items()) for b in branch_names(p, fm)}  # noqa: E731
-    # a key branch's intent is found by listing kb/intent/ at that commit (key_candidates) and reading the one whose `key:` names it
-    if prs is not None:
-        want, local_named = [], named()
-        for p in prs:
-            b = p.get("headRefName") or ""
-            if not b.startswith("intent/") or p["state"] == "CLOSED":
-                continue
-            rest = b[len("intent/"):]
-            if rest in local_named:
-                intents[local_named[rest]].setdefault("pr", p["number"])
-                continue
-            sha = p["headRefOid"] if p["state"] == "OPEN" else (p.get("mergeCommit") or {}).get("oid")
-            if sha:
-                keyed = key_candidates(intent_names_at(root, gh, sha), rest) if KEY_BRANCH_RX.match(rest) else []
-                want.extend((p, rest, path, sha) for path in ["kb/intent/%s.md" % rest] + keyed)
-        local = git_read_many(root, ["%s:%s" % (sha, path) for _p, _r, path, sha in want if git_has(root, sha)])
-        for p, rest, path, sha in want:
-            key = "%s:%s" % (sha, path)
-            text = local.get(key) if key in local else gh.file_at(sha, path)[0]
-            fm = _front(text) if text is not None else None
-            if fm is not None and path not in intents and rest in branch_names(path, fm):
-                intents[path] = dict(fm, path=path, pr=p["number"],
-                                     source="PR #%d %s" % (p["number"], "head" if p["state"] == "OPEN" else "merge commit"))
-    if src is not None:
-        return intents
-    rc, out = _git(root, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/intent/")
-    refs = [r for r in out.decode().split() if r.startswith("origin/intent/")] if rc == 0 else []
-    known = named()
-    missing = [(r, rest, p) for r in refs for rest in [r[len("origin/intent/"):]] if rest not in known
-               for p in ["kb/intent/%s.md" % rest] + (key_candidates(intent_names_at(root, gh, r), rest) if KEY_BRANCH_RX.match(rest) else [])]
-    for (r, rest, p), text in zip(missing, git_read_many(root, ["%s:%s" % (r, p) for r, _rest, p in missing]).values()):
-        fm = _front(text) if text is not None else None
-        if fm is not None and p not in intents and rest in branch_names(p, fm):
-            intents[p] = dict(fm, path=p, source="%s (last fetch)" % r)
-    return intents
+from kb_plan_parts.domain.branches import KEY_RX, KEY_BRANCH_RX, DATE_STEM_RX, branch_names, key_candidates  # noqa: E402,F401
+from kb_plan_parts.app.intents import intent_of_branch, intent_names_at, manifest_version, gather_intents  # noqa: E402,F401
 
 
 def status(root, rel, gh=None, src=None):
@@ -912,251 +606,17 @@ def status(root, rel, gh=None, src=None):
             "github_checked": checked}
 
 
-def render(st):
-    n = len(st["rows"])
-    out = ["%s: %d row%s · GitHub: %s" % (st["plan"], n, "" if n == 1 else "s", st["github"])]
-    w = max([len(r["id"]) for r in st["rows"]] + [3])
-    for r in st["rows"]:
-        s = r["state"]
-        if s == "merged":
-            vs = "".join(" · %s %s%s" % (v["plugin"], v["merged"] or v["planned"] + " (not checked)",
-                                          "" if v["merged"] in (None, v["planned"]) else " ≠ planned " + v["planned"])
-                         for v in r.get("versions", []))
-            detail = "#%d %s%s" % (r["pr"], r["merge"][:7], vs)
-        elif s == "PR open":
-            detail = "#%d head %s · %s · CI %s" % (r["pr"], r["head"][:7], "draft" if r.get("draft") else "ready", r.get("ci") or "none")
-        elif s == "intent open":
-            iss = r.get("issue")
-            detail = ", ".join(r["intents"][:1]) + (" · issue #%d %s" % (iss["number"], iss["state"].lower()) if iss else "")
-        elif s == "dropped":
-            detail = r.get("reason", "")
-        elif s == "not checked":
-            known = ["#%d" % p["number"] for p in r["prs"]] + r["intents"]
-            detail = ", ".join(known) if known else "no link written"
-        else:
-            detail = " · ".join(([("depends on " + ", ".join(r["depends"]))] if r["depends"] else [])
-                                + (["@" + r["current"]["sha"][:7]] if r.get("current") else []))
-        detail += " · jira %s" % r["jira"] if r.get("jira") else ""
-        what = kb_index.cut(r["must"], 60)
-        out.append("  %-*s  %-11s  %s%s" % (w, r["id"], s, detail, ("  — " + what) if what else ""))
-        for n in r["notes"]:
-            out.append("  %-*s  note: %s" % (w, "", n))
-    if st["drift"]:
-        out.append("drift (%d):" % len(st["drift"]))
-        out.extend("  - " + d for d in st["drift"])
-    elif st["github_checked"] and not st["github_errors"]:
-        out.append("drift: none")
-    elif st["github_checked"]:
-        out.append("drift: none found, but GitHub was read only in part: a state or drift may be missing")
-    for e in st["github_errors"]:
-        out.append("not checked: " + e)
-    for n in st["notes"]:
-        out.append("note: " + n)
-    return "\n".join(out)
+from kb_plan_parts.app.report import render  # noqa: E402,F401
 
 
 # ── check links ─────────────────────────────────────────────────────────────────────────────────────
-def _read(root, rel):
-    try:
-        with open(os.path.join(root, *rel.split("/")), encoding="utf-8") as f:
-            return f.read()
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
-def _line_of(text, needle, default=1):
-    for i, ln in enumerate(text.split("\n"), 1):
-        if needle in ln:
-            return i
-    return default
-
-
-def _docs(root, sub):
-    d = os.path.join(root, "kb", sub)
-    return ["kb/%s/%s" % (sub, n) for n in sorted(os.listdir(d)) if n.endswith(".md")] if os.path.isdir(d) else []
-
-
-def link_problems(root):
-    """[(file, line, message, [files it points to])] over kb/intent, kb/specs and kb/plans."""
-    probs = []
-    plans = {}
-
-    def plan_of(p):
-        if p not in plans:
-            plans[p] = read_plan(root, p) if os.path.isfile(os.path.join(root, *p.split("/"))) else None
-        return plans[p]
-
-    def check_ref(src, text, key, value):
-        ref = parse_plan_ref(value)
-        ln = _line_of(text, key + ":")
-        if not ref:
-            probs.append((src, ln, "%s: '%s' is not kb/plans/<file>.md#<row id>" % (key, value), []))
-            return None
-        pl = plan_of(ref[0])
-        if pl is None:
-            probs.append((src, ln, "%s: %s does not exist" % (key, ref[0]), [ref[0]]))
-        elif ref[1] not in {r["id"] for r in pl["rows"]}:
-            probs.append((src, ln, "%s: %s has no row '%s'" % (key, ref[0], ref[1]), [ref[0]]))
-        return ref
-
-    texts = {}
-    for p in _docs(root, "intent") + _docs(root, "specs") + _docs(root, "plans"):
-        texts[p] = _read(root, p) or ""
-    fronts = {p: _front(t) for p, t in texts.items()}
-
-    def names(src, path):
-        """`src` names `path`: in its frontmatter `spec:`, or as a path in its text (whole path, `./` or a relative link)."""
-        return path in kb_index.paths_of(fronts[src].get("spec")) or path in {q for q, _a in kb_paths(texts[src], src)}
-
-    for p in _docs(root, "intent") + _docs(root, "specs"):
-        t, fm = texts[p], fronts[p]
-        for k in fm:
-            if k != k.lower() and k.lower() in ("plan", "spec", "issue"):
-                probs.append((p, _line_of(t, k + ":"), "frontmatter key '%s' must be written '%s'" % (k, k.lower()), []))
-        if fm.get("plan"):
-            check_ref(p, t, "plan", fm["plan"])
-    for p in _docs(root, "intent"):
-        t, fm = texts[p], fronts[p]
-        for s in kb_index.paths_of(fm.get("spec")):
-            ln = _line_of(t, "spec:")
-            if s not in texts:
-                probs.append((p, ln, "spec: %s does not exist" % s, [s]))
-            elif not names(s, p):
-                probs.append((p, ln, "spec: %s does not name this intent back (its Intent: line)" % s, [s]))
-    for s in _docs(root, "specs"):
-        t = texts[s]
-        for m in re.finditer(r"(?m)^[*_ ]*Intent:[*_ ]*(.*)$", t):
-            ln = t[:m.start()].count("\n") + 1
-            for ip, _a in kb_paths(m.group(1), s):
-                if not ip.startswith("kb/intent/"):
-                    continue
-                if ip not in texts:
-                    probs.append((s, ln, "Intent: %s does not exist" % ip, [ip]))
-                    continue
-                if not names(ip, s):
-                    probs.append((s, ln, "Intent: %s does not name this spec (add `spec: %s` to its frontmatter)" % (ip, s), [ip]))
-                a, b = parse_plan_ref(fronts[ip].get("plan")), parse_plan_ref(fronts[s].get("plan"))
-                if a and b and a != b:
-                    probs.append((s, _line_of(t, "plan:"), "plan: %s#%s, but its intent %s says %s#%s" % (b + (ip,) + a), [ip]))
-                elif b and not a:
-                    probs.append((s, _line_of(t, "plan:"), "plan: is in the spec but not in its intent %s, which is what "
-                                  "plan status reads: add `plan: %s#%s` to the intent" % ((ip,) + b), [ip]))
-    for p in _docs(root, "plans"):
-        pl = plan_of(p)
-        if pl is None:
-            continue
-        ids = {r["id"] for r in pl["rows"]}
-        for ln, msg in pl["problems"]:
-            probs.append((p, ln, msg, []))
-        lines = [(r["line"], " | ".join(r["cells"])) for r in pl["rows"]] + pl["decision_lines"] + pl["head_lines"]
-        deps = {r["id"]: r["depends"] for r in pl["rows"]}
-
-        def reach(a, b):
-            """row `a` depends on row `b`, directly or through other rows."""
-            todo, seen = list(deps.get(a, [])), set()
-            while todo:
-                x = todo.pop()
-                if x == b:
-                    return True
-                if x not in seen:
-                    seen.add(x)
-                    todo.extend(deps.get(x, []))
-            return False
-
-        live = [r for r in pl["rows"] if "shared" in r["cols"] and not r["link"]["dropped"]]
-        for n, a in enumerate(live):
-            for b in live[n + 1:]:
-                for f in [f for f in a["shared"] if f in b["shared"]]:
-                    if a["merge_main"] or b["merge_main"]:
-                        continue
-                    if not (reach(a["id"], b["id"]) or reach(b["id"], a["id"])):
-                        probs.append((p, b["line"], "rows %s and %s share %s but neither depends on the other: order them in "
-                                      "Depends on, or mark one `(merge main)` in Shared files" % (a["id"], b["id"], f), []))
-        for r in pl["rows"]:
-            if r["link"]["empty"]:
-                probs.append((p, r["line"], "row %s: its Link cell names no PR (#N), branch (intent/…) or intent (kb/intent/…), "
-                              "and is not — or dropped:" % r["id"], []))
-            for d in r["depends"]:
-                if d not in ids:
-                    probs.append((p, r["line"], "row %s depends on '%s', which is not a row of this plan" % (r["id"], d), []))
-            if ("current" in r["cols"] and r["current"] is None and _plain(r["current_cell"]).lower() not in NONE_CELL
-                    and not r["link"]["dropped"]):
-                probs.append((p, r["line"], "row %s: its Current state cell is not pinned to a SHA (@<sha> of origin/main when it "
-                              "was read)" % r["id"], []))
-            for ip in r["link"]["intents"]:
-                if ip in texts:
-                    ref = parse_plan_ref(fronts[ip].get("plan"))
-                    if ref != (p, r["id"]):
-                        probs.append((p, r["line"], "row %s links %s, whose plan: is '%s', not %s#%s"
-                                      % (r["id"], ip, fronts[ip].get("plan", ""), p, r["id"]), [ip]))
-        for ln, text in lines:
-            for q, anchor in kb_paths(_plain(text), p):
-                if not os.path.isfile(os.path.join(root, *q.split("/"))):
-                    probs.append((p, ln, "%s does not exist" % q, [q]))
-                elif anchor and q.startswith("kb/plans/"):
-                    tp = plan_of(q)
-                    if tp is not None and anchor[1:] not in {x["id"] for x in tp["rows"]}:
-                        probs.append((p, ln, "%s has no row '%s'" % (q, anchor[1:]), [q]))
-    return probs
-
-
-def merge_base(root, base=None):
-    """(merge-base commit or None, the ref it came from or why there is none): of REF (default `origin/HEAD`, else
-    `origin/main`) and HEAD, the ref's own commit when they share none. The one base `check links` and `check spec` judge by."""
-    refs = [base] if base else ["origin/HEAD", "origin/main"]
-    for ref in refs:
-        rc, sha = _git(root, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
-        if rc == 0:
-            break
-    else:
-        return None, "no base (%s does not resolve)" % " or ".join(refs)
-    sha = sha.decode().strip()
-    rc, mb = _git(root, "merge-base", sha, "HEAD")
-    return (mb.decode().strip() if rc == 0 and mb.strip() else sha), ref
-
-
-def changed_files(root, base):
-    """(set of changed repo paths or None for 'every file', label of the base)."""
-    mb, ref = merge_base(root, base)
-    if mb is None:
-        return None, ref
-    rc1, diff = _git(root, "diff", "--name-only", "--no-renames", mb)
-    rc2, new = _git(root, "ls-files", "--others", "--exclude-standard", "--", "kb")
-    if rc1 or rc2:
-        return None, "git diff against %s failed" % ref
-    return set(diff.decode().split("\n")) | set(new.decode().split("\n")) - {""}, "%s (merge base %s)" % (ref, mb[:7])
-
-
-def check_links(root, base=None, all_=False, trace=None, guard=None):
-    """`trace(plan path, base)` → ([(line, message)], story): the AC trace of a changed plan, red for a story plan; any other plan only
-    warns, once, so an older plan on main never turns red. `guard(intent path, base)` → [message]: red lines of an intent changed
-    in the change (kb.py: an AC of a story changed without the owner's word)."""
-    probs = link_problems(root)
-    changed, label = (None, "--all") if all_ else changed_files(root, base)
-    fails = olds = 0
-    for src, ln, msg, targets in sorted(probs, key=lambda x: (x[0], x[1])):
-        hard = changed is None or src in changed or any(t in changed for t in targets)
-        fails += hard
-        olds += not hard
-        sys.stdout.write("%s %s:%d: %s\n" % ("FAIL" if hard else "OLD ", src, ln, msg))
-    for p in _docs(root, "plans") if trace else ():
-        found, story = trace(p, base) if changed is None or p in changed else ([], False)
-        for ln, msg in found if story else ():
-            sys.stdout.write("FAIL %s:%d: plan trace: %s\n" % (p, ln, msg))
-            fails += 1
-        if found and not story:
-            sys.stdout.write("WARNING %s:%d: plan trace: %d finding(s), the first: %s (not a story plan: nothing red; "
-                             "kb.py check plan lists them)\n" % (p, found[0][0], len(found), found[0][1]))
-    for p in _docs(root, "intent") if guard and changed is not None else ():
-        for msg in guard(p, base) if p in changed else ():
-            sys.stdout.write("FAIL %s:1: %s\n" % (p, msg))
-            fails += 1
-    sys.stdout.write("links: %d failing, %d in unchanged files · base: %s\n" % (fails, olds, label))
-    return 65 if fails else 0
+from kb_plan_parts.app.links import _read, _docs, link_problems, check_links  # noqa: E402,F401
+from kb_plan_parts.domain.table_cells import _line_of  # noqa: E402,F401
+from kb_plan_parts.app.vcs import merge_base, changed_files  # noqa: E402,F401
 
 
 # ── command line (called by kb.py) ──────────────────────────────────────────────────────────────────
-USAGE = "kb.py plan status <plan file> [--json] | kb.py check plan <plan file> | kb.py check links [--base REF | --all]"
+from kb_plan_parts.domain.plan_constants import USAGE  # noqa: E402,F401
 
 
 def main(root, cmd, args, trace=None, guard=None):

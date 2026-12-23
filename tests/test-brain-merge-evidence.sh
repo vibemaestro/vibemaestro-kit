@@ -118,7 +118,7 @@ rules() {  # D1 decision, T1 trap, F1 fact, X1 Next item (not a rule), D2 promot
   owner_ok add --kind decision --text "a rule that matured" --owner-quote q --where w
   owner_ok promote D2 "CLAUDE.md [S07]"
 }
-capped_me() { OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped "$BROOT/bin/brain" op merge-evidence 2>&1); RC=$?; }
+capped_me() { OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped "$BROOT/scripts/brain" op merge-evidence 2>&1); RC=$?; }
 
 case_basic() {
   np; rules; mlog acme/app 3
@@ -147,8 +147,8 @@ case_twice() {
   c_has "$OUT" "D1 has a held from acme/app¤5 already" "[b] the run says why it skipped"
   body 'acme/app¤8' 'Rules applied: F1'; mlog acme/app 8
   local a b
-  CLAUDE_CODE_SESSION_ID=sA "$BROOT/bin/brain" op merge-evidence >/dev/null 2>&1 & a=$!
-  CLAUDE_CODE_SESSION_ID=sA "$BROOT/bin/brain" op merge-evidence >/dev/null 2>&1 & b=$!
+  CLAUDE_CODE_SESSION_ID=sA "$BROOT/scripts/brain" op merge-evidence >/dev/null 2>&1 & a=$!
+  CLAUDE_CODE_SESSION_ID=sA "$BROOT/scripts/brain" op merge-evidence >/dev/null 2>&1 & b=$!
   wait "$a"; wait "$b"
   c_eq "$(ev F1)" "held/-/acme/app¤8/pr:acme/app¤8" "[b] two runs at once: one held"
 }
@@ -245,7 +245,7 @@ case_takeover() {
   takeover_mid_run() {  # the run of sA waits on gh; sB takes the brain over meanwhile
     local i
     rm -f "$STUB/started"; echo 2 > "$STUB/delay"
-    (CLAUDE_CODE_SESSION_ID=$1 "$BROOT/bin/brain" op merge-evidence > "$o" 2>&1) & pid=$!
+    (CLAUDE_CODE_SESSION_ID=$1 "$BROOT/scripts/brain" op merge-evidence > "$o" 2>&1) & pid=$!
     for i in $(seq 1 100); do [ -e "$STUB/started" ] && break; python3 -c 'import time; time.sleep(0.05)'; done
     SID=$2 br claim --take-over
     wait "$pid"; rm -f "$STUB/delay"
