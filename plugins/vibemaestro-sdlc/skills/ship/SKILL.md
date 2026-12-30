@@ -30,8 +30,8 @@ Condition: you stand in a worktree, on the branch `intent/<date>-<slug>`; all ch
    `git grep -nF '<FILL' -- kb` must come out empty (the mark is `tokens.spec.placeholder`: `<FILL` in a
    repo with `"language": "en"`; a repo on the default `vi` language greps for the Vietnamese mark that `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sdlc_config.py" get tokens.spec.placeholder` prints).
    **The spec and the plan say what the code taught:** if the work found something they did not know, they are updated in this
-   PR (no new approval) and the PR body says so. An AC of the story changes only by the owner's word, recorded as a decision of
-   the story with the owner's words quoted: `kb.py check intent` and `kb.py check links` are red on a story already on the base whose AC changed without one.
+   PR (no new approval) and the PR body says so. An AC of the story changes only by the owner's word, recorded in the spec as
+   an item `- AC<n>: "<their words>"`: `kb.py check intent` and `kb.py check links` are red on a story already on the base whose AC changed without one.
 3. **Acceptance with the repo's commands** (the test/build the app repo declares). Write the **commands and the real output** into an
    evidence file outside the repo (the session's temp directory). If it cannot run, the first line of the file says
    `NOT RUN: <concrete reason>` (token `tokens.not_run`: `NOT RUN:` with `"language": "en"`; a repo on the default `vi` language uses the Vietnamese token that `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sdlc_config.py" get tokens.not_run` prints). Write one more file, a summary: what changed, why.
@@ -89,7 +89,7 @@ Condition: you stand in a worktree, on the branch `intent/<date>-<slug>`; all ch
    A finding is a defect only with a reach line (who writes that input, with what, through which entry; or real data); any other
    is a hardening note that opens no round. A second round follows only a reached correctness defect and re-reads the changed
    functions whole; a third only a reached defect of the second, named with its reach in its comment; a defect of the third gets
-   one fix check, not a round, and a reached defect the fix check finds stops the PR; a class sweep per defect fixed
+   a fix check, not a round, and when a second fix check finds a reached defect too, stop and tell whoever briefed you; a class sweep per defect fixed
    (`before-ready` items 9 to 11; the `pr-evidence` gate counts the rounds). Tests follow rule `test-quality` (`rules/test-quality.instructions.md`): a new test is red on
    the base and green on the head; never revert the fix to see it red.
    **Known limits.** The round comment that found them lists the hardening notes and the unfixed low-severity defects, each

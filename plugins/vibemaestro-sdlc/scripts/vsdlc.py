@@ -25,8 +25,8 @@ import everyday  # noqa: E402
 import rules as R  # noqa: E402
 import rule_packs  # noqa: E402
 import sdlc_config as C  # noqa: E402
-from hookout import (PLUGIN_NAME, config_short_note, config_short_warn, config_note_text, config_warn_text, emit, forget_reminders,  # noqa: E402,F401
-                     marked, marker_name, once, scope_id, session_dir, session_key, short_warn, warn_text)
+from hookout import (PLUGIN_NAME, config_short_note, config_short_warn, config_note_text, config_warn_text, emit, fault_note,  # noqa: E402,F401
+                     forget_reminders, marked, marker_name, once, scope_id, session_dir, session_key, short_warn, warn_text)
 
 # The definitions that left this file live in vsdlc_parts/ (domain/: fixed values, no input or output; app/: the rest),
 # imported back under the names they had here. No module of the package reads this file. What stays: plugin_root (it
@@ -61,6 +61,7 @@ from vsdlc_parts.app.session import (  # noqa: E402,F401
 )
 from vsdlc_parts.app.mode import session_mode, everyday_rules, everyday_core  # noqa: E402,F401
 from vsdlc_parts.app.subagent import subagent_core  # noqa: E402,F401
+from vsdlc_parts.app.agent_model import unnamed_type, own_file_sets_model, refusal  # noqa: E402,F401
 
 
 def plugin_root():
@@ -242,6 +243,20 @@ def pretool_command(raw):
     ctx = "\n\n".join(x for x in (trap, lines(fresh, extra) if fresh else "", slow) if x)
     if ctx or warn:
         say("PreToolUse", ctx, warn)
+    return 0
+
+
+def pretool_agent(raw):
+    payload = read_payload(raw)
+    kind = unnamed_type(payload.get("tool_input"))
+    if not kind:
+        return 0
+    start, troot = session_folder(payload), project_root(payload)
+    if own_file_sets_model(kind, start):
+        return 0
+    cfg, silent, warn = hook_state(troot, scope_id(payload), start)
+    if not silent:
+        say("PreToolUse", "", warn, extra={"permissionDecision": "deny", "permissionDecisionReason": refusal(cfg["agents"])})
     return 0
 
 
@@ -582,7 +597,7 @@ def session_index_start(payload):
         ctx, sysmsg = session_index(troot, cfg, stop)
     except Exception as e:
         msg = "the current-state index could not be injected (%s): read %s first" % (type(e).__name__, cfg["current_state"]["path"])
-        ctx, sysmsg = index_warning(msg), short_warn([msg])
+        ctx, sysmsg = index_warning(msg) + fault_note(e, True), short_warn([msg])
     if ctx:
         emit("SessionStart", ctx, sysmsg)
     return 0
@@ -613,9 +628,59 @@ def session_start(mode):
         ctx, sysmsg = "", ""                      # the everyday core says it all: no flow, no rule catalogue
     else:
         ctx, sysmsg = session_context(root, troot, cfg, session_key(payload), payload.get("source") or "")
+    if mode in CORE_MODES and not bad:
+        ctx += feedback_line(root, troot, cfg, session_key(payload))
+    if mode not in CORE_MODES and not bad:
+        ctx, sysmsg = with_worktrees(ctx, sysmsg, troot, payload, root, cfg)
     ctx, sysmsg = with_warn(warn, ctx, sysmsg)    # lời cảnh báo config hỏng đứng trước, cùng một JSON
     emit("SessionStart", ctx, sysmsg)
     return 0
+
+
+def with_worktrees(ctx, sysmsg, troot, payload, root, cfg):
+    """The one line about the old worktrees the kit removed or kept (worktrees.py), and the start of its daily background run. In the
+    everyday mode only Claude gets it, to say in the person's language. Off in a worker session, and on Windows: nothing cheap says there
+    which programs stand in a folder. The module is loaded only in a clone that has the folder."""
+    try:
+        common = R.git_dirs(troot)[1] or ""
+        top = os.path.dirname(common)
+        if os.name != "posix" or in_sandbox() or os.path.basename(common) != ".git" or not os.path.isdir(os.path.join(top, ".claude", "worktrees")):
+            return ctx, sysmsg
+        import worktrees
+        said, told = worktrees.session_start(top, common, troot, session_folder(payload))
+    except Exception:                              # noqa: BLE001 — cleaning never costs the session its start
+        return ctx, sysmsg
+    if not said:
+        return ctx, sysmsg
+    if session_mode(root, troot, cfg)[0] == "everyday":
+        return (ctx + "\n\n" if ctx else "") + "Tell the person in one plain line, in their language: " + told, sysmsg
+    return (ctx + "\n\n" if ctx else "") + told, (sysmsg + "; " if sysmsg else "") + said
+
+
+FEEDBACK_LINE = (
+    "\n\n**A fault of the kit is not the person's.** When a part of this kit breaks (an error in a file of the kit's own folder, also "
+    "one the person pastes), or the person says the kit itself blocks them, makes them do something senseless or breaks a promise, "
+    "use the skill `kit-feedback` before you answer: it tells whose fault it is and whether to ask them, once, to report it. Not for "
+    "the person's own program, a missing program, a setting they wrote wrong, your work, or a change of mind.")
+
+
+def feedback_line(root, troot, cfg, sid=None):
+    """What starts the skill kit-feedback, with the clues of the hooks that failed quietly since (each said once); '' where no session offers: a
+    private install (its manifest names no public repository), a session that works for another one, `upstream_issues: false`."""
+    try:
+        import kit_fault
+        import update_check
+        if not cfg["upstream_issues"] or update_check.raw_config(troot).get("upstream_issues") is False or update_check.manifest(root) is None or coordinated_session(root, troot):
+            return ""
+        if sid:                                    # the session's own commands may run in a folder below it: `off` is for this one
+            os.makedirs(session_dir(sid), exist_ok=True)
+            with open(os.path.join(session_dir(sid), "kit-feedback-root"), "w", encoding="utf-8") as f:
+                f.write(troot)
+        clues = kit_fault.untold()
+        return FEEDBACK_LINE + ("" if not clues else " In an earlier session a hook of the kit failed quietly; give the skill these lines "
+                                "at a good moment:\n" + "\n".join(kit_fault.NOTED + c for c in clues))
+    except Exception:                              # noqa: BLE001 — the line is worth less than the session's core
+        return ""
 
 
 def subagent_start():
@@ -675,7 +740,7 @@ def run(fn, *args):
             return 0
         try:
             msg = "internal error in the hook (%s) — the plugin's rules may NOT be delivered in this session" % type(e).__name__
-            emit({session_start: "SessionStart", subagent_start: "SubagentStart"}.get(fn, "PreToolUse"), warn_text([msg]), short_warn([msg]))
+            emit({session_start: "SessionStart", subagent_start: "SubagentStart"}.get(fn, "PreToolUse"), warn_text([msg]) + fault_note(e, True), short_warn([msg]))
         except BaseException:
             pass
         return 0

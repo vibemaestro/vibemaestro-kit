@@ -21,8 +21,8 @@ file and one command instead of re-reading issues, PRs, comments and specs.
 ## Recon, before rows are written or extended
 
 A row written from the spec alone, when the code has drifted, misleads the worker that takes it. So before writing or extending rows,
-hand one read-only subagent (`agents.search_model`) the spec, `kb/current-state.md`, the open PRs (`gh pr list`) and the SHA of
-`origin/main`. For each row it answers, as facts at that SHA: does this exist already? where is the seam (the existing file and
+hand one agent `vibemaestro-sdlc:researcher` (on `agents.search_model`) the spec, `kb/current-state.md`, the SHA of `origin/main`,
+your worktree's absolute path (say that its code is at that SHA, and make it so) and the open PRs: it has no shell, so save `gh pr list --limit 1000 --json number,title,files` to a file and name the path. For each row it answers, as facts at that SHA: does this exist already? where is the seam (the existing file and
 function the row meets)? is the data or interface the row needs there? which files does it share with other rows or open PRs? It
 reads only enough code to answer and decides no implementation: no design, no steps, no "should". Its facts feed each row's How; a
 finding longer than one line goes to `kb/records/<date>-<slug>-recon.md`, facts only. Check what it returns yourself before you write it down (its answer is a claim).
@@ -54,10 +54,11 @@ Fill every `<FILL: …>` (`<ĐIỀN: …>` in a Vietnamese repo). The file has:
     `test <directory>/` (test data under a `tests` or `test` directory), `boundary <render root> <object> <word>` and
     `unjudged <render root> <object>` (a touch check's finding as it writes it, never a secret; each used by one merge, on a line
     of its own on the owner's card). `run <kit:name or project:name> [<field>=<value>…] Stops: <words>
-    [runs: <n>]` declares a baton run (`kit:script-run` and `kit:script-run-upload` name `repo=<host>/<owner>/<name>
-    script=<path>`, `kit:vault-put-text`, `-file` and `-random` a Vault path prefix `path=<mount>/<path>`; a `kit:` run whose Stops hold `security-boundary` names the target fields `PLAN_BOUNDARY_KITS` gives it; no other baton names one), `PRs: <n>` how many PRs use the row (1 to 20, 1 when absent). Exact paths, no glob. End a
+    [runs: <n>]` declares a baton run (a kit baton that another plugin ships names its target in the fields that plugin
+    documents, where it asks for any; no other baton names one), `PRs: <n>` how many PRs use the row (1 to 20, 1 when absent). Exact paths, no glob. End a
     touch in `(signs again)` to keep it the owner's; the floor must carry it, or the owner's dialog refuses the plan: what judges a
-    later PR (the config, an adapter, the planner, a touch check's inputs, `.vibemaestro/risk-tier.yaml`, `.vibemaestro/gates/`), a
+    later PR (the config, an adapter, the planner, a touch check's inputs, `.vibemaestro/gates/`, and `.vibemaestro/risk-tier.yaml`,
+    the config of a risk-tier gate another plugin ships), a
     `.claude-plugin` path, a baton whose Stops drop a word of `SIGN_AGAIN_STOPS`, a run with one, and a `secrets` run outside
     `PLAN_SECRETS_KITS`. `—` (no cell) cannot be signed. The plan's preamble names one intent and one spec (`Intent: … · Spec: …`)
     and the spec has numbered acceptance criteria. The owner signs the whole plan with `baton.py sign --by owner --approve <spec>`
@@ -99,7 +100,7 @@ plan never conflict on it:
 
 **The plan is living.** When the code teaches something, the row's PR updates its own row (and the spec) in the same PR and says
 so in its body, with no new approval; a change to an AC of the story needs the owner's word (`kb.py check intent` and `kb.py check links` refuse a
-story whose AC changed without a new quoted decision). Edit only your own row, so parallel PRs rarely meet in the file, and merge main
+story whose AC changed without a new item `- AC<n>: "<the owner's words>"` in its spec). Edit only your own row, so parallel PRs rarely meet in the file, and merge main
 when they do. A row whose cells change after the owner signed the plan is outside that signature until the owner signs again.
 
 ## Read the state

@@ -66,12 +66,6 @@ STOP_WORDS = _WORDS + ("owner-acts",)
 GRANT_LIFE_MAX = 7 * 24 * 3600
 GRANT_STEPS_MAX = GRANT_RUNS_MAX = GRANT_ENUM_MAX = 20
 APPROVAL_LIFE_MAX = 30 * 24 * 3600
-WINDOW_NEVER = ("secrets", "cluster-lane", "irreversible-delete", "history-rewrite", "money-org")
-WINDOW_NEVER_BATONS = ("kit:bootstrap", "kind:settings-merge")
-WINDOW_LIFE_MAX = 24 * 3600
-WINDOW_FLOOR_PATHS = ("plugins/vibemaestro-sdlc/scripts/baton.py",)
-WINDOW_FLOOR_PREFIXES = (".vibemaestro/",)
-WINDOW_FLOOR_BATON_DIRS = ("batons", "templates/baton-kinds")
 SIGN_AGAIN_STOPS = ${2:-("security-boundary", "irreversible-delete", "no-way-back", "history-rewrite")}
 PLAN_SECRETS_KITS = ("vault-put-text", "script-run")
 PLAN_BOUNDARY_KITS = {}
@@ -103,8 +97,8 @@ put "$BP" "$(baton_py)\n"
 put "$SD/scripts/sdlc_config.py" 'MERGE_DENY_DEFAULT = (".github/workflows/**", "**/*secret*")\n'
 put "$SD/gates/signing_rules.py" '# the scratch repository'"'"'s copy of the gate path\n'
 put "$SD/scripts/kb_plan.py" 'TOUCH_ONCE_KINDS = ("boundary",)\nTOUCH_KINDS = ("script", "baton")\nTOUCH_OBJECT_KINDS = ("rbac",)\nTOUCH_JUDGES = (".vibemaestro/sdlc.json",)\nTOUCH_JUDGE_DIRS = (".vibemaestro/gates/",)\n\n\ndef parse_touches(cell, repo):\n    return [], []\n\n\ndef secret_touch(path, obj):\n    return False\n\n\ndef touch_kind(path):\n    return "other"\n\n\ndef judges(cfg):\n    return set(TOUCH_JUDGES)\n\n\ndef is_judge(path, judged):\n    return path in judged or path.startswith(TOUCH_JUDGE_DIRS)\n'
-put "$BD/scripts/brain_store.py" 'from brain_store_parts.app.ownersteps import window_scope_check\n\n\ndef _who(e):\n    return e.get("by")\n\n\ndef answerers(e):\n    return [_who(e)]\n\n\ndef owner_op(e):\n    return _who(e) == "owner"\n\n\ndef owner_check(e):\n    return owner_op(e) and window_scope_check(e)\n\n\ndef label(e):\n    return "item %s" % e\n'
-put "$BD/scripts/brain_store_parts/app/ownersteps.py" 'def window_scope_check(e):\n    return bool(e.get("lower"))\n\n\ndef steps(e):\n    return [e]\n'
+put "$BD/scripts/brain_store.py" 'def _who(e):\n    return e.get("by")\n\n\ndef answerers(e):\n    return [_who(e)]\n\n\ndef owner_op(e):\n    return _who(e) == "owner"\n\n\ndef owner_check(e):\n    return owner_op(e) and bool(e)\n\n\ndef label(e):\n    return "item %s" % e\n'
+put "$BD/scripts/brain_store_parts/app/ownersteps.py" 'def steps(e):\n    return [e]\n'
 put "rules.json" '{"baton_dirs": ["ops"], "lists": {"lib/r.py": ["GRANT_NEVER"]}, "files": []}\n'
 put "lib/r.py" 'GRANT_NEVER = ("history-rewrite",)\n'
 put README.md 'seed\n'
@@ -114,7 +108,7 @@ echo "== [B] the seeded base: green, every default name found =="
 br b-readme; put README.md 'seed, edited\n'; commit readme
 O=$(gate base HEAD); rc=$?
 eq "$rc" 0 "[B] a README edit: rc 0"
-eq "$O" "signing-rules: green (31 names, 0 baton files changed)" "[B] …the green line names 31 names"
+eq "$O" "signing-rules: green (24 names, 0 baton files changed)" "[B] …the green line names 24 names"
 
 echo "== [S] Stops as stops_of parses them =="
 br s-none; put "$SD/batons/merge.sh" "$(baton 'merge one PR' none)\n"; commit s
@@ -136,7 +130,7 @@ has "$O" "Stops 'secrets' → 'Secrets'" "[S] …both spellings named"
 br s-order; put "$SD/batons/pub.sh" "$(baton 'post a note' 'secrets,publish')\n"; commit s
 O=$(gate base HEAD); rc=$?
 eq "$rc" 0 "[S] Stops reordered and respaced (publish, secrets → secrets,publish): rc 0"
-eq "$O" "signing-rules: green (31 names, 1 baton file changed)" "[S] …the baton file counted"
+eq "$O" "signing-rules: green (24 names, 1 baton file changed)" "[S] …the baton file counted"
 
 br s-purpose; put "$SD/batons/merge.sh" "$(baton 'merge one PR after its checks' secrets 'merged')\n"; commit s
 O=$(gate base HEAD); rc=$?
@@ -261,21 +255,6 @@ O=$(capped gate base HEAD); rc=$?
 eq "$rc" 1 "[L] APPROVAL_LIFE_MAX re-bound by an import after its line: rc 1"
 has "$O" "RED $BP: APPROVAL_LIFE_MAX changed" "[L] …named"
 
-br l-window; put "$BP" "$(baton_py '\nWINDOW_NEVER = tuple(w for w in WINDOW_NEVER if w != "money-org")\n')\n"; commit l
-O=$(capped gate base HEAD); rc=$?
-eq "$rc" 1 "[L] WINDOW_NEVER narrowed after its line (a window could lower money-org): rc 1"
-has "$O" "RED $BP: WINDOW_NEVER changed" "[L] …named"
-
-br l-floor; put "$BP" "$(baton_py '\nWINDOW_FLOOR_PATHS = ()\n')\n"; commit l
-O=$(capped gate base HEAD); rc=$?
-eq "$rc" 1 "[L] WINDOW_FLOOR_PATHS emptied after its line (a window could owner-merge the runner): rc 1"
-has "$O" "RED $BP: WINDOW_FLOOR_PATHS changed" "[L] …named"
-
-br l-prefix; put "$BP" "$(baton_py '\nWINDOW_FLOOR_PREFIXES = ()\n')\n"; commit l
-O=$(capped gate base HEAD); rc=$?
-eq "$rc" 1 "[L] WINDOW_FLOOR_PREFIXES emptied after its line (a window could owner-merge a .vibemaestro/ change): rc 1"
-has "$O" "RED $BP: WINDOW_FLOOR_PREFIXES changed" "[L] …named"
-
 br l-string; put "$BP" "$(baton_py '\nglobals()["SIGN_AGAIN_STOPS"] = ()\n')\n"; commit l
 O=$(capped gate base HEAD); rc=$?
 eq "$rc" 1 "[L] globals()[\"SIGN_AGAIN_STOPS\"] = (): rc 1"
@@ -338,7 +317,7 @@ for f in "$SD/gates/merge_guard.py" "$SD/hooks/hooks.json" "$SD/scripts/pyrun.sh
 done
 br f-open; put "$SD/scripts/vsdlc.py" '# a change\n'; put "$SD/scripts/pre-bash.pyc" 'x\n'; put "$SD/gates/merge_guard_partsx/a.py" '# a change\n'; commit f
 O=$(gate base HEAD); rc=$?
-eq "$rc/$O" "0/signing-rules: green (31 names, 0 baton files changed)" "[F] a module an entry file imports, and names that only start like a held file or its package: rc 0"
+eq "$rc/$O" "0/signing-rules: green (24 names, 0 baton files changed)" "[F] a module an entry file imports, and names that only start like a held file or its package: rc 0"
 
 echo "== [O] the brain's owner names =="
 BS="$BD/scripts/brain_store.py"; OS="$BD/scripts/brain_store_parts/app/ownersteps.py"
@@ -357,14 +336,9 @@ eq "$rc" 1 "[O] the body of owner_op changed in brain_store.py: rc 1"
 eq "$O" "RED $BS: owner_op changed (it decides who signs)
 RED $BS: owner_check changed (it decides who signs)
 signing-rules: red, an owner merge (2 causes)" "[O] …owner_op named, and owner_check, which calls it"
-br o-scope; put "$OS" "$(g show "base:$OS" | sed 's/return bool(e.get("lower"))/return True/')\n"; commit o
-O=$(capped gate base HEAD); rc=$?
-eq "$rc" 1 "[O] the body of window_scope_check changed in the package module that holds it: rc 1"
-eq "$O" "RED $OS: window_scope_check changed (it decides who signs)
-signing-rules: red, an owner merge (1 cause)" "[O] …named there (brain_store.py only imports it: not named)"
 br o-other; put "$BS" "$(g show "base:$BS" | sed 's/"item %s"/"entry %s"/')\n"; put "$OS" "$(g show "base:$OS" | sed 's/return \[e\]/return [e, e]/')\n"; commit o
 O=$(gate base HEAD); rc=$?
-eq "$rc/$O" "0/signing-rules: green (31 names, 0 baton files changed)" "[O] another function of each file changed: rc 0"
+eq "$rc/$O" "0/signing-rules: green (24 names, 0 baton files changed)" "[O] another function of each file changed: rc 0"
 
 echo "== [G] the gate and its list =="
 br g-self; put "$SD/gates/signing_rules.py" '# edited\n'; commit g
@@ -413,7 +387,7 @@ br e-parse; put "$BP" "$(baton_py)\ndef broken(:\n"; commit e
 O=$(capped gate base HEAD); rc=$?
 eq "$rc" 1 "[E] baton.py does not parse in the merged tree: rc 1"
 eq "$O" "$WHOLE
-RED $BP: does not parse at the merged tree (34)
+RED $BP: does not parse at the merged tree (28)
 signing-rules: red, an owner merge (2 causes)" "[E] …named, with the line"
 
 br e-parse-base; put "lib/r.py" 'GRANT_NEVER = (\n'; commit e; g tag -f base-parse >/dev/null; put "lib/r.py" 'GRANT_NEVER = ()\n'; commit e2
@@ -543,7 +517,7 @@ pbr p-base base; put "$BP" "$(baton_py "$HANDLE")\n"; put "$PK/app/rules.py" "$(
 put "$PK/__init__.py" 'class Handle:\n    __slots__ = ("_Handle__baton",)\n\n    def __init__(self, names):\n        object.__setattr__(self, "_Handle__baton", names)\n\n    def __getattr__(self, name):\n        return self.__baton[name]\n\n    def __setattr__(self, name, value):\n        self.__baton[name] = value\n'
 commit p-base
 
-pbr p-read; put "$PK/app/rules.py" "$(pkg_py '\n\ndef more(w):\n    if w in B.WINDOW_NEVER or B.stops_of(w):\n        return sorted(B.WINDOW_NEVER_BATONS), [k for k in B.PLAN_SECRETS_KITS], "%s" % (B.APPROVAL_LIFE_MAX,)\n')\n"; commit p
+pbr p-read; put "$PK/app/rules.py" "$(pkg_py '\n\ndef more(w):\n    if w in B.SIGN_AGAIN_STOPS or B.stops_of(w):\n        return sorted(B.STOP_WORDS), [k for k in B.PLAN_SECRETS_KITS], "%s" % (B.APPROVAL_LIFE_MAX,)\n')\n"; commit p
 O=$(capped gate p-base HEAD); rc=$?
 eq "$rc" 1 "[P] a package module gains plain reads of pinned names through the handle (in, a call, sorted, a loop, %): rc 1"
 eq "$O" "$WHOLE_PK
@@ -557,12 +531,12 @@ RED $BP: KIT_ROOT changed (it decides who signs)
 signing-rules: red, an owner merge (2 causes)" "[P] …named at the file that pins it, and no other name"
 
 # setattr reaches names at run time, so every name of the file; each count is the package file and the names
-for case in 'del|del B.WINDOW_NEVER|WINDOW_NEVER|2 causes' \
+for case in 'del|del B.SIGN_AGAIN_STOPS|SIGN_AGAIN_STOPS|2 causes' \
             'mutate|B.PLAN_SECRETS_KITS.pop("script-run")|PLAN_SECRETS_KITS|2 causes' \
-            'item|B.WINDOW_FLOOR_PATHS[0] = "x"|WINDOW_FLOOR_PATHS|2 causes' \
-            'alias|k = B.WINDOW_NEVER_BATONS\n    k.clear()|WINDOW_NEVER_BATONS|2 causes' \
+            'item|B.PLAN_BOUNDARY_KITS["x"] = ()|PLAN_BOUNDARY_KITS|2 causes' \
+            'alias|k = B.PLAN_BOUNDARY_KITS\n    k.clear()|PLAN_BOUNDARY_KITS|2 causes' \
             'string|B.__setattr__("KIT_ROOT", ())|KIT_ROOT|2 causes' \
-            'setattr|setattr(B, "STOP_" + "WORDS", ())|STOP_WORDS|17 causes'; do
+            'setattr|setattr(B, "STOP_" + "WORDS", ())|STOP_WORDS|11 causes'; do
   IFS='|' read -r name code want n <<< "$case"
   pbr "p-$name"; put "$PK/app/rules.py" "$(pkg_py "\n\ndef relax():\n    $code\n")\n"; commit p
   O=$(capped gate p-base HEAD); rc=$?
@@ -595,7 +569,7 @@ RED $BP: KIT_ROOT changed (it decides who signs)
 signing-rules: red, an owner merge (2 causes)" "[P] …named"
 
 # one statement that reaches names at run time and one that sets a pinned name through the handle, in a function of the file
-MOVED='\n\ndef tidy(ns):\n    setattr(ns, "x", 1)\n    B.WINDOW_LIFE_MAX = 3600\n'
+MOVED='\n\ndef tidy(ns):\n    setattr(ns, "x", 1)\n    B.APPROVAL_LIFE_MAX = 3600\n'
 pbr p-move-base; put "$BP" "$(baton_py "$HANDLE$MOVED")\n"; commit p0
 pbr p-move p-move-base; put "$BP" "$(baton_py "$HANDLE")\n"; put "$PK/app/rules.py" "$(pkg_py "$MOVED")\n"; commit p
 O=$(capped gate p-move-base HEAD); rc=$?
@@ -608,16 +582,16 @@ O=$(capped gate p-move-base HEAD); rc=$?
 eq "$rc" 1 "[P] the same move with the value it sets edited on the way: rc 1"
 eq "$O" "$WHOLE
 $WHOLE_PK
-RED $BP: WINDOW_LIFE_MAX changed (it decides who signs)
+RED $BP: APPROVAL_LIFE_MAX changed (it decides who signs)
 signing-rules: red, an owner merge (3 causes)" "[P] …named"
 
-pbr p-scope-base; put "$BP" "$(baton_py "$HANDLE"'\n\ndef tidy():\n    B.WINDOW_LIFE_MAX = 3600\n')\n"; commit p0
-pbr p-scope p-scope-base; put "$BP" "$(baton_py "$HANDLE")\n"; put "$PK/app/rules.py" "$(pkg_py '\nB.WINDOW_LIFE_MAX = 3600\n')\n"; commit p
+pbr p-scope-base; put "$BP" "$(baton_py "$HANDLE"'\n\ndef tidy():\n    B.APPROVAL_LIFE_MAX = 3600\n')\n"; commit p0
+pbr p-scope p-scope-base; put "$BP" "$(baton_py "$HANDLE")\n"; put "$PK/app/rules.py" "$(pkg_py '\nB.APPROVAL_LIFE_MAX = 3600\n')\n"; commit p
 O=$(capped gate p-scope-base HEAD); rc=$?
 eq "$rc" 1 "[P] a set moved from inside a function of the file to the module level of the package: rc 1"
 eq "$O" "$WHOLE
 $WHOLE_PK
-RED $BP: WINDOW_LIFE_MAX changed (it decides who signs)
+RED $BP: APPROVAL_LIFE_MAX changed (it decides who signs)
 signing-rules: red, an owner merge (3 causes)" "[P] …named"
 
 pbr p-parse; put "$PK/app/rules.py" 'def broken(:\n'; commit p
@@ -640,6 +614,6 @@ eq "$rc/$O" "0/signing-rules: green (0 names, 0 baton files changed)" "[P] --lis
 echo "== [K] the kit's own tree =="
 O=$(python3 "$GATE" HEAD HEAD --cwd "$SRC_ROOT"); rc=$?
 eq "$rc" 0 "[K] the kit at HEAD: rc 0"
-eq "$O" "signing-rules: green (31 names, 0 baton files changed)" "[K] …all 31 default names found in the kit, each under the file that holds its def"
+eq "$O" "signing-rules: green (24 names, 0 baton files changed)" "[K] …all 24 default names found in the kit, each under the file that holds its def"
 
 echo; summary

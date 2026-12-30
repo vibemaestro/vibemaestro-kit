@@ -22,6 +22,10 @@ every argv as one JSON line. It never touches the network.
                    so {"__seq__": [{"__die__": "gh: Server Error (HTTP 500)"}, <page>]} fails once and then answers. Without --paginate only the first page is printed (so a call that forgets --paginate loses data, as
                    with the real gh); with --paginate the pages are printed one after the other, the way the real gh prints them.
                    A path that is not in the fixture is a 404. {"__b64__": "<base64>"} is served as those bytes (an artifact zip).
+        "branch_prs" the pull requests of the head branch that `api graphql` lists, one page each, the PR itself first: each {number,
+                   base, head, closed, moved, repo}, all but number optional (open, never moved, the PR's base, head and repository);
+                   an entry with the PR's own number replaces it; "graphql": served as is instead. A workflow run in "api" that
+                   names no event, head_branch, head_repository or created_at gets a pull_request run's of the PR's own branch
         "git"      {owner/name: a git directory}: `api` paths under those repositories are served too; one not in "api" that reads
                    `repos/<r>/contents/<path>[?ref=<rev>]` is `git show <rev>:<path>` there (no ref: the branch main), else a 404;
                    as GitHub does, a `.` or `..` part of <path> is resolved and an empty part (`//`) is a 404
@@ -137,6 +141,27 @@ def pr_merge():
     sys.stdout.write("Squashed and merged pull request #%s\n" % A[2])
 
 
+def graphql():
+    """The pull requests of a head branch, as the real gh prints them page by page; the query must ask for every field served."""
+    if "graphql" in FAIL:
+        die("gh: Server Error (HTTP 500)")
+    given = dict(a.split("=", 1) for a in A if "=" in a)
+    if "%s/%s" % (given.get("owner"), given.get("name")) != FX["repo"] or given.get("branch") != FX["pr"]["headRefName"]:
+        die("fake gh: graphql for another repository or branch")
+    if "graphql" in FX:
+        sys.stdout.write(FX["graphql"])
+        return
+    prs = [{"number": FX["pr"]["number"]}] + FX.get("branch_prs", [])
+    prs = [p for i, p in enumerate(prs) if i or not any(q["number"] == p["number"] for q in prs[1:])]
+    for i, p in enumerate(prs if "--paginate" in A else prs[:1]):
+        node = {"number": p["number"], "baseRefName": p.get("base", FX["pr"]["baseRefName"]), "headRefOid": p.get("head", FX["pr"]["headRefOid"]),
+                "closedAt": p.get("closed"), "headRepository": {"nameWithOwner": p.get("repo", FX["repo"])},
+                "timelineItems": {"nodes": [{"createdAt": p["moved"]}] if p.get("moved") else []}}
+        node = dict((k, v) for k, v in node.items() if k in given["query"])
+        sys.stdout.write(json.dumps({"data": {"repository": {"pullRequests": {
+            "pageInfo": {"hasNextPage": i + 1 < len(prs), "endCursor": "c%d" % i}, "nodes": [node]}}}}))
+
+
 def api():
     rest = [a for a in A[1:]]
     method = "GET"
@@ -185,6 +210,10 @@ def api():
         n = int(open(cnt).read()) if os.path.exists(cnt) else 0
         open(cnt, "w").write(str(n + 1))
         v = v["__seq__"][min(n, len(v["__seq__"]) - 1)]
+    for r in (v.get("workflow_runs") or []) if isinstance(v, dict) else []:
+        for k, own in (("event", "pull_request"), ("head_branch", FX["pr"]["headRefName"]), ("created_at", "2026-10-16T08:00:00Z"),
+                       ("head_repository", {"full_name": FX["repo"]}), ("status", "completed"), ("conclusion", "success")):
+            r.setdefault(k, own)
     if isinstance(v, dict) and "__die__" in v:
         die(v["__die__"])
     if isinstance(v, dict) and "__b64__" in v:
@@ -206,6 +235,8 @@ if A[:2] == ["pr", "view"]:
     pr_view()
 elif A[:2] == ["pr", "merge"]:
     pr_merge()
+elif A[:2] == ["api", "graphql"]:
+    graphql()
 elif A[:1] == ["api"]:
     api()
 else:

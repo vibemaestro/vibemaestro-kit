@@ -7,10 +7,10 @@ import subprocess
 import urllib.parse
 
 from baton_parts.domain.constants import (
-    ENV, LOG_FIELDS, MAX_REGISTRY, NOINPUT, OK, QUEUE_ID, REFUSED, SDLC, USAGE, WORD_RE)
+    ENV, LOG_FIELDS, NOINPUT, OK, QUEUE_ID, REFUSED, USAGE, WORD_RE)
 from baton_parts.app.interrupt import RUN
 from baton_parts.app.printing import now_iso, say, sha256, shown
-from baton_parts.app.script import project_root, read_small
+from baton_parts.app.script import project_root
 from baton_parts.app.bound_values import path_problem
 from baton_parts.app.phases import ensure_state, state_dir, steering
 from baton_parts.app.claude import session_id
@@ -32,7 +32,6 @@ GRANT_SPEC_MAX, GRANT_MAX = 64 << 10, 256 << 10
 TOUCH_PRS_MAX = 20                                     # the most PRs a plan row declares (kb_plan's TOUCH_COUNT_MAX)
 GRANT_PLAN_SHAPE = "{repo: <owner/name>, path: <a relative path>, commit: <a full commit sha>}"
 FOCUS_ID = re.compile(r"P[1-9][0-9]*\Z")              # a focus of the brain, as intake reads it
-BRAIN_TIMEOUT = 10                                     # `brain show`, read in the guard hook, whose own timeout is 20 s (hooks.json)
 
 
 def grants_dir():
@@ -510,27 +509,4 @@ def approvals_for(repo, path, row):
         else:
             found += [(g, r) for r in mine]
     return sorted(found, key=lambda x: (str(x[0].get("created")), x[0]["id"]), reverse=True), near
-
-
-def brain_script():
-    """The brain.py of the vibemaestro-brain installed beside this sdlc copy, or None: intake's lookup (intent_branch.brain_script),
-    kept here so the owner's guard imports no more of sdlc. This copy is <plugins>/cache/<marketplace>/vibemaestro-sdlc/<version>,
-    <plugins>/installed_plugins.json (version 2) lists it as vibemaestro-sdlc@<marketplace>, and the brain's latest entry wins."""
-    me = B.plugin_real()
-    market_dir = os.path.dirname(os.path.dirname(me))
-    if os.path.basename(os.path.dirname(me)) != SDLC or os.path.basename(os.path.dirname(market_dir)) != "cache":
-        return None
-    try:
-        reg = json.loads(read_small(os.path.join(os.path.dirname(os.path.dirname(market_dir)), "installed_plugins.json"),
-                                    MAX_REGISTRY, nofollow=False))
-        ids, market = (reg["plugins"] if reg.get("version") == 2 else {}), os.path.basename(market_dir)
-        if not any(isinstance(x.get("installPath"), str) and os.path.isabs(x["installPath"]) and os.path.realpath(x["installPath"]) == me
-                   for x in ids.get("%s@%s" % (SDLC, market), [])):
-            return None                                 # a cache-shaped directory the registry does not list as this copy
-        e = max((x for x in ids["vibemaestro-brain@%s" % market] if isinstance(x.get("installPath"), str)
-                 and os.path.isabs(x["installPath"])), key=lambda x: str(x.get("lastUpdated") or ""))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        return None
-    p = os.path.join(os.path.realpath(e["installPath"]), "scripts", "brain.py")
-    return p if os.path.isfile(p) else None
 

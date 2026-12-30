@@ -46,6 +46,8 @@ BINDING_WORD = re.compile(r"[0-9a-f]{64}\Z")             # a signature's binding
 REASON_WORD = re.compile(r"[a-z0-9][a-z0-9-]{0,31}\Z")   # why a queued item is withdrawn: one word, never free text
 LITERAL = ("write the `sign --by owner …` command alone in the Bash call, with literal arguments: no variable, substitution, "
            "backslash, glob, redirect or wrapper, and nothing before or after it, so the dialog shows exactly what runs")
+# The one Bash description the guard takes for a sign of kit:owner-merge: the dialog shows it, so it is no place for the session's words
+MERGE_DESCRIPTION = "Owner merge: sign the sealed plan lines shown in this dialog"
 # A mode change (`mode manual|auto`, `mode trust|untrust <remote>`) takes the same dialog and record as `sign --by owner`: the ask
 # rules only show the dialog, the record is the guard, so a wrapped or hidden call fails closed (mode unchanged).
 MODE_WRITES = MODES + ("trust", "untrust")

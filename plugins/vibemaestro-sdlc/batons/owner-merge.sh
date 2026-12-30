@@ -3,7 +3,7 @@
 # Targets: the pull requests named by the arguments (repository, number), and their base branches; a record under <state-dir>/records of a merge the run could not confirm, kept only for its undo
 # Blast: one merge per PR (a squash, or a merge commit for a back-merge), into its base branch, in the given order, and one line per guard dry run in the merge log; nothing else
 # Undo: none: a merge is not reversible. A run that stops half way keeps the merges before the stop; the run and its undo name each of them, and the way back is a revert PR for each, opened at once and told to the owner
-# Pre: for every PR: the guarded merge's dry run (gates/merge_guard.py, kit:merge-pr's rehearse) fails deny, own-inputs or touches (an owner reason; a PR with none is kit:merge-pr's), or passes every condition (with --behind auto when it fails only on behind) with --admin given and GitHub's merge state BLOCKED (a plain merge blocked, by a rule BLOCKED does not name: the owner chose to sign it; its review decision, when not empty, on the plan line), or fails only on red checks the owner accepts that are all runs of .github/workflows/pr-evidence.yml (and on behind, when the guard with --behind auto passes it), each required check green or that run, and the gate reads the PR's files and comments as a fixed round-3 defect and nothing else red, its passing fix check pinning the head or carrying over to it (round-stop lane), it is open, not draft, its head is the given SHA, GitHub reports it MERGEABLE, kit:merge-pr's back-merge lane does not refuse it, every check run and status on that head (the latest per workflow and name) is green except the checks named by --accept-red (which must exist and be red), or with --no-checks the head has none, the --require-image tag exists, and the changed files (fewer than 3000, the most the files API lists) hash to the value in its plan line; read again before each merge, the plan line equal to the signed one
+# Pre: for every PR: the guarded merge's dry run (gates/merge_guard.py, kit:merge-pr's rehearse) fails deny, own-inputs or touches (an owner reason; a PR with none is kit:merge-pr's) and not run-base (a check that may have judged another base is refused whatever else fails), or passes every condition (with --behind auto when it fails only on behind) with --admin given and GitHub's merge state BLOCKED (a plain merge blocked, by a rule BLOCKED does not name: the owner chose to sign it; its review decision, when not empty, on the plan line), or fails only on red checks the owner accepts that are all runs of .github/workflows/pr-evidence.yml (and on behind, when the guard with --behind auto passes it), each required check green or that run, and the gate reads the PR's files and comments as a fixed round-3 defect and nothing else red, its passing fix check pinning the head or carrying over to it (round-stop lane), it is open, not draft, its head is the given SHA, GitHub reports it MERGEABLE, kit:merge-pr's back-merge lane does not refuse it, every check run and status on that head (the latest per workflow and name) is green except the checks named by --accept-red (which must exist and be red), or with --no-checks the head has none, the --require-image tag exists, and the changed files (fewer than 3000, the most the files API lists) hash to the value in its plan line; read again before each merge, the plan line equal to the signed one
 # Stops: security-boundary, owner-acts
 #   Why: an owner merge is a PR kit:merge-pr refuses by design, so the owner decides it from the card and signs; --admin
 #   bypasses branch protection.
@@ -332,7 +332,8 @@ admin_lane() {
 }
 
 # owner_reason <i> — the guarded merge's dry run of PR i, as kit:merge-pr rehearses it (no brief: every path is in scope); sets
-# REASON (each FAIL of deny, own-inputs or touches, the guard's words) and TRUST (`denied <paths>; floor <paths>`, uncut), or prints
+# REASON (each FAIL of deny, own-inputs or touches, the guard's words), TRUST (`denied <paths>; floor <paths>`, uncut) and WORDS (what
+# a trust-touches v3 block says, the gate's words counted; empty without one), or prints
 # `REFUSE <repo>#<pr> …` and returns 3 when the guard gives no owner reason: a PR it passes, or fails only on what the coordinator
 # fixes (a red check, behind, …), is kit:merge-pr's, but for one admin_lane takes; one it cannot conclude on (rc 2, 64, 65, or ?? on
 # an owner condition) is refused too. A round-stop or admin lane candidate the guard fails on behind is judged again with --behind
@@ -345,10 +346,11 @@ owner_reason() {
   REASON=$(printf '%s\n' "$out" | grep -E '^  FAIL  (deny|own-inputs|touches): ' | sed 's/^  FAIL  //' \
     | awk 'NR > 1 { printf " | " } { printf "%s", $0 }') || true
   TRUST=$(printf '%s\n' "$out" | sed -n 's/^trust-files: //p' | head -n 1)
+  WORDS=$(printf '%s\n' "$out" | sed -n 's/^touch-words: //p' | head -n 1)
   said=$(verdicts "$out")
-  # a changed path holding a line break could print a verdict or trust-files line of its own: each must be the guard's one line
-  twice=$(printf '%s\n' "$out" | grep -E '^  (ok|FAIL|n/a|\?\?) +[a-z-]+: |^trust-files: ' \
-    | sed -E 's/^  (ok|FAIL|n\/a|\?\?) +([a-z-]+): .*/\2/; s/^trust-files: .*/trust-files/' | sort | uniq -d | paste -sd, -) || true
+  # a changed path holding a line break could print a verdict, trust-files or touch-words line of its own: each must be the guard's one line
+  twice=$(printf '%s\n' "$out" | grep -E '^  (ok|FAIL|n/a|\?\?) +[a-z-]+: |^(trust-files|touch-words): ' \
+    | sed -E 's/^  (ok|FAIL|n\/a|\?\?) +([a-z-]+): .*/\2/; s/^(trust-files|touch-words): .*/\1/' | sort | uniq -d | paste -sd, -) || true
   [ -z "$twice" ] || { echo "REFUSE $id: the guard printed more than one $twice line (a changed path with a line break?): refused" >&2; return 3; }
   case "$rc" in
     0) admin_lane "$i" "the guard" || return 3 ;;
@@ -358,6 +360,11 @@ owner_reason() {
   case ", $said," in    # an owner condition the guard could not judge: its reason and its floor are unknown, whatever else FAILs
     *", ?? deny,"* | *", ?? own-inputs,"* | *", ?? touches,"*)
       echo "REFUSE $id: the guard could not judge an owner condition ($said): the card cannot say what it changes; nothing to sign" >&2
+      return 3 ;;
+  esac
+  case ", $said," in    # no owner reason signs over a check that may have judged another base
+    *", FAIL run-base,"* | *", ?? run-base,"*)
+      echo "REFUSE $id: a required check's run is not known to have judged this base (the guard's line run-base says what to do); nothing to sign" >&2
       return 3 ;;
   esac
   # each lane is kit:merge-pr's merge but for the red pr-evidence or the blocked plain merge, so a behind head is judged as
@@ -440,8 +447,11 @@ except Exception as e:
     [ "$n_real" -gt 0 ] || { echo "REFUSE $id: no check run passed on the head (only skipped runs or statuses)" >&2; return 3; }
   fi
   [ "$img_state" != absent ] || { echo "REFUSE $id: the required image $img does not exist" >&2; return 3; }
+  # the name stands before the gate's words on the signed line, and a letter that looks like a blank or a colon could write them there
+  [ -z "$(printf '%s' "$BASE" | LC_ALL=C tr -d '!-~')" ] \
+    || { echo "REFUSE $id: its base branch has a name of other than plain ASCII: the signed line could be misread" >&2; return 3; }
   owner_reason "$i" || return 3
-  PLAN_LINE="merge $id head $head into $BASE by $METHOD ($n_files files sha $files_sha; owner reason $REASON; $TRUST; checks $n_green/$n_all green, accepted red ${acc_list:-none}, no-checks ${G_NOCHK[$i]}; image ${img:-none} $img_state; admin ${G_ADMIN[$i]}; GitHub pins the head)"
+  PLAN_LINE="merge $id head $head into $BASE by $METHOD ($n_files files sha $files_sha; ${WORDS:+$WORDS; }owner reason $REASON; $TRUST; checks $n_green/$n_all green, accepted red ${acc_list:-none}, no-checks ${G_NOCHK[$i]}; image ${img:-none} $img_state; admin ${G_ADMIN[$i]}; GitHub pins the head)"
 }
 
 MERGED=""                                 # the PRs this run merged, in order; only merge() adds to it

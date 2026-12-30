@@ -35,7 +35,8 @@ The program is the launcher `<state-dir>/bin/baton`, until installed `python3 ${
    gets one line, no question. No pending item: say so and stop.
 3. Ask which items to sign (AskUserQuestion, several may be picked; "all" is an answer). No answer is not a yes.
 4. For each item picked, run the command `log --queue` printed for it, `<program> sign --by owner --queued <id>`, exactly,
-   alone in its own Bash call: nothing before or after it, no variable, no pipe. Claude Code opens a dialog that shows the
+   alone in its own Bash call: nothing before or after it, no variable, no pipe. Where `log --queue` prints `with the
+   description: …` (an owner merge), that text is the Bash call's description, exactly. Claude Code opens a dialog that shows the
    item's card; the owner's click there is the signature. Never answer the dialog, never run the command again after a refusal
    or a rejected dialog, never sign another way.
 5. An item the owner no longer wants (or a signature `kit:plugin-update` names that will never run) is withdrawn instead: the

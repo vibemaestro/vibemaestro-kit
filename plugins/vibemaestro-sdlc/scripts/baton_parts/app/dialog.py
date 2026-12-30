@@ -9,10 +9,10 @@ from baton_parts.domain.constants import MODES, QUEUE_ID, REFUSED
 from baton_parts.app.interrupt import RUN
 from baton_parts.app.printing import esc, sha256, shown, shown_join
 from baton_parts.app.script import plain_remote, remote_canon
-from baton_parts.app.phases import ensure_state, load_json, policy_note, read_mode, state_dir
+from baton_parts.app.phases import ensure_state, load_json, owner_merge, plan_sha, policy_note, read_mode, sealed_plan, state_dir
 from baton_parts.app.claude import (
-    ASKED_MAX_AGE, BINDING_WORD, LITERAL, MODE_WRITES, NO_MODE_DIALOG, NO_OWNER_DIALOG, OWNER_PREFIXES, PY_FLAGS, SAFE_WORD,
-    SEAL_WORD, SHAPE, SHAPE_MODE, VERSION_FLOOR, app_launcher, asked_dir, auto_refusal, claude_index, find_asked, flag_values,
+    ASKED_MAX_AGE, BINDING_WORD, LITERAL, MERGE_DESCRIPTION, MODE_WRITES, NO_MODE_DIALOG, NO_OWNER_DIALOG, OWNER_PREFIXES,
+    PY_FLAGS, SAFE_WORD, SEAL_WORD, SHAPE, SHAPE_MODE, VERSION_FLOOR, app_launcher, asked_dir, auto_refusal, claude_index, find_asked, flag_values,
     has_permission_request, headless, in_sandbox, official_host, owner_where, plugin_answers, print_run, prompt_tool,
     record_asked, session_id, void_asked, worktrees)
 
@@ -144,7 +144,7 @@ def asked_from(rec, lin):
     return not (child is None or rec.get("after") is None or child < rec["after"])
 
 
-MAIN_ONLY = ("the main session did not type this very call itself, as the plugin's hook saw it: a window and `go --row` serve "
+MAIN_ONLY = ("the main session did not type this very call itself, as the plugin's hook saw it: `go --row` serves "
              "only the baton call written alone in a Bash call of the main session, its words literal (no variable, pipe, "
              "redirect, `cd` or script around it), never a subagent's call; write it so again (another Bash call of the "
              "session that started before this one read the record voids it too)")
@@ -156,7 +156,7 @@ MAIN_ONLY = ("the main session did not type this very call itself, as the plugin
 def main_typed(inp, cmd, sid, cwd):
     """The record that the main session typed this baton call itself: written by the hook for a call alone in its Bash call, its
     words literal, when the hook input names no subagent (agent_id). What main_proof reads; its mode is "main", which no
-    owner's dialog accepts. Nothing in a sandbox (no window and no `go --row` there) or where the processes cannot be read."""
+    owner's dialog accepts. Nothing in a sandbox (no `go --row` there) or where the processes cannot be read."""
     segs = segments(cmd)
     if inp.get("agent_id") or not sid or in_sandbox() or len(segs) != 1 or segs[0][1]:
         return
@@ -180,8 +180,8 @@ def main_typed(inp, cmd, sid, cwd):
 
 def main_proof():
     """None when the main session typed this baton call itself, alone in its Bash call: a fresh record main_typed left for this
-    session whose words are those of this process or of the nearest baton process above it (the merge guard runs under one; a
-    baton call made inside another's script is not the one typed), with its
+    session whose words are those of the nearest process, this one first, that runs this baton.py by an absolute path (so a call
+    another baton's script makes by its absolute path is not the one typed; one by a relative path is passed over), with its
     Claude Code process above and the call started after the hook (asked_from). Else why not. A subagent shares the session's id,
     environment and Claude Code process, so only the hook tells them apart: no record, nothing lowered. Not used up: every
     phase of one call reads it, and the session's next Bash call voids it."""
@@ -571,6 +571,20 @@ def guard_owner(inp):
             return deny("%s cannot be signed here: %s" % (argv[4], e))
         finally:
             os.chdir(here)
+    lead = ""
+    if argv[2] in ("--seal", "--queued") and owner_merge(
+            str(it.get("script_path")) if it is not None else kept[0] if kept else argv[4]):
+        if (inp.get("tool_input") or {}).get("description") != MERGE_DESCRIPTION:
+            return deny("the Bash call that signs an owner merge has one fixed description: run it again with exactly: %s"
+                        % MERGE_DESCRIPTION)
+        plan = sealed_plan(argv[3]) if it is None else it["plan"] if plan_sha(it["plan"]) == it.get("plan_sha256") else None
+        if not plan:
+            return deny("this machine holds no plan for %s, so the dialog cannot show what is signed: go on kit:owner-merge again and "
+                        "sign what it prints" % argv[3])
+        lead = shown("%s\n", shown_join("\n", plan))      # the sealed lines before any other word
+    elif argv[2] in ("--seal", "--queued"):              # a removal for good: what the plan names here, and its size now
+        plan = sealed_plan(argv[3]) if it is None else it["plan"] if "irreversible-delete" in (it.get("stops") or []) else None
+        lead = shown("%s", shown_join("", [shown("removes for good, plan line: %s (%s: %s)\n", *x) for x in B.trash_sizes(plan or [], cwd)]))
     card = None                                        # built before the record: a card that cannot be built leaves none
     if body is not None:
         card = shown(
@@ -596,9 +610,10 @@ def guard_owner(inp):
                             "dialog for you.", it["id"], it["name"], "signed" if it.get("signature") else "not signed",
                             shown_join("\n", item_lines(it)))
     if it is not None:
-        return "ask", shown("baton: the owner signs queued item %s (%s), which the session may run until %s:\n%s\nYour click is "
+        return "ask", lead + shown(
+                            "baton: the owner signs queued item %s (%s), which the session may run until %s:\n%s\nYour click is "
                             "the owner's signature; the session never answers this dialog for you.", it["id"], it["name"],
                             it["expires"], shown_join("\n", item_lines(it)))
-    return "ask", ("baton: the owner signs %s%s. Your click is the owner's signature; the session never answers this "
+    return "ask", lead + ("baton: the owner signs %s%s. Your click is the owner's signature; the session never answers this "
                    "dialog for you." % (" ".join(shlex.quote(a) for a in argv[2:]),
                                         " (%s, sha256 %s)" % (esc(kept[0]), kept[1]) if kept else ""))

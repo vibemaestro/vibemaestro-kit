@@ -66,9 +66,8 @@ Each line is a claim, not a fact. Check it against the code or by running the co
 
 A re-review after a fix round (rule `before-ready` item 9) uses the same brief with the round's head SHA, the defects the round
 fixed, and the functions they touched; the reviewer reads those functions whole, not only the fix diff. Round 3 is the last: its
-round comment carries the line `Round 2 defect: <what>; reach: <reach>`. A defect found in round 3 is fixed with its test and gets one fix check,
-not a round: the same brief, scoped to the fix of that defect, returning `Fix check: pass` (hardening notes and unfixed low-severity reached defects listed after it, each with its line) or
+round comment carries the line `Round 2 defect: <what>; reach: <reach>`. A defect found in round 3 is fixed with its test and gets a fix check,
+not a round: the same brief, scoped to the fix of that defect, returning the exact line `Fix check: pass` (hardening notes and unfixed low-severity reached defects on the lines below it) or
 `Fix check: defect: <what>; reach: <reach>` for the
-comment whose first line is `<round comment prefix> <head SHA> — fix check of round 3`. A defect it finds stops the PR (the author
-tells whoever briefed them, who decides): no more rounds. Once that defect is fixed in a later commit, one second fix check on the head may let the owner merge it (rule before-ready
-item 9); a clean merge of the base into the branch after it needs no third.
+comment whose first line is `<round comment prefix> <head SHA> — fix check of round 3`. A defect it finds keeps the PR red until it is fixed in a
+later commit and a new fix check passes the head (rule before-ready item 9); when that one finds a defect too, the author stops and tells whoever briefed them. No more rounds.

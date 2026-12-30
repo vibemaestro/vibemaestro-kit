@@ -3,11 +3,14 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
+import time
 
 from baton_parts.domain.constants import ENV, MODES, PARAMS_LINE_MAX, PLAN_COUNT, SHELL_HOOKS, STEERING
 from baton_parts.app.interrupt import RUN, sigmask
@@ -16,8 +19,9 @@ from baton_parts.app.printing import esc, say, sha256
 from baton_parts.app.script import proven
 from baton_parts.app.bound_values import scripts_tree_sha, target_patterns, targets_table
 
-# Set by baton.py when it loads (by the copy loaded last): its handle.
+# Set by baton.py when it loads (by the copy loaded last): its handle, and the name of a module that loads after this one.
 B = None
+entry_command = None
 
 
 def interface_problems(s):
@@ -55,12 +59,39 @@ def print_problems(s, probs):
     say("check: %d problem%s in %s", len(probs), "" if len(probs) == 1 else "s", s.path)
 
 
+# `baton-trash [--undo] <path>`, the one way a baton moves a path to the trash; only where write() runs its command
+TRASH_COMMAND = """#!/bin/sh
+act=put
+[ "${1-}" != --undo ] || { act=undo; shift; }
+[ "${1-}" != -- ] || shift
+exec %s "$act" -- "$@"
+"""
+
+
+def still_moved(events):
+    """[(bytes, True when it is at least that)] of trash.py's note, a line each: [path, bytes, short], or [path] once it is put back."""
+    there = []
+    for path, *got in events:
+        if got:
+            there.append((path, *got))
+        else:
+            for x in [x for x in there if x[0] == path][:1]:
+                there.remove(x)
+    return [x[1:] for x in there]
+
+
+def trash_program():
+    return os.path.join(os.path.dirname(os.path.abspath(B.THIS_FILE)), "trash.py")
+
+
 def run_phase(s, args, phase, sinks, plan=None, undo_only=None):
     """Run one phase on a fresh copy of the hashed bytes; (rc, output lines). Each output line goes to every sink as it comes.
     With `plan` (the signed plan, given to the run phase and its undo) the script gets BATON_PLAN, a file holding it one line per write,
     so it can refuse to do anything else before an act that cannot be undone. With `undo_only` (the same file for the run phase and
     its undo) it gets BATON_UNDO_ONLY: the paths it keeps only for its undo (drop_undo_only)."""
-    tmpd = tempfile.mkdtemp(prefix="baton-")
+    # the command lies in the state directory (a /tmp may refuse to run a file), and only the phases where write() runs one get it
+    trash = phase in ("run", "undo") and "baton-trash" in s.text and not s.kit
+    tmpd = tempfile.mkdtemp(prefix="baton-", dir=ensure_state() if trash else None)
     try:
         p = os.path.join(tmpd, s.name)
         fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -96,6 +127,15 @@ def run_phase(s, args, phase, sinks, plan=None, undo_only=None):
             env.pop("BATON_PLUGIN_ROOT", None)
         if s.plugin_scripts:                            # bytecode of the plugin's Python from a directory of this phase only
             env["PYTHONPYCACHEPREFIX"] = os.path.join(tmpd, "pycache")
+        moved = os.path.join(tmpd, "moved")
+        if trash:
+            bind = os.path.join(tmpd, "bin")
+            os.mkdir(bind)
+            with os.fdopen(os.open(os.path.join(bind, "baton-trash"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o700), "w") as f:
+                f.write(TRASH_COMMAND % " ".join(shlex.quote(w) for w in (
+                    sys.executable, "-I", "-B", trash_program(), "--state", state_dir(), "--run", RUN.get("log", "-"),
+                    "--entry", entry_command(), "--note", moved)))
+            env["PATH"] = bind + os.pathsep + env.get("PATH", os.defpath)
         for out in sinks:
             say("== %s", phase, out=out)
         argv = list(s.argv if s.argv is not None else args)    # a baton with Params: the values, a file value as its copy
@@ -154,6 +194,9 @@ def run_phase(s, args, phase, sinks, plan=None, undo_only=None):
             for out in sinks:
                 say("%s", msg, out=out)
             rc = rc or 70
+        if phase == "run" and os.path.exists(moved):    # what the run moved to the trash and left there
+            with open(moved, encoding="utf-8") as f:
+                RUN["moved"] = still_moved(map(json.loads, f))
         with open(writes, "rb") as f:
             writes = [w.decode("utf-8", "backslashreplace") for w in f.read().split(b"\n")[:-1]]
             # the same for a plan line a Windows program printed and write() appended: the signed plan never holds a CR there
@@ -262,6 +305,35 @@ def binding_of(script_sha, args, cwd, env, inputs=None):
 def seal_of(binding, plan):
     """What rehearse shows and sign must name: the binding and the plan, so the click signs what was shown."""
     return "%s.%s" % (binding[:16], plan_sha(plan)[:16])
+
+
+def owner_merge(path):
+    """True for the kit's baton owner-merge: `kit:owner-merge`, or a path that leads to an owner-merge.sh (this kit's or an older one)."""
+    return path == "kit:owner-merge" or os.path.basename(os.path.realpath(path)).lower() == "owner-merge.sh"
+
+
+def sealed_path(seal):
+    return os.path.join(state_dir(), "runs", seal + ".plan")
+
+
+def keep_plan(seal, plan):
+    """Keep the plan a rehearse of kit:owner-merge sealed, for the hook to read back; those over a week old go."""
+    runs = os.path.join(ensure_state(), "runs")
+    for n in os.listdir(runs):
+        p = os.path.join(runs, n)
+        try:
+            if n.endswith(".plan") and time.time() - os.lstat(p).st_mtime > 7 * 24 * 3600:
+                os.unlink(p)
+        except OSError:
+            pass
+    B.write_private(sealed_path(seal), json.dumps(plan) + "\n")
+
+
+def sealed_plan(seal):
+    """The plan a rehearse of kit:owner-merge here kept under `seal` (keep_plan), or None: none kept, or not the one the seal holds."""
+    plan = load_json(sealed_path(seal))
+    good = isinstance(plan, list) and plan and all(isinstance(p, str) for p in plan) and plan_sha(plan)[:16] == seal[-16:]
+    return plan if good else None
 
 
 def state_dir():

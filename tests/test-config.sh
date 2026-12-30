@@ -86,6 +86,7 @@ fam_defaults() {
   eq "$(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.review_model --root "$(fresh)") $(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.search_model --root "$(fresh)") $(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.worker_model --root "$(fresh)")" "opus haiku opus" "[D4] no config: sdlc_config.py get agents.* prints the review, search and worker defaults (opus, haiku, opus: no Sonnet writes code)"
   eq "$(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get review.second --root "$(fresh)")|$(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get review.second_paths --root "$(fresh)")" \
     'off|["plugins/*/scripts/**", "plugins/*/gates/**", "plugins/*/hooks/**"]' "[D5] no config: review.second is off and review.second_paths the three default high-risk globs"
+  eq "$(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get worktrees.clean --root "$(fresh)") $(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get worktrees.remade --root "$(fresh)")" "true []" "[D6] old worktrees are cleaned by default, with no name of the repo's own"
   R=$(fresh); put_cfg "$R" '{"agents": {"review_model": "fable"}}'
   eq "$(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.review_model --root "$R") $(cd "$TMP" && cenv python3 "$PLX/scripts/sdlc_config.py" get agents.search_model --root "$R")" "fable haiku" "[D4] …a repo value wins for its key and the others keep their defaults"
   R=$(fresh); put_cfg "$R" '{"agents": {"review_model": "fable"}, "pr": {"title": {"pattern": "("}}}'
@@ -220,6 +221,9 @@ fam_validate() {
   vcase "agents: null where an alias is due" '{"agents": {"review_model": null}}' agents.review_model
   vcase "agents: a list instead of the object" '{"agents": ["opus"]}' agents
   vcase "agents: an unknown key" '{"agents": {"plan_model": "opus"}}' 'warn:agents.plan_model: unknown key'
+  vcase "worktrees.remade: a file, a folder, a name with a space" '{"worktrees": {"clean": false, "remade": ["sdkconfig", "out/", "my cache/"]}}' ok
+  vcase "worktrees.clean: a word where true or false is due" '{"worktrees": {"clean": "off"}}' worktrees.clean
+  vcase "worktrees.remade: a string instead of a list" '{"worktrees": {"remade": "sdkconfig"}}' worktrees.remade
   vcase "review.second: each of the three modes" '{"review": {"second": "high_risk", "second_paths": ["src/**"]}}' ok
   vcase "review.second: always" '{"review": {"second": "always"}}' ok
   vcase "review.second: a mode the kit lacks" '{"review": {"second": "sometimes"}}' review.second

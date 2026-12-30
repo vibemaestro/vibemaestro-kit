@@ -17,19 +17,6 @@ user's state directory, never in a repository; where the owner has not chosen, a
   needs `sign --by owner`, with the owner's dialog, as in manual. A failed precondition or an Expect mismatch is not a stop:
   fix the script and rehearse again, as long as the fix does not widen what it touches. A fix that widens it needs the owner.
 
-**The owner's window.** In mode auto a stop-list baton is signed `coordinator-auto` with no dialog while a window the owner
-pinned in the brain for this very session covers it (`brain owner add --kind window … --lower <word>…`, at most 24 hours):
-every Stops word is one it lowers, or the baton is a `kit:` it names, and none is excluded. `go`'s line then ends
-`— window W<n>`. A window that names `kit:merge-pr` also lets `go kit:merge-pr` merge a pull request whose trust-layer changes
-a plan row could cover, with no plan row; a baton file the pull request adds, a baton whose Stops it changes, or a change on a path a row the pull request names
-marks `(signs again)` (a help to a pull request that names its row, not a guarantee), stays the owner's merge. Only the main session's own call is served: write the baton call alone in its Bash call, its words literal
-(no variable, pipe, `cd` or script around it); a subagent gets neither a window nor `go --row`. Never under a window: `security-boundary`, `irreversible-delete`, `no-way-back`,
-`history-rewrite`, `secrets`, `cluster-lane`, `money-org`, the owner merge (`kit:owner-merge`), the batons that change the
-machine's permissions, a call naming a Claude Code settings file, `go --row`, `go --queue`, a sandbox
-session. The owner says "stop": run `brain op close W<n> --reason <why>` at once (no dialog; `brain` is the brain command its session start names, `/bin/sh <brain plugin root>/scripts/brain`), and every signature and run after
-it waits for the owner again. An exit-8 card that says `window: not lowered: <why>` names why the live window did not cover the
-call: tell the owner, never widen the window yourself (a window is the owner's dialog).
-
 **The machine policy.** Where nobody chose, a machine's builder may set the mode as root in `/etc/vibemaestro/baton-mode`
 (`auto` or `manual`; a sandbox image sets `auto`): the owner's choice wins, then this file, then manual. It counts only as a
 regular file, root's and closed to group and other, under directories that are all root's and closed (none a link), read in the
@@ -105,9 +92,18 @@ the owner's word. The owner's own `!` line or a plain shell (outside a `claude` 
 ### The decision card
 
 Right before an owner signature the session writes a card in the owner's language, at most seven short lines: what it writes,
-where, why (the decision or the need), the impact, the undo (or "cannot be undone"), the one risk, and what was checked
+where, why (the decision or the need), the impact, the undo (or "cannot be undone"), and what was checked
 (check ok, rehearse ok, plan matches Expect, N writes). The `sign` command's description, which the dialog shows, is the card's
-first line; seals, paths and the rehearse output come after, as detail. No dialog shown, or a rejected one, means not confirmed:
+first line; seals, paths and the rehearse output come after, as detail.
+
+An owner merge (`kit:owner-merge`) is signed on what the gate found, not on a retelling. For each pull request copy from its plan
+line onto the card, word for word, what stands between the files' sha and `owner reason`: `needs the owner: <word> ×<n>`,
+`could not judge: <word> ×<n>`, or `trust-touches v3 refused: <why>`. Never translate, sum up or grade it, and write no risk level of
+your own; where the plan line has none, say that the gate gave no words. The `sign` call of an owner merge (`--seal` or
+`--queued`) has one fixed description, the one `go` and `log --queue` print; the hook refuses any other (run it again with the fixed one), and its dialog opens with
+the sealed plan lines.
+
+No dialog shown, or a rejected one, means not confirmed:
 record the item as pending and say so; never retry `sign` in a loop or read silence as a yes.
 
 ### The owner's queue
@@ -165,7 +161,7 @@ Where `go` would stop at exit 8, the call runs with no dialog and its one line e
 owner for a value, a file or the passphrase asks as in any run, and its use stays taken whatever the run's result.
 
 Exit 8 names the first part that did not match: a baton no run touch of the row names, Stops wider than the touch's, a
-`SIGN_AGAIN_STOPS` word, a touch marked `(signs again)`, a `secrets` run outside `PLAN_SECRETS_KITS` (or a boundary run of `PLAN_BOUNDARY_KITS` whose touch is not its exact target, once), a target the run
+`SIGN_AGAIN_STOPS` word, a touch marked `(signs again)`, a `secrets` run outside `PLAN_SECRETS_KITS` (or a boundary run of a kit another plugin ships, listed in `PLAN_BOUNDARY_KITS`, whose touch is not its exact target, once), a target the run
 presents (its rehearse's one `TARGET <field>=<value>…` line) that is not the touch's, a `project:` baton not reviewed on origin's default branch, the touch's runs used up, the row dropped or the plan changed at its default branch, or no
 approval in force from this directory (expired, revoked, signed elsewhere). That call is then the owner's, as any exit 8: bring
 the card, or queue it. Never reword the call, or the baton, to make it match. `go --row` is exit 64 in a sandbox and for a

@@ -110,16 +110,21 @@ def project_root():
         d = up
 
 
+def raw_config(root):
+    """The config at `root` as it is written, {} when it cannot be read: a switch that is off stays off when another key is invalid."""
+    try:
+        with open(os.path.join(root, CONFIG_REL), encoding="utf-8-sig") as f:
+            cfg = json.loads(f.read(1024 * 1024))
+    except (OSError, ValueError):
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
 def config_off():
     """The project's config turns the reminder off (`update_check: false`, or `hooks: "off"`); read raw, so a config another key
     makes invalid still turns it off."""
-    root = project_root()
-    try:
-        with open(os.path.join(root, CONFIG_REL), encoding="utf-8") as f:
-            cfg = json.loads(f.read(1024 * 1024))
-    except (OSError, ValueError):
-        cfg = None
-    if isinstance(cfg, dict) and (cfg.get("update_check") is False or cfg.get("hooks") == "off"):
+    cfg = raw_config(project_root())
+    if cfg.get("update_check") is False or cfg.get("hooks") == "off":
         return True
     return hooks_off_above()
 
@@ -139,8 +144,12 @@ def hooks_off_above():
         return False
 
 
+def worker():
+    return os.environ.get("VIBEMAESTRO_ROLE") == "worker" or all(os.environ.get(v, "").strip() for v in ("INTENT_SLUG", "SEAT"))
+
+
 def silent():
-    if os.environ.get("VIBEMAESTRO_ROLE") == "worker" or all(os.environ.get(v, "").strip() for v in ("INTENT_SLUG", "SEAT")):
+    if worker():
         return True
     if optout("VIBEMAESTRO_NO_UPDATE_CHECK") or optout("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"):
         return True
@@ -371,8 +380,12 @@ def main(argv):
             return session_start(root) if root else 0
         if argv[:1] == ["refresh"] and len(argv) == 5 and argv[1] == "--root" and argv[3] == "--data":
             return refresh(argv[2], argv[4])
-    except Exception:                              # noqa: BLE001 — the reminder never fails a session
-        pass
+    except Exception as e:                         # noqa: BLE001 — the reminder never fails a session
+        try:
+            import kit_fault
+            kit_fault.note(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), e)
+        except Exception:                          # noqa: BLE001 — the clue is worth less than the session
+            pass
     return 0
 
 

@@ -53,7 +53,7 @@ Deprecated: these parts still work in the release that says so and leave vibemae
 - the baton kinds `kubectl-exec` and `remote-exec` of `templates/baton-kinds/`: a user keeps the script `baton new --from` wrote as
   their own baton.
 
-Frozen at: 0.9.0
+Frozen at: 0.10.0
 
 <!-- surface:begin -->
 ## Items
@@ -275,6 +275,8 @@ A key is a dotted path into `.vibemaestro/sdlc.json`; `scripts/sdlc_config.py ge
 | `sensitive.allowlist` |
 | `sensitive.scan` |
 | `dead_branches.max_merged_on_remote` |
+| `worktrees.clean` |
+| `worktrees.remade` |
 | `ci.runner_var` |
 | `ci.runner_default` |
 | `ci.backend` |

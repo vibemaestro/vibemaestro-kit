@@ -138,7 +138,7 @@ def digest_list(rest):
         lines = []
     recs = [f for f in (ln.split("\t")[-len(LOG_FIELDS):] for ln in lines) if len(f) >= 12]   # a glued fragment does not shift its fields
     ended = {f[11] for f in recs if f[1] == "run"}      # the run logs that have a `run` line: a start with none was killed or is still going
-    top, counts, acts, owner, wins = [], {}, {}, dict.fromkeys(("grant", "sign", "merge", "queue"), 0), {}
+    top, counts, acts, owner = [], {}, {}, dict.fromkeys(("grant", "sign", "merge", "queue"), 0)
     for f in recs:
         t = iso_seconds(f[0])
         if t is not None and t < since:                 # a time that cannot be read is listed: the window never hides a line
@@ -158,12 +158,12 @@ def digest_list(rest):
             line = [f[0], f[2], f[7], "touches " + f[11], "-"] + ([first_arg(f[5])] if under else [])   # under it: the PR too
         else:
             continue                                    # a refused attempt, a marker, or a start that has its end line
-        win = f[7].split("@", 1)[1] if f[7].startswith("coordinator-auto@") else None     # signed under the owner's window
+        # a line written while a brain window lowered signing names its signer coordinator-auto@W<n>
         who = (f[7].split(":", 1)[0] if f[7].startswith(("approval:", "plan:")) else
-               "coordinator-auto" if win else f[7])
+               "coordinator-auto" if f[7].startswith("coordinator-auto@") else f[7])
         counts[who] = counts.get(who, 0) + 1
         ok_act = line[3] == "ok" or line[3].startswith("touches ")
-        (wins.setdefault(win, []) if win else acts.setdefault(under, []) if under else top).append((ok_act, shown_join("\t", line)))
+        (acts.setdefault(under, []) if under else top).append((ok_act, shown_join("\t", line)))
     hidden = [0]                                        # the acts that ended ok among those printed, not listed without --full
 
     def listed(xs):
@@ -187,10 +187,6 @@ def digest_list(rest):
         say("%s", note)
     for gid in ids:
         approval_digest(gid, seen, now, listed(acts.get(gid, [])), holds.get("approval-" + gid, []))
-    for wid in sorted(wins) if only is None else []:
-        say("%s", shown("window %s of the brain: %d act(s) signed coordinator-auto under it", wid, len(wins[wid])))
-        for a in listed(wins[wid]):
-            say("%s", a)
     if hidden[0]:
         say("%d act(s) that ended ok not listed (all: log --digest --full)", hidden[0])
     say("owner signatures in the window, any act: plan dialogs %d, per-run %d (merges through kit:merge-pr %d), queued %d",

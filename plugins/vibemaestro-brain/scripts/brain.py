@@ -21,8 +21,7 @@ and backup; extensions).
     brain op close-linked
     brain op merge-evidence                                (held and hit from the PRs merged since the last run)
     brain owner add --kind decision|window --text T --owner-quote Q --where W [--anchor A]… [--link L]… [--expires ISO]
-                    [--scope global|project (decision)] [--lower WORD]… [--exclude WORD]… (window: what baton signs for
-                    this session, at most 24 hours)
+                    [--scope global|project (decision)]
     brain owner add --kind goal --text T --owner-quote Q --where W --done D --not-doing N --review YYYY-MM-DD [--jira KEY]
                     --scope global|project [--anchor A]… [--link L]…
     brain owner unpin ID | owner supersede ID [--text T] [--done D] [--not-doing N] [--review DAY] [--scope S]
@@ -40,7 +39,6 @@ and backup; extensions).
     brain overflow
     brain sweep                                            (the right-brain items worth cleaning; writes nothing)
     brain show ID [--json]
-    brain windows [--json]                                 (the live windows and what each lowers)
     brain ledger [RULE] | brain ledger --record [--days N] | brain ledger --drift
     brain ext NAME [ARG…]                                  (what a plugin that extends the brain prints; it writes nothing)
     brain doctor [--path | --bundle FILE]
@@ -81,7 +79,7 @@ CLOSES_HELP = ("owner/name#N or an issue or PR URL whose close means this item i
                "issue); at most 2, all must be done; for now, next, session, queue and request")
 GOAL_OPTIONS = {"--done", "--not-doing", "--review", "--scope"}
 OWNER_OPTIONS = {"add": ({"--kind", "--text", "--owner-quote", "--where", "--expires", "--jira"} | GOAL_OPTIONS,
-                         {"--anchor", "--link", "--lower", "--exclude"}),
+                         {"--anchor", "--link"}),
                  "supersede": ({"--text"} | GOAL_OPTIONS, set()), "unpin": (set(), set()), "promote": ({"--soul-line"}, set()),
                  "import": (set(), set()), "backup": ({"--every"}, set()),
                  "batch": (set(), set())}
@@ -249,9 +247,6 @@ def parser():
     a.add_argument("--link", action="append", default=[])
     a.add_argument("--anchor", action="append", default=[])
     a.add_argument("--jira", help="a goal: a Jira issue key like ABC-12, stored and shown, never synced")
-    a.add_argument("--lower", action="append", default=[], help="a window: a stop category or kit:<name> whose runs vibemaestro-sdlc's "
-                   "baton signs as coordinator-auto for this session while the window is live (at most 24 hours); none: it lowers nothing")
-    a.add_argument("--exclude", action="append", default=[], help="a window with --lower: a stop category or kit:<name> it never lowers")
     goal_options(a)
     ov.add_parser("unpin").add_argument("id")
     u = ov.add_parser("supersede")
@@ -306,8 +301,6 @@ def parser():
     sub.add_parser("overflow", help="the overflow queue of each right-brain section, head first (not injected)")
     sub.add_parser("sweep", help="the right-brain items worth cleaning (closed anchors, untouched past their threshold), each "
                    "with the characters it would free; writes nothing")
-    sub.add_parser("windows", help="the live windows and their scope (--json: what vibemaestro-sdlc's baton reads at each signature "
-                   "and run)").add_argument("--json", action="store_true")
     sh = sub.add_parser("show", help="every stored field of one item, live, queued or retired; the owner's words whole")
     sh.add_argument("id")
     sh.add_argument("--json", action="store_true", help="the stored item as one JSON object (sdlc's intake reads a focus so)")
@@ -380,8 +373,6 @@ def main(argv):
         return brain_stale.sweep_cmd()
     if ns.cmd == "show":
         return s.show(ns.id, ns.json)
-    if ns.cmd == "windows":
-        return s.windows(ns.json)
     if ns.cmd == "ledger":
         return ledger(ns)
     if ns.cmd == "ext":

@@ -178,8 +178,8 @@ for f in sys.argv[1:]:
     for blocks in json.load(open(f))["hooks"].values():
         for b in blocks:
             for h in b["hooks"]: print(f + "\t" + h["command"])' "$SH" "$BH")
-eq "$(printf '%s\n' "$ALL" | cut -f2 | grep -cE "$SHAPE")" 37 "[P3] all 37 commands (sdlc 12, brain 25: no CwdChanged) have the finder's shape"
-eq "$(printf '%s\n' "$ALL" | cut -f2 | old_form | grep -c '^python3 "${CLAUDE_PLUGIN_ROOT}/scripts/')" 37 "instrument: each turns back into its python3 form"
+eq "$(printf '%s\n' "$ALL" | cut -f2 | grep -cE "$SHAPE")" 38 "[P3] all 38 commands (sdlc 13, brain 25: no CwdChanged) have the finder's shape"
+eq "$(printf '%s\n' "$ALL" | cut -f2 | old_form | grep -c '^python3 "${CLAUDE_PLUGIN_ROOT}/scripts/')" 38 "instrument: each turns back into its python3 form"
 same=0 differ=""
 for in in "$START" "$EDIT" "$BASH_IN" "$GUARD" '{"session_id":"sP2","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"brain owner pin --text x"}}' 'not json'; do
   while IFS=$'\t' read -r f c; do
@@ -190,7 +190,7 @@ for in in "$START" "$EDIT" "$BASH_IN" "$GUARD" '{"session_id":"sP2","hook_event_
     [ "${a//st-new/st}" = "${b//st-old/st}" ] && same=$((same+1)) || differ="$differ | $c on ${in:0:60}"   # a path may name the state dir
   done <<< "$ALL"
 done
-eq "$same" 222 "[P3] all 222 runs (37 commands × 6 payloads) print the same stdout and stderr, with the same exit code, as their python3 form${differ:+ (differ:$differ)}"
+eq "$same" 228 "[P3] all 228 runs (38 commands × 6 payloads) print the same stdout and stderr, with the same exit code, as their python3 form${differ:+ (differ:$differ)}"
 
 echo "== [P4] Windows: a Store shortcut is skipped, python and py -3 are found =="
 WIN=$(bindir win git ps)
@@ -265,7 +265,7 @@ for in in "$START" "$GUARD" "$BASH_IN" '{"session_id":"sP9","hook_event_name":"U
     done
   done <<< "$CRALL"
 done
-eq "$runs" "$((37 * 4 * $(echo $SHELLS | wc -w)))" "instrument: every command ran on every payload under each shell"
+eq "$runs" "$((38 * 4 * $(echo $SHELLS | wc -w)))" "instrument: every command ran on every payload under each shell"
 eq "$rc2" 0 "[P9] no CRLF hook run exits 2, the code that blocks a prompt (main: all of them)"
 eq "$same" "$runs" "[P9] every CRLF run prints the same stdout and stderr, with the same exit code, as the LF run${differ:+ (differ:$differ)}"
 O=$(cd "$APP" && printf '%s' "$START" | CLAUDE_PLUGIN_ROOT="$TMP/cr/vibemaestro-sdlc" CLAUDE_PROJECT_DIR="$APP" /bin/sh "$TMP/cr/vibemaestro-sdlc/scripts/pyrun.sh" --say scripts/session-start.py core)

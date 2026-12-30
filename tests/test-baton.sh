@@ -182,7 +182,7 @@ fam_check_unwrapped() {
   eq "$(bt "$P" "$W" check "$f")" 0 "[check-unwrapped] control: the words inside a quoted string: rc 0"
   f="$W/u6.sh"; cp "$A" "$f"; in_act "$f" 'state=$(gh pr view 12 --json state -q .state); write "merge 12" gh pr merge 12 --squash'
   eq "$(bt "$P" "$W" check "$f")" 0 "[check-unwrapped] reading and writing with the same tool (gh view, write gh merge): rc 0"
-  f="$W/u7.sh"; cp "$A" "$f"; in_act "$f" 'rm -f "$DEST.tmp"'
+  f="$W/u7.sh"; cp "$A" "$f"; in_act "$f" 'T=$(mktemp); rm -f "$T"'
   eq "$(bt "$P" "$W" check "$f")" 0 "[check-unwrapped] a bare rm next to the template's write rm: rc 0"
   f="$W/u8.sh"; cp "$A" "$f"; in_act "$f" 'write "create at $(date -u +%Y)" put_text'
   eq "$(bt "$P" "$W" check "$f")" 0 "[check-unwrapped] a helper through write() with a \$(…) plan line: rc 0"
@@ -1744,7 +1744,7 @@ print(" ".join(l for l in b.BRANCH_DELETE_LABELS if l not in labels) or "none")'
   refdel "$lab" 'write "drop x" git -C /lab/remote.git branch -dr origin/feature/old'
   refdel 'git update-ref -d|--delete' 'write "delete x" git -P -C /lab/remote update-ref -d refs/heads/x'
   refdel 'git tag -d|--delete' 'write "drop v1" git tag -d v1'
-  lab='rm|unlink|mv|truncate|shred|find -delete|-exec rm|> … refs/'
+  lab='rm|unlink|mv|truncate|shred|baton-trash|find -delete|-exec rm|> … refs/'
   refdel "$lab" 'write "drop x" rm -f /lab/remote.git/refs/heads/feature/old'
   refdel "$lab" 'write "drop all" find "$DEST/refs/heads" -name old -delete'
   refdel "$lab" 'write "drop all" find /lab/remote.git/refs/heads -name old -exec rm {} +'
@@ -1766,12 +1766,12 @@ print(" ".join(l for l in b.BRANCH_DELETE_LABELS if l not in labels) or "none")'
   refok 'write "drop merged x" git branch -d feat/x'
   refok 'write "tag v1" git tag -a v1 -m "release v1"'
   refok 'cp /lab/remote.git/packed-refs "$DEST.bak"'
-  refok 'rm -f "$DEST.packed-refs.bak"'
+  refok 'T=$(mktemp -d); rm -f "$T/packed-refs.bak"'
   refok "write \"edit\" sed -i 's/a/b/' docs/packed-refs.md"
   refok 'docker run --rm -v "$DEST:/w" img cat /w/refs/x'
   refok 'write "drop doc" git rm docs/refs/old.md'
   refok 'write "rename" mv "$DEST/refs/a.md" "$DEST/refs/b.md"'
-  refok 'write "delete $DEST" rm -f -- "$DEST"'
+  refok 'write "trash $DEST" baton-trash "$DEST"'
   refok 'write "rename main" git branch -M main'
   refok 'git -C "$DEST" branch --sort -refname'
   refok "cat \"\$DEST.ver\"; printf 'create refs/heads/x %s\\n' \"\$DEST\" | git update-ref --stdin"
@@ -2570,6 +2570,8 @@ carries "$RU" 'never unprompted, as a test, after a refusal or a rejected dialog
 carries "$MO" 'No dialog shown, or a rejected one, means not confirmed' "A3 no dialog is not confirmed"
 carries "$MO" 'at most seven short lines' "A3 the decision card"
 carries "$MO" "which the dialog shows, is the card's first line" "A3 the command's description heads the card"
+carries "$MO" 'word for word, what stands between the files' "A3 an owner merge's card copies the gate's words"
+hasnt "$(flat "$PLUGIN/$MO")" 'the one risk' "[text] $MO: the card grades no risk of the session's own"
 for f in "$SK" "$AC" "$MO" "$KI"; do hasnt "$(flat "$PLUGIN/$f")" 'small-context subagent' "[text] $f: C5 P3 (a baton's go in a subagent) is gone"; done
 carries "$AC" 'ONE worker subagent (model `agents.worker_model`), one Agent call' "PR D a delegated task goes to one worker"
 carries "$AC" 'In place by default, any number. Delegate 3 or more batons only when the main context is over ~400k tokens' "PR E in place by default, delegation only for a large main context"

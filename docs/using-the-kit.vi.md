@@ -63,7 +63,7 @@ Với luồng developer, `gh` và một repo GitHub cho bạn issue theo dõi v�
 
 ### Nó có gửi gì về tôi không?
 
-Không. Lời nhắc cập nhật đọc tag của repo public tối đa một lần mỗi ngày, không token. Tắt nó bằng `VIBEMAESTRO_NO_UPDATE_CHECK=1`.
+Không. Lời nhắc cập nhật đọc tag của repo public tối đa một lần mỗi ngày, không token. Tắt nó bằng `VIBEMAESTRO_NO_UPDATE_CHECK=1`. Khi một phần của chính bộ kit hỏng, Claude có thể đề nghị báo lỗi một lần: bạn đọc bản báo, và chỉ bạn mới gửi được. Xem [Khi chính bộ kit hỏng](../plugins/vibemaestro-sdlc/README.vi.md#khi-chính-bộ-kit-hỏng).
 
 ## Dùng được cả khi không có kit
 

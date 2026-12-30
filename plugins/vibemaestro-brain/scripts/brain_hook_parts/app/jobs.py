@@ -1,5 +1,6 @@
 """The background jobs a prompt starts, the note of a reloaded brain and the update reminder."""
 import os
+import sys
 
 from brain_hook_parts.domain.shell import command_of, segments
 from brain_hook_parts.app.common import episode, has_state, is_brain, words
@@ -33,6 +34,7 @@ def bg_run(inp, kind, fn):
         fields = {"refused": e.rc, "why": s.printable(e.msg)[:300]}
     except Exception as e:  # noqa: BLE001 — a background run has no one to tell but the Episode Log
         fields = {"error": s.printable("%s: %s" % (type(e).__name__, e))[:300]}
+        fault_note(e)
     episode(d, inp, kind, hook="UserPromptSubmit", **fields)
 
 
@@ -54,6 +56,25 @@ def note_format(inp):
         episode(d, inp, "session-format", format=s.FORMAT)
 
 
+def fault_note(exc):
+    """Leave the clue of an error a brain hook swallowed, with sdlc's kit_fault (never its message), so the next session start can name
+    it. No sdlc found, or any error: nothing."""
+    import importlib.util
+    try:
+        import brain_store as s
+        f = s.sdlc_file(os.path.join("scripts", "kit_fault.py"))
+        if not f:
+            return
+        if os.path.dirname(f) not in sys.path:
+            sys.path.append(os.path.dirname(f))     # kit_fault reads the manifest through its neighbour update_check
+        spec = importlib.util.spec_from_file_location("vibemaestro_kit_fault", f)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.note(os.path.dirname(HERE), exc)
+    except Exception:  # noqa: BLE001 — the clue is worth less than the hook
+        pass
+
+
 def update_check(inp):
     """sdlc's update reminder for brain (brain depends on sdlc): its root is brain's, so the line, the read and the cache are
     brain's own. No sdlc found: nothing."""
@@ -67,5 +88,5 @@ def update_check(inp):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         mod.session_start(os.path.dirname(HERE))
-    except Exception:  # noqa: BLE001 — the reminder is silent on any error, as in sdlc's own entry
-        pass
+    except Exception as e:  # noqa: BLE001 — the reminder is silent on any error, as in sdlc's own entry
+        fault_note(e)

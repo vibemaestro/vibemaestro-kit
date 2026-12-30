@@ -4,8 +4,8 @@ import gate_common as G
 import posixpath
 import sdlc_config as C
 
-from merge_guard_parts.domain.constants import LINK_MODES, PR_FILES_CAP
-from merge_guard_parts.domain.ci_runs import accepted_prefixes, every_step_accepted, word_prefix
+from merge_guard_parts.domain.constants import IGNORED, LINK_MODES, PR_FILES_CAP
+from merge_guard_parts.domain.ci_runs import accepted_prefixes, every_step_accepted, label, word_prefix
 
 
 def pr_view(a, fields):
@@ -44,6 +44,22 @@ def acceptance(a, ci, r):
     if every_step_accepted(steps, prefixes):
         return True
     return " (failed steps not accepted: %s)" % ", ".join(s for s in steps if not any(word_prefix(s, p) for p in prefixes))
+
+
+def judge_run(a, ci, r):
+    """(what one run is worth, its words when red): `green`, `ignored`, `accepted` (a red run --accept lets pass) or `red`. The one
+    judgement of a run: `checks` reads the newest runs by it, `run-base` this PR's own."""
+    concl = r.get("conclusion")
+    if r.get("_bad_time"):
+        return "red", "%s=%s with no readable start time" % (label(r), concl)
+    if r.get("status") != "completed" or concl is None:
+        return "red", "%s=pending" % label(r)
+    if concl == "success" and r.get("kind") != "status":
+        return "green", ""
+    if concl == "success" or concl in IGNORED:          # a status in success is not counted: anyone with push access posts one
+        return "ignored", ""
+    why = acceptance(a, ci, r)
+    return ("accepted", "") if why is True else ("red", "%s=%s%s" % (label(r), concl, why))
 
 
 def pr_files(a):

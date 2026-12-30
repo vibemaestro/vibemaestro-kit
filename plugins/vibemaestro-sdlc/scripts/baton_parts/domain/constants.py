@@ -124,7 +124,7 @@ ZERO_OID = r"[\"']?0{40}(?:0{24})?(?![0-9a-fA-F])"
 BR_FLAGS = r"[acCdDfilmMqrtuv]"
 REFS_NS = r"refs/(?:heads|tags|remotes|notes|replace|original|stash|namespaces|pull|bisect)\b"
 REFS_PATH = r"(?:" + REFS_NS + r"|refs/?\*?[\"']?(?=[\s;|&)]|$))"
-RM_WORD = r"(?<!-)(?<!git\s)(?<!docker\s)(?<!podman\s)(?<!npm\s)\b(?:rm|unlink|mv|truncate|shred)\b"
+RM_WORD = r"(?<!-)(?<!git\s)(?<!docker\s)(?<!podman\s)(?<!npm\s)\b(?:rm|unlink|mv|truncate|shred|baton-trash)\b"
 # a flagged branch delete names the kit that deletes a proven-merged GitHub branch without the owner
 BRANCH_DELETE_LABELS = ("git push --delete|-d|:<ref>", "git update-ref -d|--delete", "git update-ref <ref> 0{40}",
                         "update-ref --stdin: delete <ref>|update <ref> 0{40}|<heredoc or file>", "git branch -D|-d -f|--delete --force",
@@ -182,7 +182,7 @@ STOP_HINTS = (                                     # (category, the label check 
      GIT_ELSEWHERE + r"branch\b[^|;&\n]*\s(?:-" + BR_FLAGS + r"*[dfMC]" + BR_FLAGS + r"*\b|--delete\b|--force\b)"),
     ("irreversible-delete", "git tag -d|--delete", GIT + r"tag\b[^|;&\n]*\s(?:-[A-Za-z]*d|--delete)\b"),
     # a ref file or a whole refs directory: `refs/<a git namespace>/…`, or a path ending in `refs`, `refs/` or `refs/*`
-    ("irreversible-delete", "rm|unlink|mv|truncate|shred|find -delete|-exec rm|> … refs/",
+    ("irreversible-delete", "rm|unlink|mv|truncate|shred|baton-trash|find -delete|-exec rm|> … refs/",
      r"(?:" + RM_WORD + r"|\bfind\b(?=[^|;&\n]*\s(?:-delete\b|-exec\s+\S*\brm\b)))[^|;&\n]*(?<=[/\s\"'])" + REFS_PATH
      + r"|>\|?\s*[^\s|;&<>]*\b" + REFS_NS + r"/"),
     ("irreversible-delete", "packed-refs written: >|tee|sed -i|perl -i|dd of=|rm|mv|truncate|cp onto",
@@ -207,7 +207,7 @@ STOP_HINTS = (                                     # (category, the label check 
      r"(?:>\|?|>>|&>>?)\s*" + SETTINGS_WORD
      + r"|(?:^|[;&|{(]|\b(?:then|do|else))\s*write\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\S+)\s[^\n]*?" + SETTINGS_PATH
      + r"|\b(?:python[0-9.]*|node|ruby|perl|php|deno|bun)\b(?=[^|;&\n]{0,600}<<)[^|;&\n]{0,600}?" + SETTINGS_PATH
-     + r"|" + FILE_CMD % "tee|sponge|truncate|rm|unlink|shred|mv|ln|patch|sd" + r"[^|;&\n]{0,600}?\s" + SETTINGS_WORD
+     + r"|" + FILE_CMD % "tee|sponge|truncate|rm|unlink|shred|baton-trash|mv|ln|patch|sd" + r"[^|;&\n]{0,600}?\s" + SETTINGS_WORD
      + r"|" + FILE_CMD % "cp|install|rsync" + r"[^|;&\n]{0,600}\s" + SETTINGS_WORD + WORD_END
      # into a .claude directory: a settings*.json, or a directory copied whole (cp, rsync)
      + r"|(?:" + FILE_CMD % "cp|install|rsync|mv|ln" + r"(?=[^|;&\n]{0,600}?(?i:settings)[\w.*?\[\]-]*\.json)|" + FILE_CMD % "cp|rsync"
@@ -269,6 +269,7 @@ PRIVILEGED = re.compile(r"(?:" + "|".join((
     r"|edit|scale|drain|cordon|label|annotate|rollout\s+(?:restart|undo|pause|resume))(?![\w-])",
     r"helm\s+(?:install|upgrade|uninstall|rollback)\b",
     r"flux\s+(?:suspend|resume|reconcile|delete|create)\b",
+    r"baton-trash(?![\w-])",
 )) + ")")
 QUEUE_ID = re.compile(r"[0-9a-f]{16}\Z")
 

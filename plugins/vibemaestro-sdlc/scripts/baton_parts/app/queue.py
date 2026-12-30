@@ -9,8 +9,8 @@ from baton_parts.domain.constants import ENV, LOG_FIELDS, OK, QUEUE_ID, REFUSED,
 from baton_parts.app.interrupt import Interrupted, RUN
 from baton_parts.app.printing import iso_at, now_iso, quoted, say, sha256
 from baton_parts.app.script import read_small
-from baton_parts.app.phases import binding_of, ensure_state, load_json, plan_sha, seal_of, state_dir, steering
-from baton_parts.app.claude import REASON_WORD, claude_index, proc_start, session_id
+from baton_parts.app.phases import binding_of, ensure_state, load_json, owner_merge, plan_sha, seal_of, state_dir, steering
+from baton_parts.app.claude import MERGE_DESCRIPTION, REASON_WORD, claude_index, proc_start, session_id
 
 # Set by baton.py when it loads (by the copy loaded last): its handle, the names kept there that this module reads bare and the
 # names of modules that load after this one.
@@ -229,6 +229,8 @@ def queue_list(rest):
             say("  detail: %s (check and rehearse output)", it["detail"])
         if state == "pending":
             say("  the owner signs, through the owner's dialog: %s sign --by owner --queued %s", entry_command(), qid)
+            if owner_merge(str(it.get("script_path"))):
+                say("  with the description: %s", MERGE_DESCRIPTION)
             say("  the session that queued it withdraws it: %s queue withdraw %s --reason <word>", entry_command(), qid)
         elif state == "signed":
             sig = it["signature"]

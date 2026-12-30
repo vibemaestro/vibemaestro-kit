@@ -158,7 +158,9 @@ The kit has two plugins, for one person with one Claude seat on one machine:
   of its own inside the repository; `open-pr.sh` refuses to open a pull request from the main tree (exit code 5,
   [`open_pr.py`](../plugins/vibemaestro-sdlc/scripts/open_pr.py)).
 - **Subagents on the right model.** Three config keys give each subagent job its model: `agents.review_model` (default
-  `opus`), `agents.search_model` (`haiku`) and `agents.worker_model` (`opus`).
+  `opus`), `agents.search_model` (`haiku`) and `agents.worker_model` (`opus`). A hook
+  ([`pre-agent.py`](../plugins/vibemaestro-sdlc/scripts/pre-agent.py)) refuses a general-purpose, `claude` or `Explore` call that
+  names no model, which would run on the session's own.
 - **Several tasks at once.** The skill [`local-parallel`](../plugins/vibemaestro-sdlc/skills/local-parallel/SKILL.md): the
   main session splits the work and starts one subagent per task on `agents.worker_model`, each in its own worktree from intake
   to a draft pull request. It keeps the queue, relays each spec to the person, post-checks each pull request and merges it.

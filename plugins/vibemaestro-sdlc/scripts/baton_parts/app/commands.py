@@ -6,6 +6,7 @@ import re
 import shlex
 import signal
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -17,13 +18,13 @@ from baton_parts.app.printing import esc, now_iso, quoted, say, sha256, shown, s
 from baton_parts.app.script import NEVER_RAN, kept_records, pin_state, place_of, project_root
 from baton_parts.app.bound_values import bind_call
 from baton_parts.app.phases import (
-    allowed, binding_of, ensure_state, load_json, plan_sha, print_problems, read_mode, rehearse, run_phase, seal_of, state_dir,
-    steering, verdict_ok, why_unsigned)
-from baton_parts.app.claude import BINDING_WORD, IN_TERMINAL, SAFE_WORD, in_sandbox, session_id, typed
+    allowed, binding_of, ensure_state, keep_plan, load_json, owner_merge, plan_sha, print_problems, read_mode, rehearse, run_phase, seal_of,
+    state_dir, steering, trash_program, verdict_ok, why_unsigned)
+from baton_parts.app.claude import BINDING_WORD, IN_TERMINAL, MERGE_DESCRIPTION, SAFE_WORD, in_sandbox, session_id, typed
 from baton_parts.app.dialog import owner_signs
 from baton_parts.app.queue import load_item, queue_dir, queue_why, queued_call, signed_queued, voided
 from baton_parts.app.grants import signed_grant
-from baton_parts.app.window import lowerable, row_cover, take_run, window_record
+from baton_parts.app.window import row_cover, take_run
 
 # Set by baton.py when it loads (by the copy loaded last): its handle, the names kept there that this module reads bare and the
 # names of modules that load after this one.
@@ -32,7 +33,6 @@ Script = None
 check_script = None
 header_summary = None
 kit_names = None
-window_cover = None
 COPY_NAME = None
 Held = None
 entry_command = None
@@ -115,6 +115,8 @@ def rehearsed(s, args, out):
         return plan, reasons, None
     cwd, env = os.path.realpath(os.getcwd()), steering()
     seal = seal_of(binding_of(s.bind_sha, args, cwd, env, s.inputs), plan)
+    if owner_merge(s.real) or "irreversible-delete" in s.stops()[0]:    # the owner's dialog shows it: the hook reads it back by the seal
+        keep_plan(seal, plan)
     say("seal %s (binding of script sha256 %s, %d argument%s, directory %s and environment; then the plan)", seal, s.sha[:12],
         len(args), "" if len(args) == 1 else "s", cwd, out=out)
     return plan, reasons, seal
@@ -198,6 +200,8 @@ def cmd_rehearse(rest):
             "the coordinator")
         return OK
     say("rehearse ok. After the owner's go: %s", owner_commands(path, args, seal)[0])
+    if owner_merge(s.real):
+        say("with the description: %s", MERGE_DESCRIPTION)
     return OK
 
 
@@ -253,10 +257,8 @@ def signed(by, seal, path, args, out, dialog=None):
     binding = binding_of(s.bind_sha, args, cwd, env, s.inputs)
     stops, _u = s.stops()
     why = allowed(by, mode, stops, s.value_why())
-    win = window_cover(s, stops, args)[0] if why and lowerable(by, mode, stops, s) else None
-    why = None if win else why
     common = dict(name=s.name, script=s.sha[:12], binding=binding[:12], args=args, dir=cwd,
-                  signed_by="%s@%s" % (by, win["id"]) if win else by, mode=mode, baton=s.baton_id())
+                  signed_by=by, mode=mode, baton=s.baton_id())
     if why is None and by == "owner" and not dialog:
         why = "an owner signature needs the owner's dialog (cmd_sign)"
     if why is None and by == "owner" and s.kept is not None and RUN.get("asked_kept") != (s.real, s.sha):
@@ -282,15 +284,13 @@ def signed(by, seal, path, args, out, dialog=None):
            "env": env, "plan_sha256": plan_sha(plan), "plan": plan, "stops": s.call_stops(), "signed_by": by, "mode": mode, "time": now_iso()}
     if dialog:
         rec["dialog"] = dialog
-    if win:
-        rec["window"] = window_record(win)
     if s.inputs is not None:
         rec["inputs"] = s.inputs
     text = json.dumps(rec, indent=1, sort_keys=True) + "\n"
     RUN["signed"] = (d, os.path.join(d, "signatures", binding + ".json"), common, text)    # before the write: go may withdraw it
     B.write_private(RUN["signed"][1], text)
     B.log_event(d, event="sign", result="signed", **common)
-    say("signed %s by %s (mode %s): binding %s, %d planned write%s; one run, from %s%s", s.name, common["signed_by"], mode, binding[:12], len(plan),
+    say("signed %s by %s (mode %s): binding %s, %d planned write%s; one run, from %s%s", s.name, by, mode, binding[:12], len(plan),
         "" if len(plan) == 1 else "s", cwd, shown("; %s %s sha256 %s, %s", s.word, s.real, s.sha, s.label()) if s.kept is not None
         else "", out=out)
     return OK
@@ -332,7 +332,7 @@ def cmd_run(rest):
         raise
     if rc == OK and result == "ok":
         n = RUN.get("writes", 0)
-        say("run: ok — %d write%s — %s", n, "" if n == 1 else "s", out_path)
+        say("run: ok — %d write%s — %s%s", n, "" if n == 1 else "s", out_path, moved_note())
         return OK
     sys.stdout.write(held.text())
     say("full output: %s", out_path)
@@ -412,15 +412,6 @@ def signed_run(path, args, quiet=None, preamble=None, queued=None, planned=None)
     signer = rec.get("signed_by")
     stops, _u = s.stops()
     why = None if planned is not None else allowed(signer, mode, stops, s.value_why())   # a plan run's check is its match, below
-    signed_under = rec.get("window") if isinstance(rec.get("window"), dict) else None
-    if why and signed_under and lowerable(signer, mode, stops, s):    # the window it was signed under, read again now
-        win, wwhy = window_cover(s, stops, args)
-        if win and win["id"] == signed_under.get("id"):
-            why, signer = None, "%s@%s" % (signer, win["id"])
-        else:
-            why = "%s; window %s, which it was signed under, does not cover it now: %s" % (
-                why, signed_under.get("id"), "%s covers it instead" % win["id"] if win
-                else wwhy or "the brain lists no live window for this session")
     if why is None and signer == "owner" and (rec.get("v") != 2 or not rec.get("dialog")):
         why = "the signature names no owner's dialog (a baton that signs without one wrote it): have it signed again"
     if why:
@@ -433,6 +424,7 @@ def signed_run(path, args, quiet=None, preamble=None, queued=None, planned=None)
     stamp = "%s-%d" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), os.getpid())     # unique per run
     out_path = os.path.join(d, "runs", "%s-%s-%s.log" % (stamp, os.path.splitext(s.name)[0], binding[:12]))
     fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    RUN["log"] = os.path.basename(out_path)             # the run's name on what it moves to the trash
     with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as logf:
         B.mark_started(d, out_path, signed_by=signer, **common)
         if preamble is not None:
@@ -570,3 +562,56 @@ def drop_undo_only(listing, known, sinks, started):
         else:
             for out in sinks:
                 say("== kept for putting the state back by hand: %s", esc(p), out=out)
+
+
+def moved_note():
+    """The end of the result line when the run moved 1 GB or more to the trash, which still takes that much disk; else nothing."""
+    n = sum(m[0] for m in RUN.get("moved", []))
+    return shown(" — moved %s%.1f GB to the trash, which still takes that disk space until the kit empties it (14 days)",
+                 "at least " if any(m[1] for m in RUN["moved"]) else "", n / 1e9) if n >= 10 ** 9 else ""
+
+
+def cmd_trash(rest):
+    """trash list | restore <id>: trash.py, a program of its own (it signs and runs nothing)."""
+    if rest != ["list"] and not (len(rest) == 2 and rest[0] == "restore"):
+        raise B.Stop(USAGE, "usage: baton.py trash list | trash restore <id>")
+    return subprocess.call([sys.executable, "-I", "-B", trash_program(), "--state", state_dir(), "--"] + rest)
+
+
+def trash_sizes(plan, cwd):
+    """[(plan line, path, size)] of the paths on this machine the plan lines name, for the owner's dialog; [] when there is none."""
+    found = []
+    for line in plan:
+        words, end = list(re.finditer(r"\S+", line)), 0
+        for i, w in enumerate(words):
+            for last in reversed(words[i:] if w.start() >= end else []):      # the longest first: a path may hold a space
+                said = line[w.start():last.end()]
+                p = next((os.path.join(cwd, x) for x in (said, said.rstrip(",:;.").strip("'\"`()")) if x.strip("/.") and os.path.lexists(
+                    os.path.join(cwd, x))), None)
+                if p:
+                    found.append((line, p))
+                    end = last.end()
+                    break
+    sizes = []
+    if found:
+        try:
+            sizes = subprocess.run([sys.executable, "-I", "-B", trash_program(), "size", "--"] + [p for _l, p in found],
+                                   capture_output=True, text=True, timeout=5).stdout.splitlines()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return [(line, p, sizes[i] if len(sizes) == len(found) else "size not known") for i, (line, p) in enumerate(found)]
+
+
+def start_emptying():
+    """A session start's part of the trash: at most once a day, start `trash.py empty` on its own and never wait for it. One stat
+    where no baton ever moved anything."""
+    d = state_dir()
+    stamp = os.path.join(d, "trash-emptied")
+    if not os.path.isdir(os.path.join(d, "trash-records")) or (
+            os.path.exists(stamp) and 0 <= time.time() - os.stat(stamp).st_mtime < 24 * 3600):
+        return
+    with open(stamp, "w"):
+        pass
+    own = {"creationflags": 0x00000008 | 0x00000200} if B.WINDOWS else {"start_new_session": True}   # update_check.spawn's
+    subprocess.Popen([sys.executable, "-I", "-B", trash_program(), "--state", d, "empty"], cwd=d, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **own)

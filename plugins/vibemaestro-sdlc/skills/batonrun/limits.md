@@ -122,13 +122,39 @@ is refused (exit 64) before any copy, naming the kind, never the bytes. That scr
 met before) is done directly. Nothing can tell a flow cut into such writes from honest single writes, so the cut is not made:
 a flow of several writes is one run.
 
+## The trash
+
+`baton-trash <path>` (only inside `write()`) renames the path into the trash of its own file system and prints, in the run log, what
+moved and the command that puts it back. Linux: the system's trash (`$XDG_DATA_HOME/Trash`), which a file manager shows; on another mount
+`<its root>/.Trash-<uid>`; macOS and Windows: `<state>/trash`, since macOS may keep a terminal from reading `~/.Trash` (Windows: the state
+directory's drive only, private through the user profile; not tested there). `<launcher> trash list` names each item with its size,
+`<launcher> trash restore <id>` puts one back; Claude Code may ask before either. Neither, nor `--undo`, overwrites what is at the old place now.
+- It never copies and never falls back to removing. No rename possible, or no safe place (a trash that is a link, another user's, or that group or others
+  may write to; a mount root that is not writable, or that anyone may write without a sticky bit): the write fails, nothing moved. Then the
+  owner decides: declare the removal. A trash others may only read is set to mode 700 first, what is in it untouched; the run log says so.
+- The kit removes an item after 14 days, from a session start, in the background, once a day: only one whose side file and own record
+  agree and that is the very file moved. Any other (a side file missing, changed or dated in the future) stays, and `trash list` names it.
+- Until then the item takes its disk space. A person, or the desktop's own setting, may empty the system's trash sooner; a trash on a
+  mount held in memory (`/tmp` on many systems) is gone at a reboot (the run log says so).
+- `check` takes a bare word `rm`, `unlink` or `shred` anywhere in a line for a removal, so also behind `sudo`, `xargs`, `find -exec` or a
+  helper (`retry 3 rm …`), unless another program's name, written with no slash, stands right before it (`git`, `docker`, `podman`,
+  `npm`…). It is coarse: `ssh host rm …`, `docker compose rm`, `echo rm` and a case label `rm)` are refused too; put the word in quotes, or declare. It also
+  reads `find -delete` and the text of `bash -c '…'`, `trap '…'` and `eval` where they are the command, not behind a helper.
+- Exempt: `undo()` and a function only it names; a variable that only `mktemp` filled, and what lies below it (not `rm "$1"` in a helper: use
+  the variable; a build tree too big for `/tmp`: `T="$(mktemp -d "$HOME/.cache/build.XXXXXX")"`); a kept baton while its pinned or reviewed bytes are unchanged.
+- A backstop against a slip, not a wall. Not seen: a removal in quotes handed to a helper (`step cleanup "rm -rf …"`), a program held in a
+  variable, `find -delete` or `bash -c` behind a helper, `docker` or `git` given as a helper's own word (`step git rm …`), a removal inside
+  another program (Python, `git clean`, `rsync --delete`, a heredoc fed to a shell), an overwrite (`>`, `truncate`), an `rm` typed outside a baton.
+  Nor, inside a quoted `"$( … )"`: an `rm` first on its line after a line that ends in `git`, `docker`, `npm`… (`command -v docker`), or
+  one in a `case` whose label has no `(`.
+
 ## The stop patterns
 
 The patterns `check` flags: a backstop, not a proof (an `echo` of the words counts; a stop act may match none). Declare what
 the act does, not what the lint finds.
 
 <!-- stop-patterns -->
-- `irreversible-delete`: `gh repo|release delete`; `kubectl … delete ns|pvc|pv`; `git push --delete|-d|:<ref>`; `gh api -X DELETE`; `git push --mirror`; `git update-ref -d|--delete`; `git update-ref <ref> 0{40}`; `update-ref --stdin: delete <ref>|update <ref> 0{40}|<heredoc or file>`; `git branch -D|-d -f|--delete --force`; `git -C|--git-dir|--work-tree|GIT_DIR=<dir> branch -d|-f|-M|-C|--delete|--force`; `git tag -d|--delete`; `rm|unlink|mv|truncate|shred|find -delete|-exec rm|> … refs/`; `packed-refs written: >|tee|sed -i|perl -i|dd of=|rm|mv|truncate|cp onto`
+- `irreversible-delete`: `gh repo|release delete`; `kubectl … delete ns|pvc|pv`; `git push --delete|-d|:<ref>`; `gh api -X DELETE`; `git push --mirror`; `git update-ref -d|--delete`; `git update-ref <ref> 0{40}`; `update-ref --stdin: delete <ref>|update <ref> 0{40}|<heredoc or file>`; `git branch -D|-d -f|--delete --force`; `git -C|--git-dir|--work-tree|GIT_DIR=<dir> branch -d|-f|-M|-C|--delete|--force`; `git tag -d|--delete`; `rm|unlink|mv|truncate|shred|baton-trash|find -delete|-exec rm|> … refs/`; `packed-refs written: >|tee|sed -i|perl -i|dd of=|rm|mv|truncate|cp onto`
 - `secrets`: `gh secret`; `kubectl … secret`; `vault kv|read|write|delete`
 - `security-boundary`: `kind: Role|RoleBinding|ClusterRole…|NetworkPolicy|ValidatingAdmissionPolicy`; `gh pr merge --admin`; `private=false|visibility=public`; `--visibility public`; `settings*.json under .claude|$CLAUDE_CONFIG_DIR written: >|tee|rm|mv|ln|cp|install|rsync|sd|dd|curl|wget -o|sed|perl|ruby|yq|awk -i|git checkout|code|a write() or interpreter argument`; `settings*.json or its .claude|$CLAUDE_CONFIG_DIR directory held in a name: X=|x = |${X:=}|for x in`
 - `cluster-lane`: `flux suspend`; `kubectl … drain|cordon`
@@ -152,7 +178,7 @@ to `''` or `$IFS`, behind a variable).
 A Claude Code settings file (`settings*.json` or `managed-settings.json` right under `.claude`, `$CLAUDE_CONFIG_DIR`, the
 managed directory or a variable whose name holds `claude` other than `CLAUDE_PLUGIN_*` and `CLAUDE_PROJECT_DIR`, also as path
 parts in code) is the settings guard's ground, and a baton's writes run where no hook sees them. A write onto it is
-`security-boundary`: the guard's shapes (`tee|sponge|truncate|rm|unlink|shred|mv|ln|patch|sd`, a copy onto it or into
+`security-boundary`: the guard's shapes (`tee|sponge|truncate|rm|unlink|shred|baton-trash|mv|ln|patch|sd`, a copy onto it or into
 `.claude`, a directory copied whole into `.claude` by `cp` or `rsync`, `dd of=`, `curl -o`, `wget -O`, an in-place
 `sed|perl|ruby|yq|awk`, code that names it and writes), the path as an argument of `write` or of an interpreter whose
 program is a heredoc, and the path held in a name (a later write through `"$S"` is not seen, so the name counts as one).

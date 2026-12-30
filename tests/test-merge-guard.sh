@@ -10,6 +10,10 @@
 #   [C] each refusal alone exits 1, is named, and is the only failed condition: closed, draft, head, conflict
 #   [K] checks: the latest run per check, superseded runs, pending, empty, skipped, another workflow, a status, the required
 #       floor (a path-skipped required check), accepted red steps (exact check, whole-word prefix, every failed step)
+#   [N] run-base: a required or touch check's run counts only when no pull request into another base can have made it: a run of
+#       another branch or repository, of this branch while another PR of it (open, closed at this commit, retargeted since) or this
+#       PR had another base, re-run or not; the review events are the PR's; push and outside apps count with a note, never for a
+#       touch check; workflow_dispatch and the rest are refused; a read that fails or is cut could not conclude; one API call
 #   [F] files: deny (also the config itself, so a PR cannot turn admin bypass on; the sensitive allowlist whatever the globs),
 #       brief, rename source, case, symlink,
 #       submodule, a count that does not add up, a truncated tree
@@ -44,10 +48,8 @@
 #   [T] the kit baton through baton.py: check, rehearse = dry run, sign and run = one merge, a deny PR cannot be signed, a
 #       second run is refused, a merged PR read back as open is rc 5, an escape from batons/ is refused; a 502 on a merge that
 #       landed is run ok, and undo advises no revert for a merge at the signed head
-#   [W] a delegation window through the kit baton: a live window of the session's brain that names kit:merge-pr is an approval
-#       with no row for the changes a row may declare (a workflow, a baton the PR modifies), with no count; refused, FAIL touches
-#       and nothing merged: no window, one not naming kit:merge-pr, of another session, expired, ended before the run, a
-#       subagent's call, a sandbox, a baton file the PR adds or moves in, a change of the floor
+#   [W] a live window of the session's brain that names kit:merge-pr merges nothing: `touches` answers word for word as with no
+#       window, with no plan line and under a row that marks the change (signs again)
 #   [D] the code digest: the files it hashes and, after each, every *.py of the package <name>_parts beside it, in path order
 # =============================================================================
 set -uo pipefail
@@ -189,6 +191,122 @@ fam_checks() {
   d=$(mkfx external-ci=exit); guard "$PL" "$d" "${STD[@]}"
   eq "$RC" 2 "[K] an external CI adapter that calls sys.exit(0): rc 2, never green"
   eq "$(loglines "$d")" 1 "[K] …and the run is still logged"
+}
+
+fam_run_base() {
+  PL=$1; local d e
+  # passes <label> <mutations...> / nobase <label> <words the line says> <mutations...> — `unit` is the required check
+  passes() { local l=$1; shift; d=$(mkfx required=unit "$@"); guard "$PL" "$d" "${STD[@]}"; eq "$RC/$(nfail)" 0/0 "[N] $l: rc 0"; }
+  nobase() { local l=$1 w=$2; shift 2; alone "[N] $l" run-base required=unit "$@"; has "$(grep 'FAIL  run-base:' <<<"$OUT")" "$w" "[N] …the line says: $w"; }
+
+  # the hole: the only green run of the required check judged another pull request's base
+  nobase "the required check is green only through a run of another branch" "test/unit (its run is another branch's" run-from=branch:other
+  has "$OUT" "push a new commit to this branch" "[N] …and what to do"
+  nobase "…through a run of a fork's branch of the same name" "another branch's" run-from=repo:evil/app
+  nobase "…through a run whose repository is gone" "another branch's" run-from=repo:null
+  nobase "another open PR of the branch targets wide" "#8, of the same branch, targets wide: close it if it is open, and a minute later push a new commit" branch-pr=number:8,base:wide
+  nobase "…it was closed before the run, at this very commit" "#8, of the same branch, targets wide" branch-pr=number:8,base:wide,closed:2026-10-15T00:00:00Z
+  nobase "…it was closed after the run, at another commit" "#8, of" "branch-pr=number:8,base:wide,closed:2026-10-16T09:00:00Z,head:$H2"
+  nobase "…it was closed within a minute before the run, at another commit" "#8, of" "branch-pr=number:8,base:wide,closed:2026-10-16T07:59:30Z,head:$H2"
+  nobase "…it targets main again since the run" "#8, of the same branch, had another base then" branch-pr=number:8,moved:2026-10-16T09:00:00Z,closed:2026-10-16T09:30:00Z
+  nobase "…it is on the second page after a PR into main" "#9, of the same branch, targets wide" branch-pr=number:8 branch-pr=number:9,base:wide
+  nobase "this PR's own base changed after the run" "this PR's base changed after it" branch-pr=number:7,moved:2026-10-16T09:00:00Z
+  nobase "…within a minute before it (a run is created after its event)" "this PR's base changed" branch-pr=number:7,moved:2026-10-16T07:59:01Z
+  # re-run at 12:00 (started_at), its workflow run created at 08:00: still the run of the old base
+  nobase "…and the old run re-run after the change" "this PR's base changed" rerun-late branch-pr=number:7,moved:2026-10-16T11:00:00Z
+  nobase "a run with no readable creation time" "no readable creation time" run-from=created:null
+  # a newer green run that is not this PR's never hides its own red or pending one, whether the check is required or not
+  for e in branch:other event:push event:workflow_dispatch; do
+    nobase "a newer run ($e) hides this PR's red run" "its own, which is not green (failure): wait for its own or re-run it" unit-first=failure other-run=$e
+    alone "[N] …the check is not required ($e)" run-base required=lint unit-first=failure other-run=$e
+    alone "[N] …no check is required ($e)" run-base unit-first=failure other-run=$e
+  done
+  nobase "…hides its pending run" "not green (pending)" unit-first=pending other-run=event:push
+  alone "[N] …another PR of the same branch into wide, the check not required" run-base required=lint other-run=event:pull_request branch-pr=number:8,base:wide
+  # a run `checks` lets pass in another way: red as --accept says, or neutral
+  d=(required=lint unit-first=failure other-run=branch:other,concl:failure "failed=230:Upload coverage")
+  alone "[N] a newer accepted red run of another branch hides this PR's real red" run-base "${d[@]}" "failed=201:Run tests" -- --accept 'unit:Upload coverage'
+  alone "[N] …hides its pending run" run-base required=lint unit-first=pending other-run=event:push,concl:failure "failed=230:Upload coverage" -- --accept 'unit:Upload coverage'
+  alone "[N] …this PR's own accepted red run of another base" run-base required=lint unit-first=failure "failed=201:Upload coverage" \
+    branch-pr=number:7,moved:2026-10-16T08:30:00Z -- --accept 'unit:Upload coverage'
+  alone "[N] …a newer neutral run" run-base required=lint unit-first=failure other-run=branch:other,concl:neutral
+  d=$(mkfx "${d[@]}" "failed=201:Upload coverage"); guard "$PL" "$d" "${STD[@]}" --accept 'unit:Upload coverage'
+  eq "$RC" 0 "[N] …this PR's own run red on the accepted step too: rc 0"
+  d=$(mkfx required=lint unit-first=failure other-run=event:push "failed=201:Upload coverage"); guard "$PL" "$d" "${STD[@]}" --accept 'unit:Upload coverage'
+  eq "$RC" 0 "[N] …and behind a newer green push run: rc 0"
+  # what `required` and the one-green floor ask of the newest run, they ask of this PR's own
+  for e in branch:other event:push event:workflow_dispatch; do
+    alone "[N] a required check, its own run red on the accepted step, behind a newer green run ($e)" run-base required=unit unit-first=failure \
+      other-run=$e "failed=201:Upload coverage" -- --accept 'unit:Upload coverage'
+    alone "[N] …the only check, none required ($e)" run-base "red-only=Upload coverage" other-run=$e -- --accept 'unit:Upload coverage'
+  done
+  for e in event:workflow_dispatch event:pull_request,branch:other; do
+    alone "[N] none required, its own runs red on the accepted step, the one green run not this PR's ($e)" run-base \
+      "red-only=Upload coverage" extra=$e -- --accept 'unit:Upload coverage'
+  done
+  passes "a neutral run of its own behind a newer push run, not required" required=lint unit-first=neutral other-run=event:push
+  d=$(mkfx required=unit empty-checks extra=event:dynamic); guard "$PL" "$d" "${STD[@]}"
+  eq "$RC" 1 "[N] a required check with no run yet, a GitHub-managed run green: rc 1"
+  has "$OUT" "FAIL  required: 1 required check(s); not green: unit (no check run)" "[N] …the missing check is what is named"
+  hasnt "$OUT" "merge.required_checks names none" "[N] …and no word that none is required"
+  passes "a check that is not required, by a run that is not this PR's, is not relied on" extra=event:workflow_dispatch extra=event:pull_request,branch:other
+  d=$(mkfx extra=event:dynamic); guard "$PL" "$d" "${STD[@]}"
+  eq "$RC" 0 "[N] …with no required check too, this PR's own runs green (a GitHub-managed run on the head): rc 0"
+  for e in branch:other event:workflow_dispatch; do
+    alone "[N] with no required check, no green run is this PR's ($e)" run-base run-from=$e
+    has "$OUT" "no green check run is this PR's" "[N] …named"
+  done
+
+  # every small set of runs (own, another branch's, push, dispatch; each conclusion; required or not; --accept or not)
+  OUT=$(python3 -I -B "$HERE/fixtures/run_base_all.py" "$PL/gates" 2>&1)
+  eq "$OUT" "24128 sets, 1426 accepted, 0 only through another's run, 0 refused though its own runs pass" "[N] every set: what passes, passes by this PR's own runs"
+
+  # an ordinary pull request
+  passes "a PR whose runs are all its own"
+  eq "$(grep -c '^\["api", "graphql"' "$d/gh.log")" 1 "[N] …at the price of one API call"
+  passes "the branch was used before by a closed PR into main" branch-pr=number:8,closed:2026-10-15T00:00:00Z
+  passes "…and by one into another base, closed long before at another commit" "branch-pr=number:8,base:release,closed:2026-10-15T00:00:00Z,head:$H2"
+  passes "a fork's PR from a branch of the same name into another base" branch-pr=number:8,base:wide,repo:evil/app
+  passes "this PR's base changed (a stacked PR) and the checks ran over a minute later" branch-pr=number:7,moved:2026-10-16T07:58:00Z
+  passes "a newer run of another branch, this branch's own run green" other-run=branch:other
+  passes "a re-run of the PR's own run" rerun-late
+  for e in pull_request_review pull_request_review_comment pull_request_target; do
+    passes "the newest run is of the event $e, on this branch" other-run=event:$e
+    nobase "…of $e while another PR of the branch targets wide" "#8, of" other-run=event:$e branch-pr=number:8,base:wide
+  done
+
+  # runs that are no pull request's
+  passes "a newer dispatch of the same workflow, this PR's own run green" other-run=event:workflow_dispatch
+  passes "a push run counts" run-from=event:push,branch:other
+  has "$OUT" "note: test/unit judged no base (a push run)" "[N] …and the guard says it judged no base"
+  passes "a check of another app counts" no-run=jenkins
+  has "$OUT" "note: unit judged no base (not a workflow run of GitHub Actions)" "[N] …with the note"
+  for e in "" 'run={"id": 1, "path": "ci.yml", "status": "completed", "conclusion": "success"}' 'run="https://ci.invalid/1"'; do
+    d=$(mkfx required=ext "external-ci=$e"); guard "$PL" "$d" "${STD[@]}"
+    eq "$RC" 0 "[N] an external adapter's required check counts, its item with ${e:-no run}: rc 0"
+    has "$OUT" "note: ext judged no base" "[N] …with the note"
+  done
+  nobase "a GitHub Actions check whose workflow run cannot be found" "event is unknown" no-run=github-actions
+  for e in workflow_dispatch schedule issue_comment; do
+    nobase "a run of $e" "its run's event is $e, which can judge anything: run it on pull_request" run-from=event:$e
+  done
+  # a touch check: green or red, judged by its base only (required=signing-rules by the mutation touch)
+  alone "[N] a touch check green on push" run-base touch run-from=event:push
+  has "$OUT" "a touch check reads its base" "[N] …naming why"
+  d=$(mkfx touch sr-push); guard "$PL" "$d" "${STD[@]}"; eq "$RC" 0 "[N] …a push run newer than the PR's own green one: rc 0"
+  alone "[N] a touch check green by another PR's base" run-base touch branch-pr=number:8,base:wide
+  d=$(mkfx touch sr-red=baton:batons/q.sh:-:none branch-pr=number:8,base:wide); guard "$PL" "$d" "${STD[@]}"
+  eq "$RC" 1 "[N] a red touch check of another PR's base: rc 1"
+  has "$(grep 'FAIL  run-base:' <<<"$OUT")" "signing-rules (its run may have judged another base: #8" "[N] …its findings are not taken as this base's"
+
+  # a read that fails, lacks a field or lacks this PR is no pass
+  for e in fail-path=graphql "graphql={}" 'graphql={"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' \
+    'graphql={"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":7,"headRepository":{"nameWithOwner":"acme/app"}}]}}}}' \
+    'graphql={"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":true},"nodes":[{"number":7,"baseRefName":"main","headRefOid":"'"$H"'","closedAt":null,"headRepository":{"nameWithOwner":"acme/app"},"timelineItems":{"nodes":[]}}]}}}}'; do
+    d=$(mkfx required=unit "$e"); guard "$PL" "$d" "${STD[@]}" --merge
+    eq "$RC/$(merges "$d")" 2/0 "[N] ${e:0:60}: rc 2, nothing merged"
+    has "$OUT" "??    run-base: the pull requests of the head branch cannot be read" "[N] …could not conclude, named"
+  done
 }
 
 fam_files() {
@@ -534,7 +652,7 @@ for l in open(sys.argv[1]): d = json.loads(l); assert {"time", "repo", "pr", "he
   eq "$RC" 1 "[M] a later merge run of the same head, refused: rc 1"
   guard "$PL" "$d" --repo acme/app --pr 7 --head "$H" --status
   eq "$OUT" "pending head $H" "[M] …--status still says pending (a later refused run does not clear it)"
-  d=$(mkfx); python3 -B "$HERE/fixtures/merge_fx.py" "$d/fx2.json" --skill "$SKILL" base-other
+  d=$(mkfx); python3 -B "$HERE/fixtures/merge_fx.py" "$d/fx2.json" --skill "$SKILL" base-other branch-pr=number:7,base:main   # retargeted once run-base was read
   OUT=$(cd "$d" && cenv XDG_STATE_HOME="$d/state" FAKE_GH_FX="$d/fx.json" FAKE_GH_FX2="$d/fx2.json" FAKE_GH_SWAP_AT=1 \
         FAKE_GH_LOG="$d/gh.log" FAKE_GH_STATE="$d/merged.json" python3 -B "$PL/gates/merge_guard.py" "${STD[@]}" --merge 2>&1); RC=$?
   eq "$RC:$(merges "$d")" "1:0" "[M] the PR retargeted to another branch after the check: rc 1, no pr merge call"
@@ -1396,6 +1514,37 @@ fam_touches_plan() {
   qno "a finding of an unknown kind" "magic acme/app:src/data.txt (a finding of risk-tier): of no kind a row declares" \
     touch-name=risk-tier sr-red2=magic:src/data.txt:-:- "$(q O)"
   qno "another object of a declared other path" "not a touch of row O" touch-name=risk-tier "sr-red2=other:clusters/prod:apps/Deployment shop/api:-" "$(q O)"
+  # v3: v2's four strings, covered as they are, and one of the gate's words as the fifth; any other line refuses the whole block
+  qok "other findings of a v3 block, each with its word" touch-name=risk-tier \
+    "sr-red3=other:src/data.txt:-:-:money;other:clusters/prod:apps/Deployment shop/web:-:tree;rbac:clusters/prod:Role/shop/maker:-:access;other:src/data.txt:-:-:money" "$(q O)"
+  hasline "$OUT" "touch-words: needs the owner: access ×1, money ×2; could not judge: tree ×1" "[T7] …the words counted, in the gate's order"
+  qno "an owner-merge finding of a v3 block, declared" "owner-merge acme/app:src/data.txt (a finding of risk-tier): the check could not judge it" \
+    touch-name=risk-tier sr-red3=owner-merge:src/data.txt:-:-:secret "$(q O)"
+  f=""; for w in secret access network exposure policy data flux money sandbox check-config code platform render kind tree; do f="$f;other:src/data.txt:-:-:$w"; done
+  qok "a v3 block with every word the gate can write" touch-name=risk-tier "sr-red3=${f#;}" "$(q O)"
+  hasline "$OUT" "touch-words: needs the owner: secret ×1, access ×1, network ×1, exposure ×1, policy ×1, data ×1, flux ×1, money ×1, sandbox ×1, check-config ×1, code ×1, platform ×1; could not judge: render ×1, kind ×1, tree ×1" \
+    "[T7] …each counted"
+  for w in scary Secret "secret " "needs the owner" "" none; do
+    qno "a v3 block whose last word is '$w'" "red, and a line of its block is not [kind, path, object, stops, word]" \
+      touch-name=risk-tier "sr-red3=other:src/data.txt:-:-:money;other:src/data.txt:-:-:$w" "$(q O)"
+    hasline "$OUT" "touch-words: trust-touches v3 refused: a line of its block is not [kind, path, object, stops, word]" "[T7] …said on the words' line, with no count"
+  done
+  qno "a v3 block with a line of four strings" "a line of its block is not [kind, path, object, stops, word]" touch-name=risk-tier sr-red3=other:src/data.txt:-:- "$(q O)"
+  qno "a v3 block with a line of six strings" "a line of its block is not [kind, path, object, stops, word]" touch-name=risk-tier sr-red3=other:src/data.txt:-:-:money:money "$(q O)"
+  qno "a v2 block with a fifth string" "a line of its block is not [kind, path, object, stops]" touch-name=risk-tier sr-red2=other:src/data.txt:-:-:money "$(q O)"
+  hasnt "$OUT" "touch-words" "[T7] …no words' line for a v2 block"
+  qno "a v3 block cut after its first line" "or no \`end\` line" touch-name=risk-tier sr-red3-cut= "$(q O)"
+  has "$OUT" "touch-words: trust-touches v3 refused: its block has no" "[T7] …said on the words' line"
+  for f in file=.github/workflows/risk-tier.yml rename=.github/workflows/risk-tier.yml:docs/old.yml file=gates/RT.py; do
+    qno "a v3 block of a PR that changes the check's own input ($f)" "the floor" touch-name=risk-tier touch-path=gates/rt.py "$f" sr-red3=other:src/data.txt:-:-:tree "$(q O)"
+    has "$OUT" "touch-words: trust-touches v3 refused: this PR changes $(case "$f" in *RT.py) echo gates/rt.py ;; *) echo .github/workflows/risk-tier.yml ;; esac), which risk-tier runs from" \
+      "[T7] …its words are not the gate's: said, none counted"
+    hasnt "$OUT" "could not judge: tree" "[T7] …the forged word is not shown"
+  done
+  for f in risk-tier:og og:risk-tier; do
+    qok "two touch checks of one workflow ($f), a PR that changes an input of one, no deny glob on it: covered as v2 is" touch-name=risk-tier "touch-two=$f" file=gates/og.py sr-red3=other:src/data.txt:-:-:tree "$(q O)"
+    has "$OUT" "touch-words: trust-touches v3 refused: this PR changes gates/og.py, which " "[T7] …the run's words are refused, whichever check comes first"
+  done
   # test <dir>/: every test-data file under it
   qok "test tests/fixtures/ and test src/tests/one.pin" file=tests/fixtures/a.pin file=tests/fixtures/sub/b.pin file=src/tests/one.pin "$(q T)"
   qno "test data outside the declared directory" "test acme/app:tests/fixtures-x/c.pin (a denied path): not a touch of row T" file=tests/fixtures-x/c.pin "$(q T)"
@@ -1586,7 +1735,7 @@ fam_digest() {
   d=$(fresh); m="$d/dig.py"; k="$d/dig_parts"; printf 'X = 1\n' > "$m"
   old=("$PL/gates/merge_guard.py")
   for n in __init__ app/__init__ app/back_merge app/behind_lane app/bootstrap app/cli app/image_lane app/pending app/plan_touch \
-           app/pr_reads app/tally domain/__init__ domain/approval domain/ci_runs domain/constants domain/shapes; do
+           app/pr_reads app/run_base app/tally domain/__init__ domain/approval domain/ci_runs domain/constants domain/shapes; do
     old+=("$PL/gates/merge_guard_parts/$n.py")
   done
   old+=("$PL/gates/gate_common.py" "$PL/scripts/sdlc_config.py" "$PL/gates/backends/__init__.py" "$PL/scripts/current_state.py" "$m")
@@ -1601,37 +1750,15 @@ fam_digest() {
   ne "$(dig "$m")" "$before" "[D] one byte more in a file of the package: another digest"
 }
 
-# wraw <case dir> <baton args...> — baton.py of the installed copy WS from the case directory as session WSID (plus WENV), the fake gh
-WS=""; WB=""; WSID=s-main; WENV=(); WCD=""; WST=""
+# wbtc <case dir> <baton args...> — a call that must be refused: baton.py of the installed copy WS from the case directory as session
+# s-main, through capped, the main session having typed it alone in a Bash call (the plugin's hook sees it first); OUT, RC
+WS=""; WB=""
 wraw() {
   local d=$1; shift
-  cd "${WCD:-$d}" && cenv XDG_STATE_HOME="${WST:-$d/state}" CLAUDE_CODE_SESSION_ID="$WSID" FAKE_GH_FX="$d/fx.json" FAKE_GH_LOG="$d/gh.log" \
-    FAKE_GH_STATE="$d/merged.json" MERGE_GUARD_RETRY_WAIT_S=0 ${WENV[@]+"${WENV[@]}"} python3 -B "$WS/scripts/baton.py" "$@"
+  cd "$d" && cenv XDG_STATE_HOME="$d/state" CLAUDE_CODE_SESSION_ID=s-main FAKE_GH_FX="$d/fx.json" FAKE_GH_LOG="$d/gh.log" \
+    FAKE_GH_STATE="$d/merged.json" MERGE_GUARD_RETRY_WAIT_S=0 python3 -B "$WS/scripts/baton.py" "$@"
 }
-# wbt <case dir> <baton args...> — wraw for a call the main session typed alone in a Bash call: the plugin's hook sees it first
-# (BATON_ASK_AGENT=<id>: as a subagent's call); OUT, RC. wbtc: for a call that must be refused, through capped. WCD and WST,
-# when set: the directory the call runs from and its state (the approval world's), not the case directory's
-wbt() { typed "$WS" "${WCD:-$1}" "${WST:-$1/state}" "$WSID" "${@:2}"; OUT=$(wraw "$@" 2>&1); RC=$?; }
-wbtc() { typed "$WS" "${WCD:-$1}" "${WST:-$1/state}" "$WSID" "${@:2}"; OUT=$(capped wraw "$@" 2>&1); RC=$?; }
-# wno <label> <the window's lowers> <reason> <mutations...> — go kit:merge-pr refused: rc 1, FAIL touches with the reason, no merge call
-wno() {
-  local label=$1 lowers=$2 why=$3 d; shift 3
-  d=$(mkfx touch "$@"); baton_set_mode "$d/state" auto; window_says "$WB" s-main "$lowers"
-  wbtc "$d" go "${KW[@]}"
-  eq "$RC" 1 "[W] $label: rc 1"
-  has "$OUT" "  FAIL  touches: " "[W] …FAIL touches"
-  has "$OUT" "$why" "[W] …the reason named: $why"
-  eq "$(merges "$d")" 0 "[W] …no pr merge call"
-}
-# wrow <label> <rc/merges> <line> <mutations...> — go kit:merge-pr under the live window from the case directory (no approval
-# there), W's plans served: the rc and the merge calls, and the line in the output
-wrow() {
-  local label=$1 want=$2 line=$3 d; shift 3
-  d=$(mkfx touch="$W" "$@"); baton_set_mode "$d/state" auto; window_says "$WB" s-main kit:merge-pr
-  wbtc "$d" go "${KW[@]}"
-  eq "$RC/$(merges "$d")" "$want" "[W] $label: rc/merge calls $want"
-  has "$OUT" "$line" "[W] …named: $line"
-}
+wbtc() { typed "$WS" "$1" "$1/state" s-main "${@:2}"; OUT=$(capped wraw "$@" 2>&1); RC=$?; }
 cbrain() {  # cbrain <claude dir> <sdlc copy> — the registry naming the copy and a brain beside it at <claude dir>/brain (window_brain writes it)
   python3 - "$1/plugins/installed_plugins.json" "$2" "$1/brain" <<'PY'
 import json, sys
@@ -1642,122 +1769,26 @@ PY
 }
 
 fam_window() {  # [W] the window is the brain's answer, an input: window_says (tests/fixtures/baton-owner.sh) writes it
-  local C d seal KW wf=.github/workflows/x.yml PL TS W C1 TA
+  local C d KW W a PL TS C1 f=.github/workflows/s.yml
   KW=(kit:merge-pr --repo acme/app --pr 7 --head "$H" --brief brief.txt --allow '**')
   C="$(fresh)/claude"; WS="$C/plugins/cache/vibemaestro/vibemaestro-sdlc/1.0.0"; mkdir -p "$(dirname "$WS")"; mk_plugin_copy "$WS"
   cbrain "$C" "$WS"; WB="$C/brain"; window_brain "$WB"   # the registry, the brain in it one that answers windows
-  # covered: what a row may declare, with no plan line
-  d=$(mkfx touch file=$wf); baton_set_mode "$d/state" auto; window_says "$WB" s-main "owner-acts kit:merge-pr"
-  wbt "$d" rehearse "${KW[@]}"
-  eq "$RC" 0 "[W] a PR changing the denied $wf, no plan line, a live window naming kit:merge-pr: rehearse rc 0"
-  has "$OUT" "  ok    touches: 1 trust-layer change(s), each one a row may declare, under window W1 (no plan row)" "[W] …ok touches names the window"
-  has "$OUT" " touches:window-W1" "[W] …the plan line says touches:window-<id>"
-  wbt "$d" go "${KW[@]}"
-  eq "$RC/$(merges "$d")" "0/1" "[W] go kit:merge-pr: rc 0, one pr merge call"
-  has "$(tail -n 1 "$d/state/vibemaestro/merge-log.jsonl")" "\"result\": \"merged\"" "[W] …the merge log's last line is the merge"
-  has "$(tail -n 1 "$d/state/vibemaestro/merge-log.jsonl")" "\"touches\": {\"covered\": [[\"workflow\", \"acme/app\", \"$wf\", null, null]], \"window\": \"W1\"}" \
-     "[W] …and names the window and the change it covered"
-  eq "$(grep -c "	touches	" "$d/state/vibemaestro/baton/log.tsv")" 0 "[W] …no use is taken: a window has no row and no count"
-  d=$(mkfx touch baton-head=batons/q.sh:none baton-base=batons/q.sh:none); baton_set_mode "$d/state" auto; wbt "$d" go "${KW[@]}"
-  eq "$RC/$(merges "$d")" "0/1" "[W] a PR that modifies the denied baton batons/q.sh, its Stops as its base's, under the same window: rc 0, merged"
-  has "$(tail -n 1 "$d/state/vibemaestro/merge-log.jsonl")" "\"touches\": {\"covered\": [[\"baton\", \"acme/app\", \"batons/q.sh\", null, \"none\"]], \"window\": \"W1\"}" \
-     "[W] …the merge log line names the baton and its Stops under W1"
-  # refused: each call the window does not reach, and each change it never covers
-  wno "no window (control: as before)" "" "the body has 0 plan-row line(s)" file=$wf
-  hasnt "$OUT" "window" "[W] …and nothing says window"
-  wno "a window that does not name kit:merge-pr" "owner-acts publish" "window: W1 does not lower kit:merge-pr" file=$wf
-  WSID=s-other; wno "a window another session pinned" kit:merge-pr "window: W1 was pinned by another session" file=$wf; WSID=s-main
-  d=$(mkfx touch file=$wf); baton_set_mode "$d/state" auto; window_says "$WB" s-main kit:merge-pr -7200 -3600; wbtc "$d" go "${KW[@]}"
-  eq "$RC/$(merges "$d")" "1/0" "[W] a window past its expiry: rc 1, nothing merged"
-  has "$OUT" "window: W1 is not in force now" "[W] …named"
-  export BATON_ASK_AGENT=agent-1
-  wno "a subagent's call (the hook input names it)" kit:merge-pr "window: the main session did not type this very call itself" file=$wf
-  unset BATON_ASK_AGENT
-  WENV=(VIBEMAESTRO_ROLE=worker); wno "a sandbox session" kit:merge-pr "the body has 0 plan-row line(s)" file=$wf; WENV=()
-  hasnt "$OUT" "window" "[W] …no window is read there"
-  wno "a baton file the PR adds" kit:merge-pr "window W1: baton acme/app:batons/new.sh Stops: none (a denied path): a baton file this PR adds, never covered by a window" \
-    baton-add=batons/new.sh:none
-  wno "the same beside a change the window covers" kit:merge-pr "a baton file this PR adds, never covered by a window" file=$wf baton-add=batons/new.sh:none
-  wno "a file moved into the baton directory" kit:merge-pr "a baton file this PR adds, never covered by a window" rename=src/old.sh:batons/moved.sh
-  wno "a change of the merge config (the floor)" kit:merge-pr "never covered by a window" file=.vibemaestro/sdlc.json
-  wno "a boundary finding" kit:merge-pr "window W1: boundary acme/app:clusters/prod apps/Deployment shop/web privileged (a finding of risk-tier): a boundary touch, covered only by a row that names it, never by a window" \
-    touch-name=risk-tier "sr-red2=boundary:clusters/prod:apps/Deployment shop/web privileged:-"
-  wno "an unjudged finding" kit:merge-pr "unjudged acme/app:clusters/prod ConfigMap shop/x (a finding of risk-tier): an unjudged touch, covered only by a row that names it, never by a window" \
-    touch-name=risk-tier "sr-red2=unjudged:clusters/prod:ConfigMap shop/x:-"
-  wno "a baton whose Stops change, no sign-again word dropped" kit:merge-pr \
-    "window W1: baton acme/app:batons/q.sh Stops: owner-acts (a denied path): its Stops change (its base's: secrets), never covered by a window" \
-    baton-head=batons/q.sh:owner-acts baton-base=batons/q.sh:secrets
-  wno "a baton that gains its first Stops line" kit:merge-pr "its Stops change (its base's: no Stops line), never covered by a window" baton-head=batons/q.sh:none
-  d=$(mkfx touch file=$wf); baton_set_mode "$d/state" manual; window_says "$WB" s-main kit:merge-pr; wbtc "$d" go "${KW[@]}"
-  eq "$RC/$(merges "$d")" "1/0" "[W] the same window in mode manual: rc 1, nothing merged"
-  has "$OUT" "window: the mode is not auto: a window lowers nothing" "[W] …named"
-  # the row the PR names, in an approval in force, marks the change (signs again): the window does not undo the owner's mark
-  PL=$WS; TS=$(fresh)/state; tplan; tapprove "$W" "*" 86400 acme/app "$C1" kb/plans/q.md
-  d=$(mkfx touch="$W" file=.github/workflows/s.yml "$(q S)"); baton_set_mode "$TS" auto; window_says "$WB" s-main kit:merge-pr
-  WCD=$W; WST=$TS; wbtc "$d" go kit:merge-pr --repo acme/app --pr 7 --head "$H" --brief "$d/brief.txt" --allow '**'; WCD=""; WST=""
-  eq "$RC/$(merges "$d")" "1/0" "[W] a change the named row of an approval marks (signs again), a live window: rc 1, nothing merged"
-  has "$OUT" "window W1: workflow acme/app:.github/workflows/s.yml: row S marks it (signs again): the owner merges it" "[W] …the window line names the mark"
-  # the mark is the plan's, not the approval's: typed from a directory the approval was not signed from, it still holds
-  d=$(mkfx touch="$W" file=.github/workflows/s.yml "$(q S)"); window_says "$WB" s-main kit:merge-pr
-  WCD=$(fresh); WST=$TS; wbtc "$d" go kit:merge-pr --repo acme/app --pr 7 --head "$H" --brief "$d/brief.txt" --allow '**'; WCD=""; WST=""
-  eq "$RC/$(merges "$d")" "1/0" "[W] the same call typed from another directory than the approval's: rc 1, nothing merged"
-  has "$OUT" "window W1: workflow acme/app:.github/workflows/s.yml: row S marks it (signs again): the owner merges it" "[W] …the mark named"
-  wrow "two plan lines, one of a row that marks the change" 1/0 \
-    "window W1: workflow acme/app:.github/workflows/s.yml: row S marks it (signs again): the owner merges it" \
-    file=.github/workflows/s.yml "body=plan: kb/plans/q.md#L|plan: kb/plans/q.md#S"
-  # PR heads built as inputs, not a break: row L marked at the head only, and its cell one that does not parse
-  git_ -C "$W" checkout -q -b wm main; sed -i 's/^| L | l | workflow .github\/workflows\/l.yml |/| L | l | workflow .github\/workflows\/l.yml (signs again) |/' "$W/kb/plans/q.md"   # input, not a break
-  git_ -C "$W" commit -q -am "row L marked at the head"
-  git_ -C "$W" checkout -q -b wz main; sed -i 's/^| L | l | workflow /| L | l | gadget /' "$W/kb/plans/q.md"   # input, not a break
-  git_ -C "$W" commit -q -am "row L's cell does not parse"
-  git_ -C "$W" checkout -q main
-  has "$(git_ -C "$W" show wm:kb/plans/q.md)" "| L | l | workflow .github/workflows/l.yml (signs again) | — |" "[W] fixture: row L marked at the head wm"
-  has "$(git_ -C "$W" show wz:kb/plans/q.md)" "| L | l | gadget .github/workflows/l.yml | — |" "[W] fixture: row L's cell at the head wz"
-  wrow "a mark the named row has at the PR's head only" 1/0 \
-    "window W1: workflow acme/app:.github/workflows/l.yml: row L marks it (signs again): the owner merges it" touch-head=wm file=.github/workflows/l.yml "$(q L)"
-  wrow "a named row whose Trust touches cell does not parse at the PR's head" 1/0 \
-    "window W1: workflow acme/app:.github/workflows/l.yml: row L has a Trust touches cell that does not parse: the owner merges it" \
-    touch-head=wz file=.github/workflows/l.yml "$(q L)"
-  # the mark holds its repository and path, not one exact touch: another object, a deleted baton, other Stops, a file under it
-  whead() {   # whead <branch> <row L's Trust touches cell> — a PR head of the plan, built as an input, not a break
-    git_ -C "$W" checkout -q -b "$1" main; sed -i "s#^| L | l | workflow .github/workflows/l.yml |#| L | l | $2 |#" "$W/kb/plans/q.md"   # input, not a break
-    git_ -C "$W" commit -q -am "$1"; git_ -C "$W" checkout -q main
-    has "$(git_ -C "$W" show "$1":kb/plans/q.md)" "| L | l | $2 | — |" "[W] fixture: row L's cell at the head $1"
+  PL=$WS; TS=$(fresh)/state; tplan
+  # wsame <label> <mutations...> — go kit:merge-pr with no window, then under one naming it: both refused, the same touches lines
+  wsame() {
+    local label=$1; shift; a=""
+    for w in "" "owner-acts kit:merge-pr"; do
+      d=$(mkfx touch="$W" file=$f "$@"); baton_set_mode "$d/state" auto; window_says "$WB" s-main "$w"; wbtc "$d" go "${KW[@]}"
+      eq "$RC/$(merges "$d")" "1/0" "[W] $label, the window lowering '$w': rc 1, nothing merged"
+      [ -n "$a" ] || { a=$(grep -A3 "  FAIL  touches: " <<<"$OUT"); has "$a" "FAIL  touches: 1 trust-layer change(s)" "[W] …FAIL touches"; }
+    done
+    eq "$(grep -A3 "  FAIL  touches: " <<<"$OUT")" "$a" "[W] …the same FAIL touches, word for word"
   }
-  whead wo "rbac clusters/prod Role/shop/maker (signs again)"
-  whead wr "baton batons/q.sh Stops: none (signs again)"
-  whead ws "baton batons/q.sh Stops: secrets (signs again)"
-  whead wt "test tests/m/ (signs again)"
-  wrow "a marked touch that names another object on the changed path" 1/0 \
-    "window W1: rbac acme/app:clusters/prod Role/shop/admin: row L marks it (signs again): the owner merges it" \
-    touch-head=wo sr-red2=rbac:clusters/prod:Role/shop/admin:- "$(q L)"
-  wrow "a marked baton the PR deletes" 1/0 \
-    "window W1: baton acme/app:batons/q.sh Stops: removed: row L marks it (signs again): the owner merges it" \
-    touch-head=wr removed=batons/q.sh baton-base=batons/q.sh:none "$(q L)"
-  wrow "a marked baton touch with other Stops than the baton keeps" 1/0 \
-    "window W1: baton acme/app:batons/q.sh Stops: none: row L marks it (signs again): the owner merges it" \
-    touch-head=ws baton-head=batons/q.sh:none baton-base=batons/q.sh:none "$(q L)"
-  wrow "a marked directory, a file under it changed" 1/0 \
-    "window W1: test acme/app:tests/m/other.pin: row L marks it (signs again): the owner merges it" \
-    touch-head=wt file=tests/m/other.pin "$(q L)"
-  d=$(mkfx touch="$W" touch-head=wo file=.github/workflows/l.yml "$(q L)"); baton_set_mode "$d/state" auto; window_says "$WB" s-main kit:merge-pr
-  wbt "$d" go "${KW[@]}"
-  eq "$RC/$(merges "$d")" "0/1" "[W] control: a mark on another path than the change's: the window covers it, one merge"
-  d=$(mkfx touch="$W" file=.github/workflows/l.yml "$(q L)"); baton_set_mode "$d/state" auto; window_says "$WB" s-main kit:merge-pr
-  wbt "$d" go "${KW[@]}"
-  eq "$RC/$(merges "$d")" "0/1" "[W] control: a named row that does not mark the change, no approval of it here: the window covers it, one merge"
-  # ended between the signature and the run
-  d=$(mkfx touch file=$wf); baton_set_mode "$d/state" auto; window_says "$WB" s-main kit:merge-pr
-  wbt "$d" rehearse "${KW[@]}"; seal=$(seal_of); wbt "$d" sign --by coordinator-auto --seal "${seal:-none}" "${KW[@]}"
-  eq "$RC" 0 "[W] rehearse and sign --by coordinator-auto under the window: rc 0"
-  window_says "$WB" s-main ""; wbtc "$d" run "${KW[@]}"
-  eq "$RC" 3 "[W] the window ended before the run: run refused, rc 3"
-  has "$OUT" "run refused, nothing ran: the rehearse before the run failed" "[W] …by the rehearse before the run"
-  has "$OUT" "  FAIL  touches: " "[W] …whose touches fails"
-  eq "$(merges "$d")" 0 "[W] …nothing merged"
+  wsame "a PR changing the denied $f, no plan line"
+  wsame "the same, its body naming a row of a plan" "$(q S)"
 }
 
-FAMILIES="fam_window fam_conditions fam_checks fam_files fam_behind fam_clean fam_boot fam_amend fam_floor fam_image fam_options fam_merge fam_baton fam_backmerge fam_auto fam_auto_stale fam_touches fam_charter fam_digest"
+FAMILIES="fam_window fam_conditions fam_checks fam_run_base fam_files fam_behind fam_clean fam_boot fam_amend fam_floor fam_image fam_options fam_merge fam_baton fam_backmerge fam_auto fam_auto_stale fam_touches fam_charter fam_digest"
 PL0="$TMP/plugin-real"; mk_plugin_copy "$PL0"
 for f in ${ONLY:-$FAMILIES}; do echo "-- $f"; "$f" "$PL0"; done
 

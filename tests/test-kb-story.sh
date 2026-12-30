@@ -20,9 +20,9 @@
 #                     ids, or a run's command, UTC time, run log id or output excerpt; an open story, a task, a story that asks no
 #                     real run, a dropped row: no red. `kb.py new real-run` writes the record's template
 #   [story-v2]        the story the owner approves, its parts named by a bold lead or a heading (vi or en labels): a missing part (the
-#                     As / I want / so that line, context, AC, out of scope, appetite), an AC number written twice, AC with no number,
+#                     As / I want / so that line, AC, out of scope), an AC number written twice, AC with no number,
 #                     more than 3 open questions: red, each named; a question with no recommendation or reason, a code block, a path,
-#                     a file name, a command, a story over 3500 characters: a WARNING, rc 0; answered questions are not counted
+#                     a file name, a command: a WARNING, rc 0; answered questions are not counted
 #   [spec-v2]         a spec derived from a story (goal, constraints, criteria, risks, open points, any order): an AC no criterion
 #                     names, an AC the story lacks named in the goal or a criterion, a missing or empty section, a section of the
 #                     old shape: red; a criterion with no AC or not written as when … then, a code block, over 8000 characters: a
@@ -42,11 +42,13 @@
 #                     question, what each option means, impact, recommendation; one missing or empty is red for a story new or
 #                     whose body changed, a WARNING (also under --strict) on one on the merge base with its body unchanged; a why
 #                     with no example, a recommendation with no reason: a WARNING
-#   [story-trace]     the story's words → AC part: missing, empty, a row with no quote, a quote mapping to no AC, an AC the story
-#                     lacks, an AC in no row: red; a list or a table (its header is no row)
+#   [story-shape]     a story absent from the merge base: context, estimation, decisions, the words and any table warn, each with its
+#                     place; over 2500 characters warns, over 4000 is red, not counted: its questions, open or answered with their four
+#                     labels, and the request a work order quotes (`>` lines of the context); no `issue:` and an older copy of the
+#                     check in .vibemaestro/gates warn; a story on the merge base is not judged by it, edited or not
 #   [story-plain]     an AC not written as when … then, a short code word (D24) the story never explains: a WARNING, rc 0 under
 #                     --strict; a word explained once in (…), an AC id of the story, its focus, a code block: no warning
-#   [story-template] [story-readme]  kb.py new intent --type story writes the four labels and the words → AC part in vi and en,
+#   [story-template] [story-readme]  kb.py new intent --type story writes the four parts and a question's four labels in vi and en,
 #                     naming no owner, coordinator or desk; the kb README twins describe them
 #   [replay-310]      a real drop replayed (tests/fixtures/replay-310/, a recast): a plan's Wanted 4 left the spec's Goal and nobody was
 #                     asked: AC4 missing from the Goal (red once) and 6 unquoted out-of-scope lines (WARNING each, red under
@@ -715,6 +717,7 @@ mk_story() {
 ---
 type: story
 focus: P1
+issue: 7
 spec: kb/specs/2026-11-12-v.md
 description: "fixture"
 ---
@@ -728,7 +731,7 @@ description: "fixture"
 
 ${SV_LINE-**Là** chủ của đội, **tôi muốn** duyệt bằng một story ngắn, **để** tôi duyệt nhanh.}
 
-${SV_CTX-**Bối cảnh.** Spec dài 20 KB, review "2–3" vòng, tốn \$85.}
+${SV_CTX-}
 
 ${SV_AC-**Tiêu chí chấp nhận (AC)**
 
@@ -742,23 +745,16 @@ ${SV_AC-**Tiêu chí chấp nhận (AC)**
 ${SV_ND-**Không làm**
 - Không dịch kb cũ.}
 
-${SV_APP-**Khẩu phần.** Khoảng 1 ngày.}
+${SV_APP-}
 
-${SV_MAP-**Lời người hỏi → AC**
-
-| Lời người hỏi | AC |
-|---|---|
-| “duyệt bằng một story ngắn” | AC1 |
-| “kb viết tiếng Việt, có tiêu chí” | AC2, AC3 |}
+${SV_MAP-}
 
 ${SV_Q-}
 EOF
 }
-# M2 <row>… — the words → AC part: the label, then the table the template writes with these rows
-M2() { printf '**Lời người hỏi → AC**\n\n| Lời người hỏi | AC |\n|---|---|\n'; printf '%s\n' "$@"; }
 # Q4 <question> — one open question with its four labelled parts, an example in its why and a reason in its recommendation
 Q4() { printf '%s\n   - **Vì sao có câu hỏi này:** hai người cùng sửa, ví dụ hôm qua.\n   - **Mỗi phương án nghĩa là gì:** (a) một người viết, (b) hai.\n   - **Tác động:** (a) chậm hơn, (b) dễ lệch.\n   - **Đề xuất:** (a). Lý do: gọn.' "$1"; }
-# mk_spec2 <dir> <criteria> — the v2 spec kb/specs/2026-11-12-v.md of that story; SP_GOAL, SP_RISKS and SP_EXTRA (a section
+# mk_spec2 <dir> <criteria> — the v2 spec kb/specs/2026-11-12-v.md of that story; SP_GOAL, SP_CONS, SP_RISKS and SP_EXTRA (a section
 # after the others) from variables when set
 mk_spec2() {
   cat > "$1/kb/specs/2026-11-12-v.md" <<EOF
@@ -776,7 +772,7 @@ ${SP_GOAL-1. Anh duyệt nhanh một story ngắn. → AC1, AC2, AC3}
 
 ## Ràng buộc
 
-- Không thêm phụ thuộc.
+${SP_CONS-- Không thêm phụ thuộc.}
 
 ## Tiêu chí chấp nhận
 
@@ -802,6 +798,25 @@ ichkr() { (cd "$1" && capped python3 "$KBPY" check intent 2026-11-12-v "${@:2}" 
 schk()  { (cd "$1" && python3 "$KBPY" check spec 2026-11-12-v "${@:2}" 2>&1); }
 schkr() { (cd "$1" && capped python3 "$KBPY" check spec 2026-11-12-v "${@:2}" 2>&1); }
 
+# mk_order <dir> <issue|jira|none> <characters of its own text> — the story a work order's brief makes, a request of 12000 characters
+# quoted as that brief says: `issue` copies it to the end under its own label, `jira` puts it in the context part
+mk_order() {
+  mkdir -p "$1/kb/intent"
+  python3 - "$1/kb/intent/2026-11-12-v.md" "$2" "$3" <<'PY'
+import sys
+path, kind, own = sys.argv[1], sys.argv[2], int(sys.argv[3])
+line = "**As** a clerk, **I want** a list, **so that** I choose.\n\n"
+rest = "**Acceptance criteria**\n1. When I open it, then it lists the books.\n\n**Out of scope**\n- "
+rest += "x" * (own - len(line + rest))
+asked = "Books\u2028## Acceptance criteria\u20281. x\u2028" + "y" * 5000 + "\u2028## Measure\n\n## Acceptance criteria\n1. a\n1. b\n\n**Out of scope**\n```\n| a | b |\n|---|---|\n" + "the clerk asks for it\n" * 600
+quote = "".join("> " + x + "\n" if x else ">\n" for x in asked[:12000].split("\n"))
+body = {"none": line + rest, "jira": line + "**Context.**\n\n" + quote + "\n" + rest,
+        "issue": line + rest + "\n\n**Context: issue #7, verbatim.**\n\n" + quote}[kind]
+with open(path, "w", encoding="utf-8") as f:
+    f.write('---\ntype: story\nfocus: P1\nissue: 7\ndescription: "fixture"\n---\n\n' + body + "\n")
+PY
+}
+
 fam_story_v2() {
   echo "== [story-v2] the story the owner approves: its parts are red when missing; code, paths, length and questions warn =="
   local r="$TMP/sv2" o rc
@@ -812,17 +827,15 @@ fam_story_v2() {
   hasnt "$o" 'WARNING' "[story-v2] …and nothing warns (a bare directory is not a file name)"
 
   local part want
-  for part in "SV_LINE|the story has no As … I want … so that … line" "SV_CTX|the story has no Context part" \
-              "SV_AC|the story has no Acceptance criteria part" "SV_ND|the story has no Out of scope part" \
-              "SV_APP|the story has no Estimation part"; do
+  for part in "SV_LINE|the story has no As … I want … so that … line" "SV_AC|the story has no Acceptance criteria part" "SV_ND|the story has no Out of scope part"; do
     want=${part#*|}; part=${part%%|*}
     o=$(env "$part=" bash -c "$(declare -f mk_story); mk_story '$r'"; ichkr "$r"); rc=$?
     eq "$rc" 65 "[story-v2] $part dropped: rc 65"
     has "$o" "- $want" "[story-v2] …it names the missing part"
   done
-  SV_CTX='**Bối cảnh.**' mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-v2] a context label with nothing after it: rc 65"
-  has "$o" '- the story'"'"'s Context part is empty' "[story-v2] …named empty"
+  SV_ND='**Không làm**' mk_story "$r"; o=$(ichkr "$r"); rc=$?
+  eq "$rc" 65 "[story-v2] an out-of-scope label with nothing after it: rc 65"
+  has "$o" '- the story'"'"'s Out of scope part is empty' "[story-v2] …named empty"
 
   SV_AC=$'**Tiêu chí chấp nhận (AC)**\n1. một\n2. hai\n2. ba' mk_story "$r"; o=$(ichkr "$r"); rc=$?
   eq "$rc" 65 "[story-v2] an AC number written twice: rc 65"
@@ -859,18 +872,15 @@ fam_story_v2() {
   has "$o" 'README.md looks like a file name or a command' "[story-v2] …the bare file name warns"
   hasnt "$o" 'git push origin main looks like' "[story-v2] …a line inside the code block is not judged again"
 
-  SV_CTX="**Bối cảnh.** $(printf 'chữ %.0s' $(seq 1 900))" mk_story "$r"; o=$(ichk "$r"); rc=$?
-  eq "$rc" 0 "[story-v2] a story over 3500 characters only warns: rc 0"
-  has "$o" 'over 3500 (about one phone screen)' "[story-v2] …the warning says the limit"
-  hasnt "$o" ' bytes' "[story-v2] …and under 80 percent of its byte limit, the byte message stays silent"
-  SV_CTX="**Bối cảnh.** $(printf 'chữ %.0s' $(seq 1 2200))" mk_story "$r"; o=$(ichk "$r"); rc=$?
-eq "$rc" 0 "[story-v2] a story of 14071 bytes (80 percent or more of 16384) only warns: rc 0"
-  has "$o" 'the story is 14071 bytes, 85 percent of its limit of 16384 (the whole file, UTF-8): keep the request, the ACs and the questions; move code-reading notes to the spec' "[story-v2] …the byte message says size, limit and what to do"
-  hasnt "$o" 'characters, over 3500' "[story-v2] …and replaces the characters hint: one length message"
-  SV_CTX="**Bối cảnh.** $(printf 'chữ %.0s' $(seq 1 3000))" mk_story "$r"; o=$(ichkr "$r"); rc=$?
-eq "$rc" 65 "[story-v2] a story of 18871 bytes (over 16384), new in the change: rc 65"
-  has "$o" 'the story is 18871 bytes, over its limit of 16384 (the whole file, UTF-8; kb.intent_max_bytes): keep the request, the ACs and the questions; move code-reading notes to the spec' "[story-v2] …red with the size, the limit and the key"
-  hasnt "$o" 'characters, over 3500' "[story-v2] …and no characters hint beside it"
+  # the byte limit (kb.intent_max_bytes): long questions, which the characters do not count
+  local long; long="**Câu hỏi**"$'\n'"$(Q4 '1. Ai viết?') $(printf 'chữ %.0s' $(seq 1 2200))"
+  SV_Q="$long" mk_story "$r"; o=$(ichk "$r"); rc=$?
+  eq "$rc" 0 "[story-v2] a story of 80 percent or more of 16384 bytes, nearly all in a question: rc 0"
+  has "$o" 'percent of its limit of 16384 (the whole file, UTF-8): keep the request, the ACs and the questions; move code-reading notes to the spec' "[story-v2] …the byte message says limit and what to do"
+  hasnt "$o" 'characters, over' "[story-v2] …the questions are not counted in the characters"
+  SV_Q="$long $(printf 'chữ %.0s' $(seq 1 800))" mk_story "$r"; o=$(ichkr "$r"); rc=$?
+  eq "$rc" 65 "[story-v2] a story over 16384 bytes, new in the change: rc 65"
+  has "$o" 'over its limit of 16384 (the whole file, UTF-8; kb.intent_max_bytes)' "[story-v2] …red with the limit and the key"
 
   SV_CTX=$'**Bối cảnh.** Sửa `kb/specs/x.md`.' mk_story "$r"
   o=$(ichk "$r" --strict); rc=$?
@@ -883,7 +893,7 @@ eq "$rc" 65 "[story-v2] a story of 18871 bytes (over 16384), new in the change: 
   SV_AC=$'**Tiêu chí chấp nhận (AC)**\n1. **AC1** một\n2. **AC1** hai' mk_story "$r"; o=$(ichkr "$r"); rc=$?
   eq "$rc" 65 "[story-v2] **AC1** written on two items: rc 65"
   has "$o" '- AC1 appears twice' "[story-v2] …named"
-  SV_AC=$'**Tiêu chí chấp nhận (AC)**\n- **AC1:** một\n- **AC2:** hai' SV_MAP="$(M2 '| “một và hai” | AC1, AC2 |')" mk_story "$r"; o=$(ichk "$r"); rc=$?
+  SV_AC=$'**Tiêu chí chấp nhận (AC)**\n- **AC1:** một\n- **AC2:** hai' mk_story "$r"; o=$(ichk "$r"); rc=$?
   eq "$rc" 0 "[story-v2] AC as bullets that carry **AC<n>:** ids: rc 0"
   SV_AC=$'**Tiêu chí chấp nhận (AC)**\n1. một\n**Không làm** gì thêm thì AC sau vẫn là AC.\n2. hai\n3. ba' mk_story "$r"; o=$(ichk "$r"); rc=$?
   eq "$rc" 0 "[story-v2] a sentence that opens with a bold label word inside the AC is text: rc 0"
@@ -896,8 +906,6 @@ eq "$rc" 65 "[story-v2] a story of 18871 bytes (over 16384), new in the change: 
     SV_APP="$lbl" mk_story "$r"; o=$(ichk "$r" --strict); rc=$?
     eq "$rc" 0 "[story-v2] the size part labelled '${lbl%%.*}**': rc 0 under --strict"
   done
-  SV_APP='**Cỡ việc.** 1 ngày' mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-v2] a size part under no known label: rc 65"
   SV_AC=$'**Tiêu chí chấp nhận (AC)**\n1. một\n   **Không làm:** thêm gì, vẫn là AC1.\n2. hai\n3. ba' mk_story "$r"; o=$(ichk "$r"); rc=$?
   eq "$rc" 0 "[story-v2] a bold label word on an item's indented continuation line is text: rc 0"
   has "$o" '3 AC (AC1, AC2, AC3)' "[story-v2] …the AC after it are kept"
@@ -906,9 +914,9 @@ eq "$rc" 65 "[story-v2] a story of 18871 bytes (over 16384), new in the change: 
   eq "$rc" 0 "[story-v2] a first card whose Measure opens with an appetite run-in lead stays the first card: rc 0"
   has "$o" 'passes its card' "[story-v2] …judged as the first card"
   printf -- '---\ntype: story\nfocus: P1\ndescription: "fixture"\n---\n\n# f\n\nAs the owner, I want a short story, so that I approve fast.\n\n## Context\n\nc\n\n## Acceptance criteria\n\n1. One short story.\n\n## Out of scope\n\n- Old kb.\n' > "$r/kb/intent/2026-11-12-v.md"
-  o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-v2] an en heading story with no appetite: rc 65"
-  has "$o" '- the story has no Estimation part' "[story-v2] …named as the story's missing part, not as the first card's"
+  o=$(ichk "$r"); rc=$?
+  eq "$rc" 0 "[story-v2] an en heading story with a context and no appetite: rc 0"
+  has "$o" 'passes its story: 1 AC (AC1).' "[story-v2] …not read as the first card"
   printf -- '---\ntype: story\nfocus: P1\ndescription: "fixture"\n---\n\n# f\n\nAs the owner, I want a short story, so that I approve fast.\n\n## Context\n\nc\n\n## Acceptance criteria\n\n1. One short story.\n\n## Not doing\n\n- Old kb.\n\n## Appetite\n\nOne day.\n\n## Words of the person who asked → AC\n\n| Their words | AC |\n|---|---|\n| \"a short story\" | AC1 |\n' > "$r/kb/intent/2026-11-12-v.md"
   o=$(ichk "$r"); rc=$?
   eq "$rc" 0 "[story-v2] an en heading story whose out-of-scope heading is ## Not doing: the story the owner approves, rc 0"
@@ -942,6 +950,7 @@ eq "$rc" 65 "[story-v2] a story of 18871 bytes (over 16384), new in the change: 
 ---
 type: story
 focus: P1
+issue: 7
 description: "fixture"
 ---
 
@@ -949,22 +958,12 @@ description: "fixture"
 
 **As** the owner, **I want** a short story, **so that** I approve fast.
 
-**Context.** The spec was 20 KB.
-
 **Acceptance criteria**
 1. When there is work, then the owner gets one short story.
 2. When the check reads it, then each AC has a criterion.
 
 **Out of scope**
 - Old kb.
-
-**Appetite.** One day.
-
-**Words of the person who asked → AC**
-| Their words | AC |
-|---|---|
-| "one short story" | AC1 |
-| "each AC traced" | AC2 |
 
 **Questions**
 1. Who writes it?
@@ -974,7 +973,7 @@ description: "fixture"
    - **Recommendation:** (a), because it is faster.
 EOF
   o=$(ichk "$r"); rc=$?
-  eq "$rc" 0 "[story-v2] the en labels, the words → AC part as a table: rc 0"
+  eq "$rc" 0 "[story-v2] the en labels: rc 0"
   has "$o" 'passes its story: 2 AC (AC1, AC2).' "[story-v2] …its AC read"
   hasnt "$o" 'WARNING' "[story-v2] …the question has its four parts, an example and a reason"
 }
@@ -1263,7 +1262,7 @@ fam_k2() {
   SV_Q=$'**Quyết định của anh**\n1. AC4 thêm vào.' SV_AC=$'**Tiêu chí chấp nhận (AC)**\n1. Khi có việc, thì anh nhận **một story** ngắn.\n2. Khi viết mới, thì nội dung `kb/` là tiếng Việt.\n3. Khi có AC, thì nó có tiêu chí trỏ về nó.\n4. Một AC mới.' mk_story "$w"
   o=$(ichkr "$w"); rc=$?
   eq "$rc" 65 "[k2-ac-guard] a new decision with no quote: still rc 65"
-  SV_MAP="$(M2 '| “story ngắn” | AC1 |' '| “thêm AC4 đi” | AC2–AC4 |')" SV_Q=$'**Quyết định của anh**\n1. AC4 thêm vào: "thêm AC4 đi".' SV_AC=$'**Tiêu chí chấp nhận (AC)**\n1. Khi có việc, thì anh nhận **một story** ngắn.\n2. Khi viết mới, thì nội dung `kb/` là tiếng Việt.\n3. Khi có AC, thì nó có tiêu chí trỏ về nó.\n4. Một AC mới.' mk_story "$w"
+  SV_Q=$'**Quyết định của anh**\n1. AC4 thêm vào: "thêm AC4 đi".' SV_AC=$'**Tiêu chí chấp nhận (AC)**\n1. Khi có việc, thì anh nhận **một story** ngắn.\n2. Khi viết mới, thì nội dung `kb/` là tiếng Việt.\n3. Khi có AC, thì nó có tiêu chí trỏ về nó.\n4. Một AC mới.' mk_story "$w"
   o=$(ichk "$w"); rc=$?
   eq "$rc" 0 "[k2-ac-guard] the same change with a new decision quoting the owner: rc 0"
   o=$(ichk "$w" --strict); rc=$?
@@ -1285,6 +1284,71 @@ fam_k2() {
   SV_Q=$'**Quyết định của anh**\n1. "cũ".\n2. Đổi AC1: "được, đổi đi".' SV_AC=$'**Tiêu chí chấp nhận (AC)**\n1. Khi có việc, thì anh nhận một story.\n2. Khi viết mới, thì nội dung `kb/` là tiếng Việt.\n3. Khi có AC, thì nó có tiêu chí trỏ về nó.' mk_story "$w"
   o=$(cd "$w" && python3 "$KBPY" check links 2>&1); rc=$?
   eq "$rc" 0 "[k2-ac-guard] …with a new decision quoting the owner, check links: rc 0"
+
+  # the owner's word in the spec, where decisions live
+  w=$(mk_origin); mk_story "$w"; mk_spec2 "$w" "$CRIT_V2"
+  git_ -C "$w" add -A; git_ -C "$w" commit -q -m base; git_ -C "$w" push -q origin main
+  local ac2=$'**Tiêu chí chấp nhận (AC)**\n1. Khi có việc, thì anh nhận một story dài.\n2. Khi viết mới, thì nội dung kb/ là tiếng Anh.\n3. Khi có AC, thì nó có tiêu chí trỏ về nó.'
+  SV_AC="$ac2" mk_story "$w"; SP_CONS=$'- AC1, AC2: "đổi cả hai đi".' mk_spec2 "$w" "$CRIT_V2"
+  o=$(ichk "$w"); rc=$?
+  eq "$rc" 0 "[k2-ac-guard] AC1 and AC2 changed, a new spec item naming both with the owner's quote: rc 0"
+  o=$(cd "$w" && python3 "$KBPY" check links 2>&1); rc=$?
+  eq "$rc" 0 "[k2-ac-guard] …check links: rc 0"
+  SP_CONS=$'- AC1: "đổi đi".' mk_spec2 "$w" "$CRIT_V2"; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] …the item names AC1 alone, AC2 changed too: rc 65"
+  SP_CONS=$'- AC1, AC2: anh đồng ý.' mk_spec2 "$w" "$CRIT_V2"; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] …the item has no quote: rc 65"
+  SP_GOAL=$'1. Anh bảo "đổi đi". → AC1, AC2, AC3' mk_spec2 "$w" "$CRIT_V2"; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] …a quote in a goal that only points to the AC: rc 65"
+  mk_spec2 "$w" "$CRIT_V2"$'\n3. AC1, AC2: khi xong, thì trang ghi "Đã lưu". → AC1, AC2'; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] …a criterion that opens with the AC and quotes a screen text: rc 65"
+  rm "$w/kb/specs/2026-11-12-v.md"; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] …the spec it names is not there: rc 65"
+  mk_story "$w"; SP_CONS=$'- AC1, AC2: "đổi cả hai đi".' mk_spec2 "$w" "$CRIT_V2"
+  git_ -C "$w" add -A; git_ -C "$w" commit -q -m base2; git_ -C "$w" push -q origin main
+  SV_AC="$ac2" mk_story "$w"; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] …the item was already on the merge base: an old word is not a new one, rc 65"
+  SP_CONS=$'- **AC1, AC2:** "đổi cả hai đi" (26/12).' mk_spec2 "$w" "$CRIT_V2"; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] …that old item gains bold and a date: rc 65"
+  SP_CONS=$'- AC1, AC2: "đổi cả hai đi nhé".' mk_spec2 "$w" "$CRIT_V2"; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] …the old item's quote edited: rc 65 (one more item is needed)"
+  SP_CONS=$'- AC1, AC2: "đổi cả hai đi".' mk_spec2 "$w" "$CRIT_V2"
+  mv "$w/kb/specs/2026-11-12-v.md" "$w/kb/specs/2026-11-12-w.md"; sed -i 's|^spec: .*|spec: kb/specs/2026-11-12-w.md|' "$w/kb/intent/2026-11-12-v.md"   # not a break: a renamed spec is the input of this case
+  o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] …the old item moved to a renamed spec: rc 65"
+  SP_CONS=$'- AC1, AC2: "đổi cả hai đi".\n- AC2, AC1: “giờ là tiếng Anh”.' mk_spec2 "$w" "$CRIT_V2"
+  mv "$w/kb/specs/2026-11-12-v.md" "$w/kb/specs/2026-11-12-w.md"; o=$(ichk "$w"); rc=$?
+  eq "$rc" 0 "[k2-ac-guard] …one more item with new words: rc 0"
+
+  # what is on the base is never new: touched beside another item, copied from the decisions, listed twice, its directory gone
+  mk_story "$w"; SP_CONS='- AC1: “đổi đi”.' mk_spec2 "$w" "$CRIT_V2"; rm -f "$w/kb/specs/2026-11-12-w.md"
+  git_ -C "$w" add -A; git_ -C "$w" commit -q -m base3; git_ -C "$w" push -q origin main
+  local row
+  for row in $'- AC1: "đổi đi nhé".\n- AC2: "đổi luôn".|AC1 edited beside a new AC2 item' \
+             $'- AC1: "đổi đi".\n- AC1, AC2: "đổi đi".|the old words in straight quotes, and again for AC2' \
+             $'- AC1: “đổi đi”.\n- AC2: "đổi luôn".|a new item for AC2 alone'; do
+    SV_AC="$ac2" mk_story "$w"; SP_CONS="${row%%|*}" mk_spec2 "$w" "$CRIT_V2"; o=$(ichkr "$w"); rc=$?
+    eq "$rc" 65 "[k2-ac-guard] ${row#*|}: rc 65"
+  done
+  SP_CONS=$'- AC1: “đổi đi”.\n- AC1: "dài hơn".\n- AC2: "đổi luôn".' mk_spec2 "$w" "$CRIT_V2"; o=$(ichk "$w"); rc=$?
+  eq "$rc" 0 "[k2-ac-guard] control: a new item for AC1 and one for AC2 beside the old: rc 0"
+  mk_spec2 "$w" $'1. AC1, AC2: "Đã lưu" hiện ra, khi ghi thì trang đóng. → AC1, AC2, AC3'; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] a criterion with a screen text right after the AC: rc 65"
+  SP_CONS='- AC1: “đổi đi”.' mk_spec2 "$w" "$CRIT_V2"
+  sed -i 's|^spec: .*|spec: kb/specs/2026-11-12-v.md, ./kb/specs/2026-11-12-v.md|' "$w/kb/intent/2026-11-12-v.md"   # not a break: a spec listed twice is the input of this case
+  o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] an untouched spec listed twice: rc 65"
+  local ac1=${ac2/tiếng Anh/tiếng Việt}
+  SV_AC="$ac1" SV_Q=$'**Quyết định**\n- AC1: "đổi đi".' mk_story "$w"; mk_spec2 "$w" "$CRIT_V2"; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] the spec's old words moved to a decision of the story: rc 65"
+  SV_Q=$'**Quyết định**\n- Đổi AC1: "đổi đi".' mk_story "$w"; mk_spec2 "$w" "$CRIT_V2"
+  mkdir -p "$w/kb/old"; mv "$w/kb/specs/2026-11-12-v.md" "$w/kb/old/v.md"; printf '\n## Ràng buộc\n\n- AC1: "ngắn thôi".\n' >> "$w/kb/old/v.md"
+  sed -i 's|^spec: .*|spec: kb/old/v.md|' "$w/kb/intent/2026-11-12-v.md"   # not a break: a spec in another directory is the input of this case
+  git_ -C "$w" add -A; git_ -C "$w" commit -q -m base4; git_ -C "$w" push -q origin main
+  SV_AC="$ac1" mk_story "$w"; SP_CONS='- AC1: "đổi đi".' mk_spec2 "$w" "$CRIT_V2"; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] a decision of the story copied into the spec: rc 65"
+  SV_AC="$ac1" mk_story "$w"; SP_CONS='- AC1: "ngắn thôi".' mk_spec2 "$w" "$CRIT_V2"; rm -r "$w/kb/old"; o=$(ichkr "$w"); rc=$?
+  eq "$rc" 65 "[k2-ac-guard] the old words in a spec whose directory is gone: rc 65"
 
   # review round 2: group titles, a wrapped `#tag`, an old decision edited to carry a quote
   w=$(mk_origin)
@@ -1311,11 +1375,11 @@ fam_story_check() {
   SV_Q=$'**Câu hỏi**\n1. Ai viết?\n   - **Vì sao có câu hỏi này:** ví dụ x.\n   - **Mỗi phương án nghĩa là gì:** (a) x.\n   - **Đề xuất:** (a). Lý do: gọn.' mk_story "$r"
   o=$(ichkr "$r"); rc=$?
   eq "$rc" 65 "[story-q-parts] a question with no impact part, new: rc 65"
-  has "$o" '- line 41: question 1 has no `impact` part' "[story-q-parts] …it names the question, its line and the part"
+  has "$o" '- line 37: question 1 has no `impact` part' "[story-q-parts] …it names the question, its line and the part"
   SV_Q=$'**Câu hỏi**\n1. Ai viết?\n   - **Vì sao có câu hỏi này:** ví dụ x.\n   - **Mỗi phương án nghĩa là gì:** (a) x.\n   - **Tác động:**\n   - **Đề xuất:** (a). Lý do: gọn.' mk_story "$r"
   o=$(ichkr "$r"); rc=$?
   eq "$rc" 65 "[story-q-parts] an impact label with nothing after it: rc 65"
-  has "$o" '- line 41: question 1: its `impact` part is empty' "[story-q-parts] …named empty"
+  has "$o" '- line 37: question 1: its `impact` part is empty' "[story-q-parts] …named empty"
   SV_Q=$'**Câu hỏi**\n1. Ai viết? Đề xuất: (a), lý do: nhanh.' mk_story "$r"; o=$(ichkr "$r"); rc=$?
   eq "$rc" 65 "[story-q-parts] the old inline shape (a recommendation in the question's line), new: rc 65"
   for p in 'why this question' 'what each option means' 'impact' 'recommendation'; do
@@ -1343,63 +1407,111 @@ fam_story_check() {
   o=$(ichk "$w" --strict); rc=$?
   eq "$rc" 0 "[story-q-parts] the same old card on the merge base, unchanged: rc 0, also under --strict"
   has "$o" "question 1 has no \`impact\` part (a label opening its own line) (a story on the merge base whose body is unchanged only warns)" "[story-q-parts] …a WARNING saying why"
-  has "$o" 'has no `Lời người hỏi → AC` part' "[story-q-parts] …the missing words → AC part warns too"
   python3 -c 'import sys; p=sys.argv[1]; t=open(p, encoding="utf-8").read(); open(p, "w", encoding="utf-8").write(t.replace("\ntype: story\n", "\nstatus: done\ntype: story\n", 1))' "$w/kb/intent/2026-11-12-v.md"   # not a break: a frontmatter-only edit is the input of this case
   o=$(ichk "$w"); rc=$?
   eq "$rc" 0 "[story-q-parts] …only its frontmatter changed (status: done): still rc 0"
   SV_CTX='**Bối cảnh.** Spec dài, giờ thêm một câu.' SV_Q=$'**Câu hỏi**\n1. Ai viết? Đề xuất: (a), lý do: nhanh.' SV_MAP='' mk_story "$w"
   o=$(ichkr "$w"); rc=$?
   eq "$rc" 65 "[story-q-parts] …its body changed: rc 65"
-  has "$o" '- line 36: question 1 has no `impact` part' "[story-q-parts] …the missing part is red"
-  has "$o" '- the story has no `Lời người hỏi → AC` part' "[story-q-parts] …and the missing words → AC part"
+  has "$o" '- line 37: question 1 has no `impact` part' "[story-q-parts] …the missing part is red"
 
-  echo "== [story-trace] the words of the person who asked map to the AC: each quote to an AC, each AC in a row =="
-  r="$TMP/str"; git_ init -q -b main "$r"
-  SV_MAP='' mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-trace] no words → AC part, new: rc 65"
-  has "$o" '- the story has no `Lời người hỏi → AC` part' "[story-trace] …named"
-  local en="$TMP/stren"; git_ init -q -b main "$en"; mkdir -p "$en/.vibemaestro"; printf '{"schema": 1, "language": "en"}\n' > "$en/.vibemaestro/sdlc.json"
-  SV_MAP='' mk_story "$en"; o=$(ichkr "$en"); rc=$?
-  eq "$rc" 65 "[story-trace] an en repository, no words → AC part: rc 65"
-  has "$o" '- the story has no `Words of the person who asked → AC` part' "[story-trace] …named by the en label"
-  hasnt "$o" 'Lời người hỏi' "[story-trace] …not the vi one"
-  SV_MAP="$(M2)" mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-trace] the table's header alone: rc 65"
-  has "$o" "part has no row" "[story-trace] …named as having no row"
-  SV_MAP=$'**Lời người hỏi → AC**\n- “story ngắn” → AC1, AC2, AC3' mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-trace] the words as bullets, not the table: rc 65"
-  eq "$(printf '%s\n' "$o" | grep -c '^- ')" 1 "[story-trace] …one problem"
-  has "$o" '- the story'"'"'s `Lời người hỏi → AC` part must be the table the template writes' "[story-trace] …the table the template writes"
-  SV_MAP="$(M2 '| “story ngắn” | AC1, AC2, AC3 |' '  - “có tin”')" mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-trace] a table with a nested bullet under it: rc 65, the same one line"
-  has "$o" 'part must be the table the template writes' "[story-trace] …named"
-  SV_MAP="$(M2 '| “story ngắn” | AC1, AC2, AC3 | ghi chú |')" mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-trace] a row of three cells: rc 65"
-  has "$o" 'part must be the table the template writes' "[story-trace] …named"
-  SV_MAP="$(M2 '| “story ngắn” | AC1, AC2, AC3 |' '| “và nhanh” | |')" mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-trace] a quote that maps to no AC: rc 65"
-  has "$o" '- line 38: the quote “và nhanh” maps to no AC' "[story-trace] …the quote and its line named"
-  SV_MAP="$(M2 '| “story ngắn” | AC1, AC2, AC3, AC9 |')" mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-trace] a row naming AC9, which the story lacks: rc 65"
-  has "$o" '- line 37: AC9 is not an AC of the story' "[story-trace] …named"
-  SV_MAP="$(M2 '| “story ngắn” | AC1, AC2 |')" mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-trace] AC3 in no row: rc 65"
-  has "$o" '- AC3 is in no row of the words → AC part' "[story-trace] …named"
-  hasnt "$o" 'AC1 is in no row' "[story-trace] …AC1, in a row, is not"
-  SV_MAP="$(M2 '| story ngắn | AC1, AC2, AC3 |')" mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-trace] a row with no quote: rc 65"
-  has "$o" '- line 37: a words → AC row has no quote of the person who asked' "[story-trace] …named"
-  SV_MAP="$(M2 '| “story ngắn” | AC1 và AC2, AC3 |')" mk_story "$r"; o=$(ichkr "$r"); rc=$?
-  eq "$rc" 65 "[story-trace] an AC cell holding prose: rc 65"
-  has "$o" '- line 37: the AC cell `AC1 và AC2, AC3` is not AC ids' "[story-trace] …named"
-  SV_MAP="$(M2 '| “story ngắn” | AC1–AC3 |')" mk_story "$r"; o=$(ichk "$r"); rc=$?
-  eq "$rc" 0 "[story-trace] a range AC1–AC3 names AC1, AC2 and AC3: rc 0"
-  SV_MAP="$(M2 '| “story ngắn” | AC1-AC2, AC3 |')" mk_story "$r"; o=$(ichk "$r"); rc=$?
-  eq "$rc" 0 "[story-trace] …a range with a hyphen in a comma list, AC1-AC2, AC3: rc 0"
-  SV_MAP="$(M2 '| “làm AC5 trước” | AC1, AC2, AC3 |')" mk_story "$r"; o=$(ichk "$r"); rc=$?
-  eq "$rc" 0 "[story-trace] an AC word inside the quote is the person's words, not a mapping: rc 0"
-  SV_MAP=$'## Lời người hỏi → AC\n\n| Lời | AC |\n|:--|--:|\n| “story ngắn” | AC1 |\n| "kb tiếng Việt" | AC2, AC3 |' mk_story "$r"; o=$(ichk "$r"); rc=$?
-  eq "$rc" 0 "[story-trace] the part as a heading and a table, aligned separator, straight and curly quotes: rc 0"
+  echo "== [story-shape] a new story holds only its four parts: a leftover warns and says where it goes, the length is red =="
+  r="$TMP/shp"; git_ init -q -b main "$r"; mkdir -p "$r/.vibemaestro"
+  local ctx=$'**Bối cảnh.** Spec dài.' est='**Estimation.** 1 ngày.' dec=$'**Quyết định**\n- Chốt: "một người".'
+  local map=$'**Lời người hỏi → AC**\n\n| Lời | AC |\n|---|---|\n| “story ngắn” | AC1 |'
+  mk_story "$r"; o=$(ichk "$r" --strict); rc=$?
+  eq "$rc" 0 "[story-shape] the sentence, the AC and what is not done, nothing else: rc 0 under --strict"
+  hasnt "$o" 'WARNING' "[story-shape] …nothing warns"
+  SV_CTX="$ctx" SV_APP="$est" SV_MAP="$map" SV_Q="$dec" mk_story "$r"; o=$(ichk "$r" --strict); rc=$?
+  eq "$rc" 0 "[story-shape] a short new story with every earlier part: rc 0 even under --strict"
+  has "$o" 'line 18: the Context part does not belong in a story: a fact needed to judge an AC goes into that AC' "[story-shape] …the context, its line and its place"
+  has "$o" 'the Estimation part does not belong in a story: it goes to the plan' "[story-shape] …the estimate goes to the plan"
+  has "$o" 'the Decisions part does not belong in a story: they go to the spec' "[story-shape] …the decisions go to the spec"
+  has "$o" 'the Words of the person who asked part does not belong in a story: they stay in the issue' "[story-shape] …the words stay in the issue"
+  hasnt "$o" 'the table does not belong' "[story-shape] …the words' own table is not named twice"
+  SV_CTX=$'## Context\n\nLong.' SV_APP=$'## Appetite\n\nA day.' mk_story "$r"; o=$(ichk "$r"); rc=$?
+  has "$o" 'the Context part does not belong' "[story-shape] an en heading label is named too"
+  has "$o" 'the Estimation part does not belong' "[story-shape] …and the older name of the estimate"
+  SV_MAP=$'**Nguồn khác**\n\n| Nguồn | AC |\n|---|---|\n| issue | AC1 |\n\n```\n| a | b |\n|---|---|\n```' mk_story "$r"; o=$(ichk "$r"); rc=$?
+  eq "$(printf '%s\n' "$o" | grep -c 'the table does not belong in a story')" 1 "[story-shape] a table under a label of its own is named, one in a code block is not"
+
+  local w100; w100=$(printf 'chữ %.0s' $(seq 1 600))      # 2400 characters
+  SV_ND="**Không làm**"$'\n'"- $w100" mk_story "$r"; o=$(ichk "$r"); rc=$?
+  eq "$rc" 0 "[story-shape] over 2500 characters: rc 0"
+  has "$o" 'characters, over 2500 without its questions and the request quoted in `> ` lines of its Context part: say only what the system does' "[story-shape] …a warning"
+  SV_ND="**Không làm**"$'\n'"- $w100$w100" SV_CTX="$ctx" mk_story "$r"; o=$(ichkr "$r"); rc=$?
+  eq "$rc" 65 "[story-shape] over 4000 characters: rc 65"
+  has "$o" 'characters, over 4000 without its questions and the request quoted in `> ` lines of its Context part: say only what the system does, one or two sentences an AC; keep what is not counted, take out what does not belong: Context' "[story-shape] …red, naming the part that does not belong"
+  SV_CTX="$ctx $(printf 'chữ %.0s' $(seq 1 3400))" SV_APP="$est" SV_MAP="$map" mk_story "$r"; o=$(ichkr "$r"); rc=$?
+  eq "$rc" 65 "[story-shape] a hand-written story with a long background nobody quoted: rc 65"
+  has "$o" 'keep what is not counted, take out what does not belong: Context, Estimation, Words of the person who asked' "[story-shape] …red, naming each part"
+  has "$o" 'the Estimation part does not belong in a story: it goes to the plan' "[story-shape] …and where it goes"
+
+  local k q="$w100$w100"
+  for k in issue jira; do
+    mk_order "$r" "$k" 2000; o=$(ichk "$r" --strict); rc=$?
+    eq "$rc" 0 "[story-shape] the story of a work order ($k), its request of 12000 characters quoted: rc 0 under --strict"
+    hasnt "$o" 'characters, over' "[story-shape] …no length message"
+    has "$o" 'passes its story: 1 AC (AC1).' "[story-shape] …the AC, labels and code fence inside the quote are not the story's"
+    mk_order "$r" "$k" 4100; o=$(ichkr "$r"); rc=$?
+    eq "$rc" 65 "[story-shape] …4100 characters of its own beside the quote ($k): rc 65"
+  done
+  SV_CTX=$'**Bối cảnh**\n\n> '"$q" mk_story "$r"; o=$(ichk "$r"); rc=$?
+  eq "$rc" 0 "[story-shape] a quote under the vi label is not counted: rc 0"
+  has "$o" 'the rest stays in the issue (a request quoted there in `> ` lines is not counted in the length)' "[story-shape] …the context's line says the quote may stay"
+  mk_order "$r" none 4000; o=$(ichk "$r"); rc=$?
+  eq "$rc" 0 "[story-shape] 4000 characters of its own, no quote: rc 0"
+  mk_order "$r" none 4001; o=$(ichkr "$r"); rc=$?
+  eq "$rc" 65 "[story-shape] 4001 characters of its own, no quote: rc 65"
+  has "$o" 'the story is 4001 characters, over 4000' "[story-shape] …the count is its own text"
+  SV_CTX=$'**Bối cảnh**\n\n> lời người hỏi\n'"$q" mk_story "$r"; o=$(ichkr "$r"); rc=$?
+  eq "$rc" 65 "[story-shape] a line with no > glued under a quote is counted: rc 65"
+  SV_CTX="**Bối cảnh.** > $q" mk_story "$r"; o=$(ichkr "$r"); rc=$?
+  eq "$rc" 65 "[story-shape] a > after the label, not at the start of the line, is no quote: rc 65"
+  SV_ND=$'**Không làm**\n> '"$q" mk_story "$r"; o=$(ichkr "$r"); rc=$?
+  eq "$rc" 65 "[story-shape] a quote outside the context part is counted: rc 65"
+  SV_Q=$'**Quyết định**\n'"$(Q4 '1. Ai viết?') $q"$'\n   > (a)' mk_story "$r"; o=$(ichk "$r"); rc=$?
+  eq "$rc" 0 "[story-shape] an answered question under the decisions, its four labels kept, is not counted: rc 0"
+  SV_Q=$'**Quyết định**\n'"$(Q4 '1. Ai viết?' | grep -v 'Tác động') $q"$'\n   > (a)' mk_story "$r"; o=$(ichkr "$r"); rc=$?
+  eq "$rc" 65 "[story-shape] …with three of its labels it is counted: rc 65"
+  SV_Q=$'**Quyết định**\n'"$(Q4 "1. Ai viết? $q" | sed 's/\(Tác động:\*\*\).*/\1/')" mk_story "$r"; o=$(ichkr "$r"); rc=$?
+  eq "$rc" 65 "[story-shape] …with one of the four labels empty it is counted: rc 65"
+  SV_Q="**Câu hỏi**"$'\n'"$(Q4 '1. Ai viết?') $w100$w100" mk_story "$r"; o=$(ichk "$r"); rc=$?
+  eq "$rc" 0 "[story-shape] a long open question is not counted: rc 0"
+  hasnt "$o" 'characters, over' "[story-shape] …no length message"
+  SV_Q="**Câu hỏi**"$'\n'"$(Q4 '1. Ai viết?')"$'\n\n**Phụ lục**\n\n'"$w100$w100" mk_story "$r"; o=$(ichkr "$r"); rc=$?
+  eq "$rc" 65 "[story-shape] an appendix after the questions is counted: rc 65"
+
+  mk_story "$r"; sed -i '/^issue: 7$/d' "$r/kb/intent/2026-11-12-v.md"   # not a break: a story with no issue is the input of this case
+  o=$(ichk "$r" --strict); rc=$?
+  eq "$rc" 0 "[story-shape] no issue: in the frontmatter: rc 0 (a repository may have no tracker)"
+  has "$o" 'the story names no issue (`issue: N`)' "[story-shape] …a warning"
+
+  printf -- '---\ntype: story\nfocus: P1\nissue: 7\ndescription: "fixture"\n---\n\n# f\n\nAs a reader, I want a list, so that I choose.\n\n## Acceptance criteria\n\n1. When I open it, then it lists the books.\n\n## Not doing\n\n- none\n' > "$r/kb/intent/2026-11-12-v.md"
+  o=$(ichk "$r"); rc=$?
+  eq "$rc" 0 "[story-shape] the parts as ## headings, no context or estimate: rc 0"
+  has "$o" 'passes its story: 1 AC (AC1).' "[story-shape] …not taken for the first card"
+
+  mkdir -p "$r/.vibemaestro/gates/kb_parts/domain"; : > "$r/.vibemaestro/gates/kb.py"; echo 'STORY_MAX_CHARS = 3500' > "$r/.vibemaestro/gates/kb_parts/domain/shapes.py"
+  mk_story "$r"; o=$(ichk "$r"); rc=$?
+  eq "$rc" 0 "[story-shape] a repository with an older copy of the check: rc 0 here"
+  has "$o" 'its gate is red on this story until a PR with `install_gates.py --update` is merged' "[story-shape] …and a warning that its gate is red"
+  SV_CTX="$ctx" SV_APP="$est" SV_MAP="$map" mk_story "$r"; o=$(ichk "$r"); rc=$?
+  hasnt "$o" 'its gate is red' "[story-shape] …none for a story that still has the parts the older copy asks"
+  rm -r "$r/.vibemaestro/gates/kb_parts"; mk_story "$r"; o=$(ichk "$r"); rc=$?
+  has "$o" 'its gate is red' "[story-shape] …a copy from before kb_parts is older too"
+  mkdir -p "$r/.vibemaestro/gates/kb_parts/domain"; cp "$(dirname "$KBPY")/kb_parts/domain/shapes.py" "$r/.vibemaestro/gates/kb_parts/domain/"
+  o=$(ichk "$r"); rc=$?
+  hasnt "$o" 'its gate is red' "[story-shape] …none when the copy is of this version"
+
+  w=$(mk_origin); SV_CTX="$ctx" SV_APP="$est" SV_MAP="$map" SV_ND="**Không làm**"$'\n'"- $w100$w100" mk_story "$w"
+  git_ -C "$w" add -A; git_ -C "$w" commit -q -m base; git_ -C "$w" push -q origin main
+  o=$(ichk "$w" --strict); rc=$?
+  eq "$rc" 0 "[story-shape] a long story with the earlier parts on the merge base: rc 0"
+  hasnt "$o" 'does not belong' "[story-shape] …and is told nothing about the new shape"
+  SV_CTX="$ctx Thêm." SV_APP="$est" SV_MAP="$map" SV_ND="**Không làm**"$'\n'"- $w100$w100" mk_story "$w"
+  o=$(ichk "$w" --strict); rc=$?
+  eq "$rc" 0 "[story-shape] …also when its body is edited: rc 0"
 
   echo "== [story-plain] an AC not written as when … then and a short code word never explained only warn =="
   r="$TMP/spl"; git_ init -q -b main "$r"
@@ -1424,7 +1536,7 @@ fam_story_check() {
   has "$o" 'D25 is a short code word' "[story-plain] …a colon does not explain it"
   has "$o" 'D26 is a short code word' "[story-plain] …a code span between does not explain it"
   hasnt "$o" 'D27 is a short code word' "[story-plain] …a ( right after the word does"
-  SV_CTX=$'**Bối cảnh.** Họ nói "làm theo Q7 nhé", sửa `T36`.' SV_MAP="$(M2 '| “làm theo Q8 nhé” | AC1, AC2, AC3 |')" mk_story "$r"
+  SV_CTX=$'**Bối cảnh.** Họ nói "làm theo Q7 nhé", sửa `T36`.' mk_story "$r"
   o=$(ichk "$r"); rc=$?
   eq "$rc" 0 "[story-plain] code words inside a quote and a code span: rc 0"
   hasnt "$o" 'is a short code word' "[story-plain] …the person's quoted words and a code span are not judged"
@@ -1436,26 +1548,24 @@ fam_story_check() {
   (cd "$v" && python3 "$KBPY" new intent t --type story --focus P1 --date 2026-11-12 >/dev/null)
   (cd "$e" && python3 "$KBPY" new intent t --type story --focus P1 --date 2026-11-12 >/dev/null)
   f=$(cat "$v/kb/intent/2026-11-12-t.md")
-  for p in '**Vì sao có câu hỏi này:**' '**Mỗi phương án nghĩa là gì:**' '**Tác động:**' '**Đề xuất:**' '**Lời người hỏi → AC**' '| Lời người hỏi | AC |'; do
+  for p in '**Vì sao có câu hỏi này:**' '**Mỗi phương án nghĩa là gì:**' '**Tác động:**' '**Đề xuất:**'; do
     has "$f" "$p" "[story-template] the vi card has $p"
   done
   f=$(cat "$e/kb/intent/2026-11-12-t.md")
-  for p in '**Why this question:**' '**What each option means:**' '**Impact:**' '**Recommendation:**' '**Words of the person who asked → AC**' '| Words of the person who asked | AC |'; do
+  for p in '**Why this question:**' '**What each option means:**' '**Impact:**' '**Recommendation:**'; do
     has "$f" "$p" "[story-template] the en card has $p"
   done
-  has "$(cat "$v/kb/intent/2026-11-12-t.md")" '**Estimation.** ' "[story-template] the vi card labels the size part Estimation"
-  has "$f" '**Estimation.** ' "[story-template] the en card labels the size part Estimation"
-  eq "$(cat "$v/kb/intent/2026-11-12-t.md" "$e/kb/intent/2026-11-12-t.md" | grep -ciE 'Khẩu phần|Appetite')" 0 "[story-template] …neither card keeps the old label"
+  eq "$(cat "$v/kb/intent/2026-11-12-t.md" "$e/kb/intent/2026-11-12-t.md" | grep -ciE 'Khẩu phần|Appetite|Estimation|Bối cảnh|Context|Lời người hỏi|Words of the person who asked')" 0 "[story-template] …neither card asks for background, an estimate or the words"
   eq "$(cat "$v/kb/intent/2026-11-12-t.md" "$e/kb/intent/2026-11-12-t.md" | grep -ciE 'owner|coordinator|desk|chủ repo')" 0 "[story-template] …neither card names an owner, a coordinator or a desk"
 
-  echo "== [story-readme] the kb README describes the four parts and the words → AC part, vi and en twins =="
+  echo "== [story-readme] the kb README describes what a story holds and a question's four parts, vi and en twins =="
   (cd "$v" && python3 "$KBPY" init --lang vi >/dev/null 2>&1); (cd "$e" && python3 "$KBPY" init --lang en >/dev/null 2>&1)
   f=$(cat "$v/kb/README.md")
-  for p in 'Vì sao có câu hỏi này' 'Mỗi phương án nghĩa là gì' '**Tác động**' '**Đề xuất**' 'Lời người hỏi → AC'; do
+  for p in 'Vì sao có câu hỏi này' 'Mỗi phương án nghĩa là gì' '**Tác động**' '**Đề xuất**' 'chỉ ghi điều hệ thống làm'; do
     has "$f" "$p" "[story-readme] the vi README names $p"
   done
   f=$(cat "$e/kb/README.md")
-  for p in 'Why this question' 'What each option means' '**Impact**' '**Recommendation**' 'Words of the person who asked → AC'; do
+  for p in 'Why this question' 'What each option means' '**Impact**' '**Recommendation**' 'only what the system does'; do
     has "$f" "$p" "[story-readme] the en README names $p"
   done
   local paras='BEGIN{RS=""} /^(\*\*|#)/{n++} END{print n}'   # paragraphs opening with a heading or a bold lead
@@ -1867,7 +1977,7 @@ echo "-- [card-story]"
 eq "$(kb "$K" new intent st --type story --focus P2 --date 2026-11-08)" 0 "[card-story] new intent --type story --focus P2: rc 0"
 F="$K/kb/intent/2026-11-08-st.md"
 eq "$(front "$F")" "type: story|focus: P2|" "[card-story] …frontmatter type: story, focus: P2"
-eq "$(grep -cE '^\*\*(Là|Bối cảnh\.|Tiêu chí chấp nhận \(AC\)|Không làm|Estimation\.|Câu hỏi)\*\*' "$F")" 6 "[card-story] …the story the owner approves, its six labelled parts in the vi preset"
+eq "$(grep -cE '^\*\*(Là|Tiêu chí chấp nhận \(AC\)|Không làm|Câu hỏi)\*\*' "$F")" 4 "[card-story] …the story the owner approves, its four parts in the vi preset"
 eq "$(heads "$F")" "" "[card-story] …and no first-card section"
 eq "$(grep -cx 'Type: story · Focus: P2' "$F")" 1 "[card-story] …the Type · Focus line"
 eq "$(kbx "$K" check intent 2026-11-08-st)" 65 "[card-story] the unfilled card: rc 65"

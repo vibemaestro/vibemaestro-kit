@@ -16,6 +16,11 @@ try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import vsdlc
         vsdlc.init_hint(payload)
-except BaseException:
-    pass
+except BaseException as e:
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import hookout
+        hookout.fault_note(e)
+    except BaseException:
+        pass
 sys.exit(0)

@@ -1,5 +1,5 @@
 # Files over 1000 lines under plugins/ that tests/fixtures/size_lint.py lets stay: <lines> <path>. A number only goes down; no
 # line is added. Lower a number when its file shrinks; remove the line at 1000 or less.
-2315 plugins/vibemaestro-sdlc/scripts/baton.py
-1756 plugins/vibemaestro-brain/scripts/brain_store.py
+2171 plugins/vibemaestro-sdlc/scripts/baton.py
+1744 plugins/vibemaestro-brain/scripts/brain_store.py
 1330 plugins/vibemaestro-sdlc/scripts/sdlc_config.py

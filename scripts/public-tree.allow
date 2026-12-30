@@ -1,3 +1,4 @@
+tests/manual/kit-feedback-trial.py	home	/home/hoa
 tests/test-cai-dat.sh	home	/home/ai
 tests/test-cai-dat.sh	home	/home/bob
 tests/test-doc-lap.sh	home	/home/agent
@@ -15,3 +16,7 @@ tests/test-gates-sensitive.sh	mail	ops@b.local
 tests/test-gates-sensitive.sh	mail	postgres@db.svc.cluster.local
 tests/test-gates-sensitive.sh	mail	redis@cache.infra.svc.cluster.local
 tests/test-gates-sensitive.sh	mail	src@U@model.ts
+tests/test-kit-feedback.sh	home	/home/lan
+tests/test-kit-feedback.sh	home	C:\Users\Lan
+tests/test-kit-feedback.sh	home	~hoa/
+tests/test-kit-feedback.sh	mail	tok@github.com

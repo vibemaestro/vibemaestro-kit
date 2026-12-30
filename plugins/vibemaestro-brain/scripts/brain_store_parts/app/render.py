@@ -106,9 +106,6 @@ def item_line(it, now, st=None, review=None):
         date = " · ".join(x for x in (review_part(it, now) if review is None else review, scope, date) if x)
     elif letter == "D" and it.get("scope") == "global":   # a decision with none, or `project`, is the project's: not shown
         date = "scope global · %s" % date
-    elif letter == "W":                             # before the time left, which render_key finds by its last " ("
-        date = "%s · %s" % ("lowers %s%s" % (", ".join(it["lowers"]), "; excludes " + ", ".join(it["excludes"])
-                                              if it.get("excludes") else "") if it.get("lowers") else "lowers no signing", date)
     elif letter == "P" and isinstance(it.get("goal"), str):
         g = last_of(st, it["goal"]) if st is not None else it["goal"]    # the goal it continues as, live or retired
         retired = st is not None and (st["items"].get(g) or {}).get("status") != "live"

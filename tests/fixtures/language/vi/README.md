@@ -26,14 +26,14 @@ Check: `kb.py check [--strict]`.
 **Finding things without reading them:** `kb.py find <words>` (superseded/done hidden unless `--all`), `kb.py list
 [--type T] [--status S]`, `kb.py outline <file>` (line range and size of each section, to read one with offset/limit).
 
-**Story** (intent loại story, viết bằng ngôn ngữ repo đặt): dòng "Là / tôi muốn / để", bối cảnh, AC đánh số (mỗi AC "khi … thì
-…"), phần không làm, estimation, phần **Lời người hỏi → AC** (đúng bảng khuôn viết: mỗi hàng một lời trích nguyên văn | các AC
-nó đòi, AC1, AC2 hay AC1–AC3; mọi AC có mặt ở ít nhất một hàng), tối đa 3 câu hỏi; vừa một màn hình điện thoại, không lệnh,
-tên tệp hay code; context và AC nói người hỏi muốn gì và sẽ thấy gì bằng lời thường, còn giá trị chính xác, tên tham số, mã trạng thái, luật so khớp và giao thức thuộc spec, và câu trả lời cho câu hỏi kỹ thuật vào spec, không ghi ngược vào AC. Mỗi câu hỏi có bốn phần có nhãn, mỗi nhãn mở một dòng: **Vì sao có câu hỏi này** (kèm một ví dụ),
-**Mỗi phương án nghĩa là gì**, **Tác động**, **Đề xuất** (kèm lý do). Kiểm: `kb.py check intent <ngày>-<slug>`: thiếu phần, phần rỗng,
-phần lời → AC không phải bảng ấy, lời không trỏ AC, AC không có hay AC không nằm hàng nào thì đỏ với story mới hoặc đổi thân;
-story đã có trên merge base, thân không đổi, chỉ bị cảnh báo. Mã ngắn không giải thích trong ngoặc ngay sau nó (D24 (…)) và
-AC không viết "khi … thì" chỉ bị cảnh báo.
+**Story** (intent loại story, viết bằng ngôn ngữ repo đặt): chỉ ghi điều hệ thống làm. Bốn phần: dòng "Là / tôi muốn / để", AC
+đánh số (mỗi AC một hoặc hai câu, "khi … thì …"), một dòng không làm, tối đa 3 câu hỏi khi còn câu nào. Bối cảnh cần để hiểu một AC
+nằm trong AC đó; estimation vào plan; quyết định, giá trị chính xác và kỹ thuật vào spec; lời người hỏi, nguyên văn, ở issue mà
+`issue:` trỏ tới. Mỗi câu hỏi có bốn phần có nhãn, mỗi nhãn mở một dòng: **Vì sao có câu hỏi này** (kèm một ví dụ),
+**Mỗi phương án nghĩa là gì**, **Tác động**, **Đề xuất** (kèm lý do). Kiểm: `kb.py check intent <ngày>-<slug>`: thiếu phần hay phần
+rỗng thì đỏ; với story mới, phần thừa bị cảnh báo kèm chỗ của nó, trên 2500 ký tự thì cảnh báo, trên 4000 thì
+đỏ (không tính câu hỏi, kể cả câu đã trả lời ở phần quyết định còn đủ bốn nhãn, và yêu cầu được trích bằng dòng `> ` trong phần
+bối cảnh). Đổi AC của story đã merge: thêm vào spec một mục `- AC<n>: "<lời chủ repo>"`.
 
 **Khuôn spec của một intent:** năm mục `## `, thứ tự tuỳ ý — `## Mục tiêu` (mỗi mục trỏ về AC, `→ AC<n>`), `## Ràng buộc`
 (bảo mật, chi phí, tương thích; không phải cách làm), `## Tiêu chí chấp nhận` (theo hành vi, "khi … thì …", mỗi tiêu chí trỏ về AC),

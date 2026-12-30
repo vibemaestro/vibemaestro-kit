@@ -8,7 +8,8 @@
 
 Dry run by default: it prints one line per condition (`ok`, `FAIL`, `n/a`, `??` for could not tell), once deny has read the
 files a line `trust-files: denied <paths>; floor <paths>` (each uncut, `none` for none; floor: what `touches` says no plan
-signature covers, the floor; kit:owner-merge puts it on the owner's card) and, when all hold, the `merge-plan:` line. `--merge` then merges once, through `gh pr merge --squash --match-head-commit <head>` (`--merge`, a merge
+signature covers, the floor; kit:owner-merge puts it on the owner's card), where a red touch check's block is `trust-touches v3` a
+line `touch-words: ` with the gate's words counted (kit:owner-merge's plan line carries it), and, when all hold, the `merge-plan:` line. `--merge` then merges once, through `gh pr merge --squash --match-head-commit <head>` (`--merge`, a merge
 commit, in the back-merge lane below), so a push between the check and the merge makes GitHub refuse it; with `--expect-plan <file>` it first refuses a plan line other than the one in the
 file (the signed plan, which the kit baton passes), and it reads the PR's base again just before the merge call (gh pins the
 head, not the base). A merge call that fails with anything but GitHub's refusal (a 5xx, a timeout, a dropped connection) may have landed: the PR,
@@ -48,6 +49,15 @@ Conditions:
                      merge.required_checks empty, at least one green check run (an empty list is red)
   required           each name in merge.required_checks (a check name, or <workflow>/<name>) has a latest check run, and every
                      latest check run of that name is a success
+  run-base           each check run relied on judged this PR's base. A run names no base, so what another PR can have made is
+                     refused: a run counts when it is of this PR's head branch and repository (the pull_request* events) and no PR of that
+                     branch, this one included, had another base less than 60 s before the run was created or later (a PR closed
+                     60 s before the run at another commit is left out). Where the newest run of a check is not this PR's, its own newest one is
+                     judged instead and must pass as `checks`
+                     and `required` ask, and with no required check one green run must be left. A required or touch check with no run of its own is refused, but a run of
+                     `push`, of another app or of an `external:` adapter, which judged no base, stands for a required check with a
+                     note (never for a touch check). Another check with no run of its own is not relied on. One GraphQL
+                     read more per run of the guard; a read that fails is could not conclude
   mergeable          GitHub reports no conflict (UNKNOWN is read again, then could not conclude); read before the CI runs, and
                      CONFLICTING stops the run there (rc 1), so nobody waits on CI for a PR that cannot merge
   backmerge          only for a PR into the repository's default branch (n/a otherwise, and when there is no branch `release`
@@ -101,8 +111,8 @@ Conditions:
                      trust-layer changes are each changed path deny matches (a rename's source too; its kind by kb_plan's path
                      table: baton, workflow, config, script, test, else other; a baton's Stops read at the head, `removed` when it
                      goes) and each finding of a touch check whose latest runs are all red: the `trust-touches` artifact of its
-                     workflow run (one zip of one file, at most 1 MiB: `trust-touches v1` or `v2`, a JSON line [kind, path,
-                     object, stops] per finding, `end <n>`). A touch check's conclusion is its workflow run's (red when it or the
+                     workflow run (one zip of one file, at most 1 MiB: `trust-touches v1`, `v2` or `v3`, a JSON line [kind, path,
+                     object, stops] per finding, in v3 with one of the gate's words fifth, `end <n>`). A touch check's conclusion is its workflow run's (red when it or the
                      check run is; a check run that says success over a workflow run that is not, cancelled or still running,
                      fails checks and required). With no change it holds. Else it holds only when the body has exactly one line
                      `plan: [<owner/repo>:]kb/plans/<name>.md#<row>` (a line starting `plan:` that is not that shape is no plan
@@ -123,12 +133,8 @@ Conditions:
                      and a red touch check with no artifact, no end line, a count that differs or `end 0`. deny, checks and
                      required then leave those paths and red runs to it (a pending, skipped or cancelled touch check stays
                      `required`); `--merge` takes one of the row's uses right before the merge call (O_EXCL; a refused call still
-                     spends it), and the plan line says ` touches:<approval>/<row>`. Last, with or
-                     without a plan line, a live delegation window of this session's brain that names kit:merge-pr (baton's
-                     merge_window: the main session typed the merge call itself) covers what a row may declare (never the floor),
-                     but for a baton touch of a file the PR adds, moves or copies in; it has no row and no count, and the plan
-                     line says ` touches:window-<id>`. Else an owner merge, naming each part outside; a plan read that fails is
-                     could not conclude
+                     spends it), and the plan line says ` touches:<approval>/<row>`. Else an owner
+                     merge, naming each part outside; a plan read that fails is could not conclude
   image              --require-image and the lane's new tag exist in the registry
   lane-*             --image-bump (only when merge.image_bump.enabled) replaces deny: lane-files, lane-deny (a file under the
                      tree meets a deny glob that its tree-neutral path does not, or any changed path has a `.claude-plugin`
@@ -198,21 +204,23 @@ from merge_guard_parts.domain.shapes import plugin_path  # noqa: E402,F401
 # ── checks ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 from merge_guard_parts.domain.ci_runs import (  # noqa: E402,F401
     _num, parse_time, latest_runs, label, word_prefix, every_step_accepted, accepted_prefixes)
-from merge_guard_parts.app.pr_reads import acceptance  # noqa: E402,F401
+from merge_guard_parts.app.pr_reads import acceptance, judge_run  # noqa: E402,F401
+from merge_guard_parts.app.run_base import run_base  # noqa: E402,F401
 
 
-def checks(a, mcfg, ci, V, T=None):
+def checks(a, pr, mcfg, ci, V, T=None):
     try:
         runs = ci.runs(a.repo, a.head) or []
     except G.Infra as e:
         V.unknown("checks", "the CI backend could not read the runs: %s" % e)
         V.unknown("required", "the runs are not known")
+        V.unknown("run-base", "the runs are not known")
         if T:
             T.known = False
         return
     latest = latest_runs(runs)
     judged = T.split(latest) if T else set()             # red touch-check runs: `touches` judges them
-    green, ignored, accepted, red, notes = 0, 0, [], [], []
+    green, ignored, accepted, red, notes, worth = 0, 0, [], [], [], {}
     for r in latest:
         concl = r.get("conclusion")
         if id(r) in judged:
@@ -221,21 +229,15 @@ def checks(a, mcfg, ci, V, T=None):
                 green += 1
         elif T and T.rewritten(run=r):
             red.append("%s=success, but its workflow run is %s" % (label(r), ",".join(T.rewritten(run=r))))
-        elif r.get("_bad_time"):
-            red.append("%s=%s with no readable start time" % (label(r), concl))
-        elif r.get("status") != "completed" or concl is None:
-            red.append("%s=pending" % label(r))
-        elif concl == "success" and r.get("kind") != "status":
-            green += 1
-        elif concl == "success" or concl in IGNORED:        # a status in success is not counted: anyone with push access posts one
-            ignored += 1
         else:
-            why = acceptance(a, ci, r)
-            if why is True:
+            worth[id(r)], why = judge_run(a, ci, r)
+            green += worth[id(r)] == "green"
+            ignored += worth[id(r)] == "ignored"
+            if worth[id(r)] == "accepted":
                 accepted.append(label(r))
                 notes.append("accepted %s: every failed step starts with an accepted prefix" % label(r))
-            else:
-                red.append("%s=%s%s" % (label(r), concl, why))
+            elif why:
+                red.append(why)
     required = mcfg["required_checks"]
     if not required and green == 0:
         red.append("no green check (an empty or all-skipped list is red)")
@@ -244,6 +246,7 @@ def checks(a, mcfg, ci, V, T=None):
             notes.append("note: --accept %s names no check that has a run" % rule)
     V.cond("checks", not red, "%d latest of %d runs: %d green check run(s), %d skipped, neutral or status, %d accepted red%s"
            % (len(latest), len(runs), green, ignored, len(accepted), ("; red: " + ", ".join(red[:8])) if red else ""), notes)
+    run_base(a, pr, ci, runs, latest, worth, mcfg, V)
     if not required:
         V.na("required", "merge.required_checks is empty: at least one green check is asked instead")
         return
@@ -269,7 +272,7 @@ from merge_guard_parts.app.pr_reads import pr_files, changed, guard_inputs, base
 
 
 # ── touches: plan-approved merges ─────────────────────────────────────────────────────────────────────────────────────────────
-from merge_guard_parts.domain.approval import TOUCH_ARTIFACT, TOUCH_CAP, PLAN_LINE  # noqa: E402,F401
+from merge_guard_parts.domain.approval import GATE_WORDS, TOUCH_ARTIFACT, TOUCH_CAP, PLAN_LINE, gate_text  # noqa: E402,F401
 
 
 class Touch(object):
@@ -283,8 +286,9 @@ class Touch(object):
         self.foreign = []           # runs of a touch check's name that its workflow (touch_inputs) did not make
         self.known = True           # the runs were read
         self.denied = None          # the changed paths deny matches
-        self.used = None            # what it merges under: {approval, key, row, prs, once, covered}, or {window, covered}
+        self.used = None            # what it merges under: {approval, key, row, prs, once, covered}
         self.changes = []           # the trust-layer changes `touches` judged (trust_changes)
+        self.words, self.refused = [], []   # of v3 blocks: each finding's word; why a block was refused
 
     def modules(self):
         """baton.py (the approval records, the use) and kb_plan.py (the Trust touches cells, the path table), from ../scripts,
@@ -333,7 +337,8 @@ class Touch(object):
 
 
 def touch_block(a, run_id):
-    """(findings [kind, path, object, stops], None, its version 1 or 2) of the `trust-touches` block a workflow run uploaded, else (None, why, None)."""
+    """(findings [kind, path, object, stops], in v3 with the gate's word fifth; None; its version 1, 2 or 3) of the `trust-touches`
+    block a workflow run uploaded, else (None, why, the version its first line names or None)."""
     import zipfile   # here, not at module level: the one definition that reads it
     try:
         arts = [x for x in (B.api("repos/%s/actions/runs/%s/artifacts?name=%s&per_page=100" % (a.repo, run_id, TOUCH_ARTIFACT))
@@ -354,20 +359,21 @@ def touch_block(a, run_id):
         return None, "its artifact is not a zip of one UTF-8 file", None
     lines = text.split("\n")
     lines = lines[:-1] if lines and lines[-1] == "" else lines
-    ver = {"trust-touches v1": 1, "trust-touches v2": 2}.get(lines[0]) if len(lines) > 1 else None
-    m = re.fullmatch(r"end (0|[1-9][0-9]{0,6})", lines[-1]) if ver else None
+    ver = {"trust-touches v1": 1, "trust-touches v2": 2, "trust-touches v3": 3}.get(lines[0]) if lines else None
+    m = re.fullmatch(r"end (0|[1-9][0-9]{0,6})", lines[-1]) if ver and len(lines) > 1 else None
     if not m:
-        return None, "its block has no `trust-touches v1` or `v2` line or no `end` line (the gate stopped before judging every change)", None
+        return None, "its block has no `trust-touches v1`, `v2` or `v3` line or no `end` line (the gate stopped before judging every change)", ver
     if int(m.group(1)) != len(lines) - 2 or not lines[1:-1]:
-        return None, "its block ends `%s` over %d finding line(s): a red run is red through its findings only" % (lines[-1], len(lines) - 2), None
-    out = []
+        return None, "its block ends `%s` over %d finding line(s): a red run is red through its findings only" % (lines[-1], len(lines) - 2), ver
+    out, size = [], 5 if ver == 3 else 4
     for ln in lines[1:-1]:
         try:
             f = json.loads(ln)
         except ValueError:
             f = None
-        if not (isinstance(f, list) and len(f) == 4 and all(isinstance(x, str) and x for x in f)):
-            return None, "a line of its block is not [kind, path, object, stops]", None
+        if not (isinstance(f, list) and len(f) == size and all(isinstance(x, str) and x for x in f)
+                and (ver != 3 or any(f[4] in table for _head, table in GATE_WORDS))):
+            return None, "a line of its block is not [kind, path, object, stops%s]" % (", word" if ver == 3 else ""), ver
         out.append(f)
     return out, None, ver
 
@@ -531,7 +537,7 @@ class Run(object):
             self.log("refused")
             return M.RED
         self.merge_commit = backmerge(a, pr, base, V, base_sha)
-        M.checks(a, mcfg, ci, V, self.touch)
+        M.checks(a, pr, mcfg, ci, V, self.touch)
         files, paths = changed(a, pr, V)
         lane_tag, denied = None, None
         if paths is None:
@@ -579,6 +585,9 @@ class Run(object):
         if denied is not None:                          # every path uncut, for kit:owner-merge's card
             floor = sorted(set(c["path"] for c in (self.touch.changes if self.touch else []) if "the floor" in (c["never"] or "")))
             say("trust-files: denied %s; floor %s" % (paths_text(denied), paths_text(floor)))
+            gate = gate_text(self.touch.words, self.touch.refused) if self.touch else ""
+            if gate:
+                say("touch-words: " + gate)
         a.boot = bool(self.boot)                        # --behind auto: in bootstrap the config, and so merge.planner, is the PR's
         if self.merge_commit:
             ahead = behind_backmerge(a, base_sha, V)
@@ -609,9 +618,7 @@ class Run(object):
                    "yes" if a.admin else "no", len(a.accept), refs, ahead, " auto" if a.auto else "", sha256("\n".join(a.allowed))[:12],
                    self.digest[:12])
                 + (" clean %d" % len(self.clean) if self.clean else "") + (" bootstrap %s" % self.boot[:12] if self.boot else "")
-                + ("" if not (self.touch and self.touch.used) else " touches:window-" + self.touch.used["window"]
-                   if "window" in self.touch.used else
-                   " touches:%s/%s" % (self.touch.used["approval"], self.touch.used["row"])))
+                + ("" if not (self.touch and self.touch.used) else " touches:%s/%s" % (self.touch.used["approval"], self.touch.used["row"])))
         say("merge-plan: " + plan)
         expected = a.expected
         if a.expect_plan is not None and expected != [plan]:
@@ -633,8 +640,8 @@ class Run(object):
             say("REFUSED: base: nothing merged")
             self.log("refused")
             return M.RED
-        # a use of the row, taken before the merge call: a refused call still spends it (a window has no row and no count)
-        if self.touch and self.touch.used and "key" in self.touch.used:
+        # a use of the row, taken before the merge call: a refused call still spends it
+        if self.touch and self.touch.used:
             try:
                 kind = "approval"
                 took = self.touch.modules()[0].take_touch(self.touch.used["key"], self.touch.used[kind],
@@ -783,4 +790,6 @@ _pending.M = M
 
 
 if __name__ == "__main__":
+    for _s in (sys.stdout, sys.stderr):                 # a pipe on Windows takes the code page: the counts' sign and a path would not survive
+        _s.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main(sys.argv[1:]))

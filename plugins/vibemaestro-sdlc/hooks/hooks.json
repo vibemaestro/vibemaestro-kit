@@ -56,7 +56,7 @@
     ],
     "SubagentStart": [
       {
-        "matcher": "^(?!(?:Explore|Plan|claude-code-guide|statusline-setup)$).*$",
+        "matcher": "^(?!(?:Explore|Plan|claude-code-guide|statusline-setup|vibemaestro-sdlc:researcher|vibemaestro-sdlc:blind-grader)$).*$",
         "hooks": [
           {
             "type": "command",
@@ -103,6 +103,16 @@
           {
             "type": "command",
             "command": "/bin/sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pyrun.sh\" \"scripts/settings-guard.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"${CLAUDE_PLUGIN_ROOT}/scripts/pyrun.sh\" \"scripts/pre-agent.py\"",
             "timeout": 10
           }
         ]

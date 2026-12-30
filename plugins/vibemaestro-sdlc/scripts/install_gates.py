@@ -793,6 +793,11 @@ def main(argv):
     print("config keys the gates read:")
     for n in names:
         print("  %s: %s" % (n, KEYS[n] if n in KEYS else dep_gate[n][2]))
+    if "pr-evidence" in names:
+        print("CONTRIBUTING.md must say, for pr-evidence:")
+        print("  a round comment starts \"%s <full head SHA> — review round N\", a check of a fix \"%s <full head SHA> — fix check of round N\" with the "
+              "exact line \"Fix check: pass\" or \"Fix check: defect: <what>; reach: <reach>\"" % ((cfg["tokens"]["round_comment_prefix"],) * 2))
+        print("  such a comment is never edited: delete it and post a new one")
     print("a gate judges a PR by the scripts and the config of its BASE branch: merge this change first, then it applies to later PRs")
     return 0
 

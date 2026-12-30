@@ -24,8 +24,8 @@ scripts/                                   the public export, its scan gate and 
 Inside `plugins/vibemaestro-sdlc/`:
 
 ```
-hooks/hooks.json            SessionStart and PreToolUse (Edit, Write, NotebookEdit, Bash) commands
-scripts/vsdlc.py            the hook core; session-start.py, pre-edit.py and pre-bash.py are its entry points
+hooks/hooks.json            SessionStart and PreToolUse (Edit, Write, NotebookEdit, Bash, Agent) commands
+scripts/vsdlc.py            the hook core; session-start.py, pre-edit.py, pre-bash.py and pre-agent.py are its entry points
 scripts/hookout.py          hook output: warnings and once-per-session de-duplication
 scripts/rules.py            the rule lookup (applyTo, applyWhen, level: block); rule_packs.py the rules of dependent plugins
 scripts/sdlc_config.py      the config reader and validator

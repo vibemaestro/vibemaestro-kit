@@ -6,8 +6,8 @@ Usage: owner_merge_gh.py <world.json> <log> <gh args...>
 
 The world:
   "prs": {"<owner/repo>#<n>": {"state", "isDraft", "head", "mergeable", "base", "files": [...], "renamed": {new: old},
-          "added": [...], "removed": [...], "files_fail": <bool>, "pages": <n>, "page_junk": <text> (`api …/pulls/<n>/files`,
-          the runner's read under a window; a file in no list is "modified"; at most 3000 as GitHub lists; `pr diff` fails above 300 files as GitHub's does),
+          "added": [...], "removed": [...], "files_fail": <bool>, "pages": <n>, "page_junk": <text> (`api …/pulls/<n>/files`;
+          a file in no list is "modified"; at most 3000 as GitHub lists; `pr diff` fails above 300 files as GitHub's does),
           "unknown_reads": <n>, "mergeState": <GitHub's mergeStateStatus, default BLOCKED>, "review": <reviewDecision, default "">,
           "queue": <bool>, "on_merge": {"<owner/repo>#<n>": {field: value}}, "merge_5xx": ["landed"|"lost", ...],
           "merged_head": <sha>, "merged_base": <branch>, "late_reads": <n>, "after_call": {field: value}}}
@@ -40,8 +40,10 @@ reads once merged (another head merged, or into another base). Each merge GitHub
 refused, blocked or timed-out one `502|refused|blocked|timeout <owner/repo>#<n> match <sha>`; any other call exits 2.
 """
 import hashlib
+import io
 import json
 import sys
+import zipfile
 
 world_path, log_path, args = sys.argv[1], sys.argv[2], sys.argv[3:]
 world = json.load(open(world_path))
@@ -125,6 +127,16 @@ if args[:2] == ["pr", "view"]:
                         str(bool(p.get("autoMerge"))).lower()] + ([p.get("headRef", "topic")] if "headRefName" in opt("--json") else [])
                      + ([mergeable if mergeable == "UNKNOWN" else p.get("mergeState", "BLOCKED"), p.get("review", "")]
                         if "mergeStateStatus" in opt("--json") else [])))
+elif args[:2] == ["api", "graphql"]:                      # the pull requests of a head branch; "branch_prs": {"<repo>#<pr>": [node fields]}
+    given = dict(a.split("=", 1) for a in args if "=" in a)
+    repo = "%s/%s" % (given["owner"], given["name"])
+    if world.get("graphql_fail"):
+        fail("gh: Server Error (HTTP 500)")
+    nodes = [dict({"number": int(k.partition("#")[2]), "baseRefName": p["base"], "headRefOid": p["head"], "closedAt": None,
+                   "headRepository": {"nameWithOwner": repo}, "timelineItems": {"nodes": []}}, **o)
+             for k, p in world["prs"].items() if k.startswith(repo + "#") and p.get("headRef", "topic") == given["branch"]
+             for o in [{}] + world.get("branch_prs", {}).get(k, [])]
+    print(json.dumps({"data": {"repository": {"pullRequests": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}}}}))
 elif args[:1] == ["api"] and any(a.startswith("repos/") for a in args):
     url = next(a for a in args if a.startswith("repos/"))
     path, _, query = url.partition("?")
@@ -156,17 +168,28 @@ elif args[:1] == ["api"] and any(a.startswith("repos/") for a in args):
         if g.get("fail"):
             fail("gh: Server Error (HTTP 500)")
         print(json.dumps({"sha": parts[5], "parents": [{"sha": c} for c in g["commits"].get(parts[5], [])]}))
-    elif parts[3:4] == ["actions"] and parts[4:5] == ["runs"]:
+    elif parts[3:] == ["actions", "runs"]:
         sha = dict(q.split("=") for q in query.split("&"))["head_sha"]
         wfs, runs = commit_runs(repo, sha)
         out = []
         for n, wf in enumerate(wfs):
             red = any(r["conclusion"] not in GREEN for w, r in runs if w == wf)
             st = world.get("workflow_runs", {}).get("%s@%s/%s" % (repo, sha, wf), {})
-            out.append({"id": 900 + n, "check_suite_id": 500 + n, "name": wf, "workflow_id": 70 + n,
+            branch = next((p.get("headRef", "topic") for k, p in world["prs"].items() if k.startswith(repo + "#") and p["head"] == sha), "topic")
+            out.append({"id": 900 + n, "event": "pull_request", "head_branch": branch, "head_repository": {"full_name": repo},
+                        "created_at": "2026-10-16T08:00:00Z", "check_suite_id": 500 + n, "name": wf, "workflow_id": 70 + n,
                         "path": world.get("wf_paths", {}).get(wf, ".github/workflows/%s.yml" % wf), "status": st.get("status", "completed"),
                         "conclusion": st.get("conclusion", "failure" if red else "success")})
         print(json.dumps({"total_count": len(out), "workflow_runs": out}))
+    elif parts[3:5] == ["actions", "runs"] and parts[6:7] == ["artifacts"]:    # "blocks": {"<repo>": the text of its trust-touches artifact}
+        text = world.get("blocks", {}).get(repo)
+        print(json.dumps({"artifacts": [] if text is None else [
+            {"id": 77, "name": "trust-touches", "size_in_bytes": len(text), "expired": False}]}))
+    elif parts[3:] == ["actions", "artifacts", "77", "zip"]:
+        blob = io.BytesIO()
+        with zipfile.ZipFile(blob, "w") as z:
+            z.writestr("trust-touches.txt", world["blocks"][repo])
+        sys.stdout.buffer.write(blob.getvalue())
     elif parts[3:4] == ["commits"] and parts[5:6] == ["check-runs"]:
         _wfs, runs = commit_runs(repo, parts[4])
         runs = [r for _w, r in runs]

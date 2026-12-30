@@ -7,30 +7,36 @@ Evidence lives in PR comments (the round comments the rule pr-body-shape asks fo
     that App (`performed_via_github_app.slug`). No user login can hold `[` or `]`, and GitHub writes all three from the token
     that posted; the last one alone is not enough, as a person posting through the App with their own token carries it too;
   - after fenced code blocks and HTML comments are removed (gate_common.strip_fences), its first line is `tokens.round_comment_prefix`
-    followed by a full 40-hex SHA: `SHA: <sha> — review round 2 (fresh-context Opus)`. A short SHA never counts.
+    followed by a full 40-hex SHA: `SHA: <sha> — review round 2 (fresh-context Opus)`. A short SHA never stands for a head; a fix
+    check pinned to one still leaves its defect open, and is red while it is the newest.
 What a counted comment can hold:
-  - an AI review: its first line also holds the word `review` and a round number (`commits.round_pattern`);
-  - a fix check: its first line holds `fix check` and not the word `review`, and a verdict line `Fix check: pass` or
-    `Fix check: defect: <what>; reach: <reach>` (in Vietnamese "Kiem sua: dat" / "Kiem sua: con loi: <what>; tam voi: <reach>" with
-    their accents);
+  - a fix check: its first line names `fix check` (or its Vietnamese name, "kiem sua" with its accents) outside its brackets (`review round 2, fix check of the CI fix` too), or in them with
+    no `review` in the line;
+  - a round (an AI review): any other first line with the word `review` and a round number (`commits.round_pattern`), so `review round 3
+    (after the fix check of round 2)`;
+  - the verdict line of a fix check: `Fix check: pass` or `Fix check: defect: <what>; reach: <reach>` (in Vietnamese "Kiem sua: dat" / "Kiem sua:
+    con loi: <what>; tam voi: <reach>" with their accents), that exact line and no other spelling. A fix check without it, or with
+    words after `pass` on that line, is unread: like a defect it stays open (`✗ verdict-missing`) until the comment is deleted and posted
+    again with the line, the PR changes and a passing fix check follows, or a higher-numbered round on the same head overrules it;
   - an E2E line: `E2E pass`, or `E2E not run: <reason>`, or the same line in Vietnamese ("khong chay" with its accents: the regex below spells it with escapes) with a reason of at least 15 characters.
-Rounds (rule before-ready item 9): every counted AI review pinned to a full SHA is one round, in posting order, whatever number
-it writes (a short SHA is no round and no fix check). The cap is
-3: a fourth is `✗ round-cap`, and the third needs a line `Round 2 defect: <what>; reach: <reach>` (or "Loi vong 2: <what>; tam voi:
-<reach>" with their accents) whose reason and reach each have at least 15 visible characters, else `✗ round-cap` too (rule
-before-ready item 9, the reach bar: 15 characters prove a reach is written, not that it is right). A fix check posted after the
-last round stands in for a review of the fix: it is not a round, and one posted before a round (or before any round) is ignored.
-After round 1 or 2 only the first fix check after the round counts, and only when it and every later one pass; any other is
-ignored and stops nothing, as a next round is still allowed. After the third, a second one, or one with a verdict line that is neither a pass (`pass`,
-then nothing or words) nor a defect line with no reach, is `✗ round-stop`; one whose only other verdicts are defect lines with no
-reach is `✗ reach-missing`, which stops nothing. A second fix check that passes the head
-(or a commit that carries over to it, as below) after a first that found a reached defect at another commit stays `✗ round-stop`,
-named a fixed round-3 defect (fixed_round3):
-kit:owner-merge accepts that one with the owner's signature. A counted round or fix check (full SHA) whose `updated_at` differs from
-its `created_at` (GitHub's own fields) is `✗ edited`: such a comment is never edited, only deleted and posted again. Within the cap the gate prints `rounds ok: rounds=<n> cap=3` (` fix-check=1` after the fix check). The two red lines read
-`✗ round-cap: ` / `✗ round-stop: `, then `rounds=<n> cap=3 head=<sha>`, then the reason in brackets; under GitHub Actions
-(GITHUB_ACTIONS=true) each is also printed as an error annotation with the same fields, for a watcher reading the check run. What
-the gate cannot see: a round comment deleted since (the API lists the comments that are left), and a repository that does not run it.
+The chain (rule before-ready item 9):
+  - the last word decides: the newest round, or fix check with a verdict and a round before it, stands for the head and is no defect.
+    Any number of fix checks may follow a round;
+  - a defect a fix check found stays open (`✗ round-stop`; `✗ reach-missing` when it names no reach) until, after it, the PR changed
+    something of its own and the last word is a passing fix check, or a round with a higher number than the round that fix check names
+    (an earlier round posted again settles nothing); a settled one is named in a line `fixed defect: `. With no change of the PR's
+    own, only a round with a higher number that reviews the same head overrules a fix check that follows the round it names: a `note: `
+  - every round counts, whatever number it writes, and a fourth is `✗ round-cap`; a round 3 with no line `Round 2 defect: <what>;
+    reach: <reach>` (15 visible characters each) gets a `note: ` line;
+  - a round or fix check whose `updated_at` differs from its `created_at` is `✗ edited`, unless GitHub's edit history shows the edit
+    only added text after the first one (only_added).
+Within the cap and with no open defect the gate prints `rounds ok: rounds=<n> cap=3` (` fix-check=<k>` for the k after the last
+round). The red lines read `✗ round-cap: ` / `✗ round-stop: `, then `rounds=<n> cap=3 head=<sha>`, then the reason in brackets; under
+GitHub Actions (GITHUB_ACTIONS=true) each is also printed as an error annotation with the same fields, for a watcher reading the check
+run. What the gate cannot see: a second verdict line below text that visible() hides and
+GitHub shows (a bare script tag, a fence opened on a list line); a round 4 whose first line calls it a fix check (the cap saves work, it holds no defect); a comment deleted since, and so a defect
+whose fix check names no round or an earlier one than it followed, once that round is deleted and posted again (on the same head too: it
+reads like an honest overrule, and prints its note); and a repository that does not run it.
 For each kind the newest such comment (by when it was posted) decides; a counted fix check is the review kind's. It passes when its SHA is the head, or when it carries over: the
 SHA is an ancestor of the head, every commit after it that is not on the base is a clean merge (no conflict resolved by hand), and `git diff $(git merge-base <base>
 <sha>) <sha> | git patch-id --verbatim` is the same non-empty id at the SHA and at the head (a pure merge of the base,
@@ -53,7 +59,7 @@ This checks a declaration pinned to the head, not who wrote the review: a member
         the head and the base name come from the run's event (a re-run replays it); the base ref is what the PR's own changes
         are measured against (origin/<base>)
     pr_evidence.py --facts FILE [--config-ref REF] [--cwd DIR]      the same decision on recorded facts (tests): JSON {head, files,
-                                                                     capped, comments, base, carry: {sha: [patch-id, why]},
+                                                                     capped, comments, base, carry: {sha: [patch-id, why]}, unchanged: [sha],
                                                                      author, author_type, author_app}
 Exit codes: 0 pass, 1 red, 2 could not conclude, 64 bad usage, 65 invalid config. Standard library only, Python 3.8+.
 """
@@ -75,9 +81,11 @@ MIN_REASON = 15
 E2E_PASS = re.compile(r"^ {0,3}E2E pass(?![\w/?-])", re.M | re.I)
 E2E_SKIP = re.compile(r"^ {0,3}E2E (?:kh\u00f4ng ch\u1ea1y|not run):[ \t]*(.*)$", re.M | re.I)
 ROUND_CAP = 3
+FIX_NAME = r"\b(?:fix check|kiem sua)\b"          # as round_plain writes the first line
 ROUND2_DEFECT = re.compile(r"^ {0,3}(?:Round 2 defect|L\u1ed7i v\u00f2ng 2):[ \t]*(.*)$", re.M | re.I)
 FIX_VERDICT = re.compile(r"^ {0,3}(?:Fix check|Ki\u1ec3m s\u1eeda):[ \t]*(.*?)[ \t]*$", re.M | re.I)
-FIX_PASS = re.compile(r"(?:pass|\u0111\u1ea1t)(?![\w/?-])", re.I)     # a pass, then nothing or words after it, as `E2E pass`
+FIX_PASS = re.compile(r"(?:pass|\u0111\u1ea1t)(?![\w/?-])", re.I)     # a verdict that begins as a pass
+FIX_EXACT = re.compile(r"(?:pass|\u0111\u1ea1t)\.?", re.I)            # the pass line: nothing after it but a full stop
 FIX_DEFECT = re.compile(r"(?:defect|c\u00f2n l\u1ed7i):", re.I)
 REACH = re.compile(r"(?<!\w)(?:reach|t\u1ea7m v\u1edbi):", re.I)
 REACH_HINT = "reach: <who writes the input, with what, through which entry>"
@@ -95,7 +103,7 @@ def say(text):
     sys.stdout.write("%s: %s\n" % (NAME, text))
 
 
-SCRIPT = re.compile(r"<script\b.*?(?:</script\s*>|\Z)", re.I | re.S)   # GitHub renders nothing of a script element
+SCRIPT = re.compile(r"(?<!`)<script\b.*?(?:</script\s*>|\Z)", re.I | re.S)   # GitHub renders nothing of a script element; `<script>` in a code span is text
 
 
 def visible(body):
@@ -124,15 +132,26 @@ def pinned(c, prefix):
     return None, (m.group(1).lower() if m else None)
 
 
-def is_review(c, cfg):
-    ln = first_line(c.get("body"))
-    plain = gc.sdlc_config.round_plain(ln)
-    return bool(re.search(r"\breview\b", plain, re.I)) and bool(re.search(cfg["commits"]["round_pattern"], plain))
+def round_no(c, cfg):
+    """The round number the first line writes (for a fix check, the one after those words before any other), or None."""
+    plain = gc.sdlc_config.round_plain(first_line(c.get("body")))
+    after = plain[re.search(FIX_NAME, plain).start():] if is_fix_check(c) else ""
+    m = re.search(cfg["commits"]["round_pattern"], after) or re.search(cfg["commits"]["round_pattern"], plain)
+    return int(m.group(1)) if m and (m.group(1) or "").isdecimal() else None
 
 
 def is_fix_check(c):
+    """`fix check` (FIX_NAME) outside the first line's brackets, or in them when the line names no `review`."""
     plain = gc.sdlc_config.round_plain(first_line(c.get("body")))
-    return bool(re.search(r"\bfix check\b", plain)) and not re.search(r"\breview\b", plain)
+    outside = plain
+    for _ in range(9):              # the innermost brackets first; deeper ones read as outside
+        outside = re.sub(r"\([^()]*\)|\[[^\[\]]*\]", " ", outside)
+    return bool(re.search(FIX_NAME, outside) or re.search(FIX_NAME, plain) and not re.search(r"\breview\b", plain))
+
+
+def is_review(c, cfg):
+    plain = gc.sdlc_config.round_plain(first_line(c.get("body")))
+    return bool(re.search(r"\breview\b", plain) and re.search(cfg["commits"]["round_pattern"], plain)) and not is_fix_check(c)
 
 
 def reached(text):
@@ -146,28 +165,30 @@ def reached(text):
 
 
 def round2_defect(c):
-    """'reached' when round 3 names a defect of round 2 with its reach (each part 15 visible characters or more), 'bare' when it
-    names one with no reach, None when it names none."""
-    found = None
-    for m in ROUND2_DEFECT.finditer(visible(c.get("body"))):
-        what, reach = reached(m.group(1))
-        if reason_len(what) >= MIN_REASON:
-            if reason_len(reach) >= MIN_REASON:
-                return "reached"
-            found = "bare"
-    return found
+    """True when round 3 names a defect of round 2 with its reach (each part 15 visible characters or more)."""
+    return any(min(map(reason_len, reached(m.group(1)))) >= MIN_REASON for m in ROUND2_DEFECT.finditer(visible(c.get("body"))))
+
+
+def verdicts(body):
+    return [m.group(1) for m in FIX_VERDICT.finditer(visible(body))]
+
+
+def reached_defect(v):
+    """The what of a verdict that names a defect with its reach (each 15 visible characters or more), or None."""
+    m = FIX_DEFECT.search(v)
+    what, reach = reached(v[m.end():]) if m else ("", "")
+    return what if min(reason_len(what), reason_len(reach)) >= MIN_REASON else None
 
 
 def fix_verdict(c):
-    """'pass' when every verdict line of a fix check is a pass, and it has one; 'bare' when the rest are defect lines with no
-    reach (15 visible characters after `reach:`), which stop nothing; else 'defect' (a reached defect, a line that is neither,
-    or no verdict line)."""
-    found = [m.group(1) for m in FIX_VERDICT.finditer(visible(c.get("body")))]
+    """None when a fix check is unread (no verdict line, or a pass line with words after it); 'pass' when every one is a pass; 'bare' when the rest are
+    defect lines with no reach (15 visible characters after `reach:`); else 'defect' (a reached defect, or a line that is neither)."""
+    found = verdicts(c.get("body"))
+    if any(FIX_PASS.match(v) and not FIX_EXACT.fullmatch(v) for v in found):
+        return None
     rest = [v for v in found if not FIX_PASS.match(v)]
-    if not found:
-        return "defect"
     if not rest:
-        return "pass"
+        return "pass" if found else None
     if all(FIX_DEFECT.match(v) and reason_len(reached(v)[1]) < MIN_REASON for v in rest):
         return "bare"
     return "defect"
@@ -276,50 +297,94 @@ def edited(c):
     return bool(c.get("updated_at")) and c.get("updated_at") != c.get("created_at")
 
 
+def only_added(c):
+    """True when the text first posted (`posted`, from GitHub's edit history: live_facts) proves the edit harmless: all a reader saw still
+    opens the comment, so nothing added above can hide it, and the verdict lines and the E2E line are the same."""
+    old, new = visible(c.get("posted")).rstrip(), visible(c.get("body")).rstrip()
+    return (bool(old) and (new + "\n").startswith(old + "\n") and verdicts(old) == verdicts(new)
+            and e2e_of({"body": old}) == e2e_of({"body": new}))
+
+
 def chain(facts, cfg):
-    """(trusted [(c, full sha, short sha)] in posting order, ignored, rounds, the fix checks posted after the last round (round 3
-    when there are more), edited: the
-    rounds and fix checks pinned to a full SHA whose text was changed after it was posted)."""
+    """(trusted [(c, full sha, short sha)] in posting order, ignored, rounds, the fix checks [(c, sha)] with a verdict posted after the
+    last round, edited: the rounds pinned to a full SHA, and the fix checks, whose text was changed after it was posted)."""
     prefix, app = cfg["tokens"]["round_comment_prefix"], cfg["evidence"].get("trusted_app")
     trusted, ignored = [], []
     for c in sorted(facts.get("comments") or [], key=lambda c: (c.get("created_at") or "", c.get("id") or 0)):
         sha, short = pinned(c, prefix)
+        counts = c.get("association") in TRUSTED or app_posted(c, app)
         if sha is None and short is None:
-            continue
-        if c.get("association") not in TRUSTED and not app_posted(c, app):
+            if not counts or not first_line(c.get("body")).lstrip("*_`# ").startswith(prefix) or not is_fix_check(c):
+                continue
+            short = ""              # a fix check whose SHA cannot be read (marked up, 41 characters): never passed over
+        if not counts:
             ignored.append(c)
             continue
         trusted.append((c, sha, short))
     # only a comment pinned to a full SHA is a round or a fix check (a short one is judged below, and re-posting it costs nothing)
-    rounds = [c for c, sha, _short in trusted if sha and is_review(c, cfg)]
-    last = rounds[min(len(rounds), ROUND_CAP) - 1] if rounds else None
-    pos = next((i for i, t in enumerate(trusted) if t[0] is last), len(trusted))
-    after = [(c, sha) for c, sha, _short in trusted[pos + 1:] if sha and is_fix_check(c)]
-    eds = [c for c, sha, _short in trusted if sha and (is_review(c, cfg) or is_fix_check(c)) and edited(c)]
+    rounds, after = [], []
+    for c, sha, _short in trusted:
+        if sha and is_review(c, cfg):
+            rounds, after = rounds + [c], []
+        elif sha and is_fix_check(c) and fix_verdict(c) and rounds:
+            after.append((c, sha))
+    eds = [c for c, sha, _short in trusted if (sha and is_review(c, cfg) or is_fix_check(c)) and edited(c)]
     return trusted, ignored, rounds, after, eds
+
+
+def defects(facts, cfg):
+    """[(fix check, sha, why it is still open or None, the round that overrules it or None)] for every fix check that found a defect or is unread:
+    the rule of the chain in the docstring above. Whether the last word stands for the head is judged apart (decide)."""
+    head, unchanged = (facts.get("head") or "").lower(), facts.get("unchanged", lambda s: True)
+    trusted, _i, rounds, after, _e = chain(facts, cfg)
+    last = after[-1][0] if after else rounds[-1] if rounds else None
+    seen, follows, top, out = False, None, 0, []    # the last word was posted before this fix check; the number of the round before it; the highest so far
+    for i, (c, sha, short) in enumerate(trusted):
+        seen = seen or c is last
+        if sha and is_review(c, cfg):
+            follows = round_no(c, cfg)
+            top = max(top, follows or 0)
+        if not is_fix_check(c) or fix_verdict(c) == "pass":
+            continue
+        sha = sha or short          # a defect counts with a short SHA too; only a full one can stand for the head
+        same, named, ruled = head.startswith(sha) or unchanged(sha), round_no(c, cfg), None
+        if same and named is not None and named == follows:         # else a round was posted again or deleted around it
+            ruled = next((r for r, s, _short in trusted[i + 1:] if s and is_review(r, cfg) and (round_no(r, cfg) or 0) > top
+                          and (s in (sha, head) or facts.get("carry", lambda s: (None, ""))(s)[0])), None)
+        by, why = None if last is None or after else round_no(last, cfg), None
+        if ruled:
+            pass
+        elif seen or last is None or (after and fix_verdict(last) != "pass"):
+            why = "no passing fix check follows it"
+        elif not after and named is not None and (by is None or by <= named):
+            why = "round %s, posted after it, is no later round than the round %d it names" % (by, named)
+        elif not sha:
+            why = "its first line pins no SHA the gate can read (delete it and post it again with the full one)"
+        elif same:
+            why = "the PR changed nothing of its own since"
+        out.append((c, sha or "a SHA that cannot be read", why, ruled))
+    return out
 
 
 def defect_of(c):
     """The first reached defect line of a fix check (its what, printable, without `;(),"`: it is quoted on the owner's card and
     must not read as the card's own fields), or None."""
-    for v in FIX_VERDICT.finditer(visible(c.get("body"))):
-        if FIX_DEFECT.match(v.group(1)):
-            what, reach = reached(FIX_DEFECT.sub("", v.group(1), count=1))
-            if reason_len(reach) >= MIN_REASON and reason_len(what) >= MIN_REASON:
-                what = "".join(" " if ch in ';(),"' else ch for ch in what if ch.isprintable())
-                return " ".join(what.split())[:160]
+    for what in filter(None, map(reached_defect, verdicts(c.get("body")))):
+        what = "".join(" " if ch in ';(),"' else ch for ch in what if ch.isprintable())
+        return " ".join(what.split())[:160]
     return None
 
 
 def fixed_round3(facts, cfg):
-    """The one round-stop kit:owner-merge accepts with the owner's signature: round 3 names its reached round-2 defect, then
+    """The chain an older copy of this gate holds for the owner (owner_lane): round 3 names its reached round-2 defect, then
     exactly two fix checks follow, the first a reached defect at one SHA, the second a pass pinned to another SHA that is the head
     or carries over to it (the head adds only clean merges of the base: `carry`), and no round or fix check was edited. (lane, None) with lane {defect, what, at, fix, passed}, or (None, why it is not that chain)."""
     head = (facts.get("head") or "").lower()
     _t, _i, rounds, after, eds = chain(facts, cfg)
+    eds = [c for c in eds if not only_added(c)]
     if eds:
         return None, "an edited round or fix-check comment: %s" % eds[0].get("url")
-    if len(rounds) != ROUND_CAP or round2_defect(rounds[-1]) != "reached":
+    if len(rounds) != ROUND_CAP or not round2_defect(rounds[-1]):
         return None, "round 3 with a reached round-2 defect is not the last round (rounds=%d)" % len(rounds)
     if len(after) != 2:
         return None, "%d fix check(s) after round 3, not a defect then a pass" % len(after)
@@ -338,19 +403,33 @@ def fixed_round3(facts, cfg):
 
 
 def owner_lane(facts, cfg):
-    """fixed_round3, and the round-stop it names is the only red line of the whole gate on these facts (no missing E2E, no stale
-    review): what kit:owner-merge may put on the owner's card. (lane, None) or (None, why)."""
+    """fixed_round3, and nothing but its own round-stop is red in the whole gate on these facts (no missing E2E, no stale review): what
+    kit:owner-merge may put on the owner's card where an older copy of the gate is red on that chain. (lane, None) or (None, why)."""
     lane, why = fixed_round3(facts, cfg)
     if not lane:
         return None, why
-    other = [ln for ln in decide(facts, cfg)[1] if ln.startswith("✗ ") and not
-             (ln.startswith("✗ round-stop: ") and "(a fixed round-3 defect: " in ln)]
+    # an older copy reads each fix check as this one does, and each other one is a pass or was followed by the next round
+    follows = None
+    for c, sha, _short in chain(facts, cfg)[0]:
+        plain = gc.sdlc_config.round_plain(first_line(c.get("body")))
+        if sha and is_review(c, cfg):
+            follows = round_no(c, cfg)
+        elif is_fix_check(c) and (not sha or "fix check" not in plain or re.search(r"\breview\b", plain) or c.get("url") not in (
+                lane["defect"], lane["passed"]) and fix_verdict(c) != "pass" and (follows in (None, ROUND_CAP) or follows != round_no(c, cfg))):
+            return None, "the fix check %s is not part of a plain chain: it may hold another open defect" % c.get("url")
+    # the card names this one defect, so any other must be settled
+    facts = dict(facts, unchanged=lambda s: s == lane["at"])
+    for c, _sha, still, _ruled in defects(facts, cfg):
+        if still and c.get("url") != lane["defect"]:
+            return None, "the fix check %s found another defect and %s" % (c.get("url"), still)
+    other = [ln for ln in decide(facts, cfg)[1] if ln.startswith("✗ ") and not ln.startswith("✗ round-stop: ")]
     return (None, "pr-evidence is red for more than the fixed round-stop: %s" % other[0][:300]) if other else (lane, None)
 
 
 def decide(facts, cfg):
     """(rc, lines). `facts`: head, files, capped, comments [{url, author, author_type, app, association, body, created_at, id}], base (its name, for
-    messages), carry(sha) -> (patch-id or None, why): the shared patch-id when evidence at `sha` carries over to the head."""
+    messages), carry(sha) -> (patch-id or None, why): the shared patch-id when evidence at `sha` carries over to the head,
+    unchanged(sha) -> bool: the PR changed nothing of its own since `sha` (not given: nothing shows a change, so True)."""
     head = (facts.get("head") or "").lower()
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         raise gc.Infra("the PR's head SHA is unknown")
@@ -373,52 +452,42 @@ def decide(facts, cfg):
         lines.append("ignored: %s (author %s is %s%s)" % (c.get("url"), c.get("author"), c.get("association"), why))
     base = facts.get("base") or "the base"
     n = len(rounds)
-    posted = [c for c, _sha in after]     # the fix checks posted after the last round
-    # before round 3 a next round is still allowed: only the first fix check counts, when it and every later one pass; else that round
-    after = posted if n >= ROUND_CAP else posted[:1] if all(fix_verdict(c) == "pass" for c in posted) else []
-    counted, seen = set(id(c) for c in after), 0
-    for c, sha, _short in trusted:
-        seen += bool(sha and is_review(c, cfg))
-        if sha and is_fix_check(c) and id(c) not in counted:
-            # from round 3 on, every earlier fix check is named as coming before round 3
-            lines.append("fix check ignored: %s comes before round %d" % (c.get("url"), ROUND_CAP if n >= ROUND_CAP else seen + 1) if seen < n or not n else
-                         "fix check ignored: %s is not a first fix check after round %d with no fix check failing: round %d reviews the fix"
-                         % (c.get("url"), n, n + 1))
+    counted = set(id(c) for c, _sha in after) | set(id(c) for c, sha, _short in trusted if not sha and is_fix_check(c))
+    first = trusted.index(next(t for t in trusted if t[0] is rounds[0])) if rounds else len(trusted)
+    for c, sha, _short in trusted[:first]:
+        if sha and is_fix_check(c) and fix_verdict(c) == "pass":
+            lines.append("fix check ignored: %s comes before round 1" % c.get("url"))
     tail = "rounds=%d cap=%d head=%s" % (n, ROUND_CAP, head)
-    stop, lane = None, fixed_round3(facts, cfg)[0] if len(after) > 1 else None
+    found = defects(facts, cfg)
+    still = sorted((d for d in reversed(found) if d[2]), key=lambda d: fix_verdict(d[0]) == "bare")    # the newest first, one with no reach last
+    stop = None
     if n > ROUND_CAP:
         stop = "✗ round-cap: %s (no round %d: the cap is %d)" % (tail, ROUND_CAP + 1, ROUND_CAP)
-    elif n == ROUND_CAP and round2_defect(rounds[-1]) is None:
-        stop = "✗ round-cap: %s (round 3 names no defect of round 2: add a line \"Round 2 defect: <what>; %s\")" % (tail, REACH_HINT)
-    elif n == ROUND_CAP and round2_defect(rounds[-1]) == "bare":
-        stop = ("✗ round-cap: %s (round 3 names no reached defect of round 2: add \"%s\" to the line \"Round 2 defect: <what>\")"
-                % (tail, REACH_HINT))
-    elif lane:
-        stop = ("✗ round-stop: %s (a fixed round-3 defect: the fix check %s found one at %s, the fix check %s passes the fix commit: "
-                "the PR stops; the owner may merge it through kit:owner-merge)" % (tail, lane["defect"], lane["at"], lane["passed"]))
-    elif len(after) > 1:
-        stop = "✗ round-stop: %s (a second fix check: the PR stops for the coordinator)" % tail
-    elif after and fix_verdict(after[0]) == "defect":
-        stop = "✗ round-stop: %s (the fix check found a defect: the PR stops for the coordinator)" % tail
-    elif after and fix_verdict(after[0]) == "bare":
-        stop = ("✗ reach-missing: %s (the fix check names a defect with no reach: the reviewer deletes it and posts a new one whose line "
-                "adds \"reach: …\", or whose verdict is \"Fix check: pass\" with the finding as a hardening note)" % tail)
+    elif still and fix_verdict(still[0][0]) == "bare":
+        stop = ("✗ reach-missing: %s (the fix check %s names a defect with no reach: the reviewer deletes it and posts a new one whose line "
+                "adds \"reach: …\", or whose verdict is \"Fix check: pass\" with the finding as a hardening note)" % (tail, still[0][0].get("url")))
+    elif still and not fix_verdict(still[0][0]):
+        stop = ("✗ verdict-missing: %s (the fix check %s is unread, %s: delete it and post it again with, directly under the first line, the exact line "
+                "\"Fix check: pass\" or \"Fix check: defect: <what>; reach: <reach>\", or fix what it found in a commit and post a passing fix "
+                "check of the head, or, before round 3 and when its first line names its round as \"round N\", post a higher-numbered review "
+                "round of the same head)" % (
+                    tail, still[0][0].get("url"), "its pass line has words after the pass" if verdicts(still[0][0].get("body")) else "it has no verdict line"))
+    elif still:
+        stop = ("✗ round-stop: %s (the fix check %s found a defect at %s and %s: fix it in a commit, then post a passing fix check of the head; "
+                "a comment that only quotes an old defect: delete it and post it again with that line behind \"> \")"
+                % (tail, still[0][0].get("url"), still[0][1], still[0][2]))
+    if n == ROUND_CAP and not round2_defect(rounds[-1]):
+        lines.append("note: round 3 names no reached defect of round 2 (a line \"Round 2 defect: <what>; %s\")" % REACH_HINT)
     # what to post next when no review pins the head, by the rounds already counted
-    fix = ("" if posted or not n else " Or, when the head only fixes what round %d found, one fix check: first line \"%s %s — fix "
-           "check of round %d\"." % (n, prefix, head, n))
-    if n < ROUND_CAP - 1:
-        nxt = "Review the head again and post its round comment." + fix
-    elif n == ROUND_CAP - 1:
-        nxt = ("Post round 3 on the head: first line \"%s %s — review round 3 (<model>)\" and a line \"Round 2 defect: <what>; %s\" "
-               "naming the defect of round 2 it re-checks (or the one its fix check found)." % (prefix, head, REACH_HINT)) + fix
-    elif n == ROUND_CAP and not after:
-        nxt = ("" if round2_defect(rounds[-1]) == "reached" else
-               "First delete the comment of round 3 and post a new one with the line \"Round 2 defect: <what>; %s\" (an edited "
-               "round comment is red). " % REACH_HINT)
-        nxt += ("Post one fix check on the head, not a round: first line \"%s %s — fix check of round 3\", then \"Fix check: pass\" or "
-               "\"Fix check: defect: <what>; %s\"; there is no round 4." % (prefix, head, REACH_HINT))
+    fix = ("one fix check on the head, not a round: first line \"%s %s — fix check of round %d\", then \"Fix check: pass\" or "
+           "\"Fix check: defect: <what>; %s\"" % (prefix, head, n, REACH_HINT))
+    if n > ROUND_CAP:
+        nxt = "The cap is spent (no round 4): the PR stops for the coordinator."
+    elif n == ROUND_CAP:
+        nxt = "Post %s; there is no round 4." % fix
     else:
-        nxt = "The cap is spent (no round 4, one fix check after round 3): the PR stops for the coordinator."
+        nxt = "When the head only fixes what was found, post %s. Else review the head again and post its round comment%s." % (
+            fix, " with a line \"Round 2 defect: <what>; %s\"" % REACH_HINT if n == ROUND_CAP - 1 else "")
 
     def judge(kind, pick, missing, fix):
         nonlocal red
@@ -448,16 +517,28 @@ def decide(facts, cfg):
                 nxt)
     if got:
         lines.append("review ok: %s %s" % (got[0].get("url"), got[1]))
+        for c, sha, why, ruled in found:
+            what = defect_of(c) or ("one with no reach named" if fix_verdict(c) else "one with no verdict the gate can read")
+            if ruled:
+                lines.append("note: the defect the fix check %s found at %s is overruled by the round %s on the same head: %s"
+                             % (c.get("url"), sha, ruled.get("url"), what))
+            elif not why:
+                lines.append("fixed defect: %s (fix check %s at %s), settled by %s" % (what, c.get("url"), sha,
+                                                                                               got[0].get("url")))
     if stop:
         red = True
         lines.append(stop)
     else:
-        lines.append("rounds ok: rounds=%d cap=%d%s" % (n, ROUND_CAP, " fix-check=1" if after else ""))
+        lines.append("rounds ok: rounds=%d cap=%d%s" % (n, ROUND_CAP, " fix-check=%d" % len(after) if after else ""))
     for c in eds:
+        if only_added(c):
+            lines.append("edit ok: %s only added text at its end since it was posted" % c.get("url"))
+            continue
         red = True
         lines.append("✗ edited: %s (created %s, updated %s): a round or fix-check comment is never edited; delete it and post a new "
-                     "one (deleting one to hide a defect breaks rule before-ready item 9)" % (c.get("url"), c.get("created_at"),
-                                                                                             c.get("updated_at")))
+                     "one, then do the same, in their order and with their text unchanged, for every round, fix-check and E2E comment "
+                     "posted after it (deleting one to hide a defect breaks rule before-ready item 9)"
+                     % (c.get("url"), c.get("created_at"), c.get("updated_at")))
     hits = ui_hits(facts.get("files") or [], facts.get("capped"), cfg["evidence"]["ui_paths"])
     if hits is None:
         lines.append("e2e not required: evidence.ui_paths is not set")
@@ -564,6 +645,26 @@ def carry_fn(cwd, base, head):
                 res = (mine, "")
         cache[sha] = res
         return res
+
+    def unchanged(sha):
+        """True when the PR changed nothing of its own from `sha` to the head: both, each merged with the base the other holds, make
+        one tree with no conflict (so a merge of the base, a rebase, an empty commit or commits that cancel out change nothing), or only
+        clean merges of the base and empty commits follow `sha`; also when that cannot be read (a commit that is not there, a git without merge-tree --write-tree)."""
+        carry(sha)      # fetches a commit that is not here yet
+
+        def with_base_of(a, b):
+            held = gc.git(["merge-base", base, b], cwd)[1].strip()
+            rc, tree, _err = gc.git(["merge-tree", "--write-tree", "--no-messages", a, held], cwd)     # rc 1 and a tree: a conflict
+            return rc, tree.split()[:1]
+        mine, theirs = with_base_of(sha, head), with_base_of(head, sha)
+        if not mine[1] or not theirs[1] or (mine == theirs and mine[0] == 0):
+            return True
+        if gc.git(["merge-base", "--is-ancestor", sha, head], cwd)[0] != 0:
+            return False
+        rc, own, _err = gc.git(["rev-list", "--no-merges", "%s..%s" % (sha, head), "--not", base], cwd)
+        own = [x for x in own.split() if gc.git(["diff", "--quiet", x + "^", x], cwd)[0] != 0]
+        return rc != 0 or (not own and not unclean_merge(sha))
+    carry.unchanged = unchanged
     return carry
 
 
@@ -580,17 +681,37 @@ def live_facts(pr, repo, base, cwd, head, base_name, exempt_set=False):
     comments = pages("repos/%s/issues/%s/comments?per_page=100" % (repo, pr))
     user = (data.get("user") or {}) if isinstance(data, dict) else {}
     issue = gh_json(["api", "repos/%s/issues/%s" % (repo, pr)]) if exempt_set else {}
+    carry = carry_fn(cwd, base, head)
     via = (issue.get("performed_via_github_app") or {}).get("slug") if isinstance(issue, dict) else None
     return {"author": user.get("login"), "author_type": user.get("type"), "author_app": via,
-            "head": head, "files": files, "capped": len(files) >= FILES_CAP, "carry": carry_fn(cwd, base, head),
+            "head": head, "files": files, "capped": len(files) >= FILES_CAP, "carry": carry, "unchanged": carry.unchanged,
             "base": base_name or base, "base_moved": moved,
-            "comments": comment_facts(comments)}
+            "comments": with_posted(comment_facts(comments))}
+
+
+def with_posted(comments):
+    """The same comments, each edited one with `posted`: the text first posted, from GitHub's edit history (its oldest entry holds the
+    whole text), or none when that entry is gone or cannot be read, so the edit stays red."""
+    query = ("query($id:ID!){node(id:$id){... on IssueComment{userContentEdits(first:100)"
+             "{totalCount nodes{editedAt deletedAt diff}}}}}")
+    for c in comments:
+        if not edited(c) or not c.get("node_id") or not first_line(c.get("body")):
+            continue
+        try:
+            edits = gh_json(["api", "graphql", "-f", "query=" + query, "-f", "id=" + c["node_id"]])["data"]["node"]["userContentEdits"]
+            first = edits["nodes"][-1]
+            if (edits["totalCount"] == len(edits["nodes"]) and first["editedAt"] == c["created_at"]
+                    and not any(n["deletedAt"] for n in edits["nodes"])):
+                c["posted"] = first["diff"]
+        except (gc.Infra, KeyError, IndexError, TypeError):
+            pass
+    return comments
 
 
 def comment_facts(comments):
     """The facts of the issue comments the API lists (kit:owner-merge reads them the same way)."""
     return [{"url": c.get("html_url"), "author": (c.get("user") or {}).get("login"), "id": c.get("id"),
-             "author_type": (c.get("user") or {}).get("type"), "app": (c.get("performed_via_github_app") or {}).get("slug"),
+             "node_id": c.get("node_id"), "author_type": (c.get("user") or {}).get("type"), "app": (c.get("performed_via_github_app") or {}).get("slug"),
              "association": c.get("author_association"), "body": c.get("body") or "",
              "created_at": c.get("created_at"), "updated_at": c.get("updated_at")} for c in comments if isinstance(c, dict)]
 
@@ -622,7 +743,8 @@ def main(argv=None):
                 facts = json.load(f)
         except (OSError, ValueError) as e:
             raise gc.Infra("cannot read the facts: %s" % e.__class__.__name__)
-        carries = facts.get("carry") or {}
+        carries, same = facts.get("carry") or {}, facts.get("unchanged") or []
+        facts["unchanged"] = lambda sha: sha in same
         facts["carry"] = lambda sha: tuple(carries.get(sha) or (None, "not carried in these facts"))
     rc, lines = decide(facts, cfg)
     for ln in lines:

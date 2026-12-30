@@ -183,7 +183,7 @@ run "$GREENDIR" --jobs 4
 eq "$(printf '%s\n' "$OUT" | grep '^################ ' | tail -n 1)" "################ ledger" "--jobs 4: the ledger block is printed last (it runs after every other suite)"
 # the known-slow suites are launched first: with 2 jobs and three stubs, the slow one must start before the alphabetically later bbb
 SLOWDIR="$TMP/stubs-slowfirst"; CTLDIR="$TMP/stubs-slowfirst-ctl"; MGDIR="$TMP/stubs-slowfirst-mg"; mkdir -p "$SLOWDIR" "$CTLDIR" "$MGDIR"
-for pair in "$SLOWDIR:plugin-version" "$CTLDIR:zz-core" "$MGDIR:merge-guard"; do
+for pair in "$SLOWDIR:kit-owner-merge" "$CTLDIR:zz-core" "$MGDIR:merge-guard"; do
   d=${pair%%:*}; slow=${pair#*:}
   mk_stub "$d" aaa 'echo aaa >> "$OVERLAP_LOG"' 'sleep 0.5' 'ok a' 'summary'
   mk_stub "$d" bbb 'echo bbb >> "$OVERLAP_LOG"' 'ok b' 'summary'
@@ -191,7 +191,7 @@ for pair in "$SLOWDIR:plugin-version" "$CTLDIR:zz-core" "$MGDIR:merge-guard"; do
 done
 pos() { awk -v n="$1" '$0==n{print NR; exit}' "$LOG"; }
 run "$SLOWDIR" --jobs 2
-[ "$(pos plugin-version)" -lt "$(pos bbb)" ] && ok "--jobs 2: plugin-version starts before the alphabetically earlier bbb (slow suites first)" || bad "--jobs 2: plugin-version started after bbb ($(tr '\n' ' ' < "$LOG"))"
+[ "$(pos kit-owner-merge)" -lt "$(pos bbb)" ] && ok "--jobs 2: kit-owner-merge starts before the alphabetically earlier bbb (slow suites first)" || bad "--jobs 2: kit-owner-merge started after bbb ($(tr '\n' ' ' < "$LOG"))"
 eq "$(last)" "XANH 3/3 suite" "…and every suite still runs and is counted"
 run "$MGDIR" --jobs 2
 [ "$(pos merge-guard)" -lt "$(pos bbb)" ] && ok "--jobs 2: merge-guard (the longest suite) starts before the alphabetically earlier bbb" || bad "--jobs 2: merge-guard started after bbb ($(tr '\n' ' ' < "$LOG"))"
@@ -407,6 +407,63 @@ BRKT() {
 }
 BRKT no-runner-temp 's#^if \[ -n "${RUNNER_TEMP:-}" \] && \[ -z "${TMPDIR:-}" \] && \[ -d "$RUNNER_TEMP" \]; then$#if false; then#' 'tmpdir=[unset]'
 BRKT dir-kept 's#^cleanup() { rm -rf "$SUITE_RESULTS_DIR" "$OUTDIR" .*#cleanup() { rm -rf "$SUITE_RESULTS_DIR" "$OUTDIR"; }#' '[left 1]'
+
+echo "== the suites that sync most run in the memory volume, and its peak is judged =="
+# df is a stand-in on PATH: the type, size and free KiB come from the case; used = USED0 + 100 KiB a file
+# in the volume. The stubs remove their files at their end, as real suites do, so only a sample taken while they run sees them: in the
+# volume they wait (30 s at most) for the sample that saw all four, so a slow start of one of them does not decide the case.
+MDIR="$TMP/stubs-mem"; MEM="$TMP/memvol"; FBIN="$TMP/fake-df"; mkdir -p "$MDIR" "$MEM" "$FBIN"
+cat > "$FBIN/df" <<'EOF_DF'
+#!/bin/bash
+[ "$FAKE_TYPE" != error ] || exit 1
+n=$(find "$RUN_ALL_MEM_DIR" -type f 2>/dev/null | wc -l)
+[ "$n" -lt 4 ] || : > "$SEEN"
+echo "Filesystem Type 1024-blocks Used Available Capacity Mounted on"
+echo "tmpfs $FAKE_TYPE 1000 $((USED0 + n * 100)) $((1000 - USED0 - n * 100)) 0% /tmp"
+EOF_DF
+chmod +x "$FBIN/df"
+export SEEN="$TMP/mem-seen"
+HOLD='case "$TMPDIR" in "$RUN_ALL_MEM_DIR"/*) for _ in $(seq 1 300); do [ -e "$SEEN" ] && break; sleep 0.1; done;; esac'
+mk_stub "$MDIR" brain-layers 'echo "layers=[$TMPDIR]"; : > "$TMPDIR/a"; : > "$TMPDIR/b"' "$HOLD" 'rm "$TMPDIR/a" "$TMPDIR/b"' 'ok l' 'summary'
+mk_stub "$MDIR" brain-work 'echo "work=[$TMPDIR]"; : > "$TMPDIR/c"; : > "$TMPDIR/d"' "$HOLD" 'rm "$TMPDIR/c" "$TMPDIR/d"' 'ok w' 'summary'
+mk_stub "$MDIR" other 'echo "other=[$TMPDIR]"' 'ok o' 'summary'
+mrun() {  # mrun <type> <used KiB at the start> <run-all args…>; CAP=capped before it where the run must be red
+  local type=$1 used=$2; shift 2; rm -f "$SEEN"
+  OUT=$(${CAP:-} env -u NET_LOG -u TMPDIR PATH="$FBIN:$PATH" FAKE_TYPE="$type" USED0="$used" RUN_ALL_MEM_DIR="$MEM" RUNNER_TEMP="$RT" RUN_ALL_SUITE_DIR="$MDIR" bash "$RUN" "$@" 2>&1); RC=$?
+}
+mrun tmpfs 100 --jobs 4
+has "$OUT" "layers=[$MEM/run-all." "a tmpfs with room: brain-layers' tree is in it"
+has "$OUT" "other=[$RT/run-all." "…and a suite that is not named stays on the disk"
+has "$OUT" "memory volume: peak 0 MiB of 0 MiB (50 %), limit 60 %" "…the peak counts the suites that share the volume together"
+eq "$RC" 0 "…and under 60 % the run is green"
+eq "$(ls -A "$MEM" | wc -l | tr -d ' ')" 0 "…and the tree in memory is removed"
+CAP=capped mrun tmpfs 200 --jobs 4
+eq "$RC" 1 "a peak of 60 %: the run is red though every suite is green"
+eq "$(last)" "ĐỎ memory volume: limit 60 %: reached, take a suite out of MEM_SUITES" "…and says what to do"
+eq "$(ls -A "$MEM" | wc -l | tr -d ' ')" 0 "…and the tree in memory is removed after it too"
+for c in "btrfs 100 --jobs 4" "tmpfs 401 --jobs 4" "error 100 --jobs 4" "tmpfs 100 --jobs 1"; do
+  # shellcheck disable=SC2086
+  mrun $c
+  has "$OUT" "layers=[$RT/run-all." "$c (type, used KiB of 1000, jobs): brain-layers stays on the disk"
+  hasnt "$OUT" "memory volume:" "…with no memory line"
+  eq "$RC" 0 "…and the run is green"
+done
+# stopped by a signal (a CI timeout): the peak is printed and the tree in memory goes too. The suite outlives the sample, then runs on.
+mk_stub "$MDIR" brain-layers 'for i in 1 2 3 4; do : > "$TMPDIR/k$i"; done; sleep 30'
+rm -f "$SEEN"
+env -u NET_LOG -u TMPDIR PATH="$FBIN:$PATH" FAKE_TYPE=tmpfs USED0=0 RUN_ALL_MEM_DIR="$MEM" RUNNER_TEMP="$RT" RUN_ALL_SUITE_DIR="$MDIR" bash "$RUN" --jobs 4 > "$TMP/sig-mem.out" 2>&1 &
+RP=$!
+for _ in $(seq 1 300); do [ -e "$SEEN" ] && break; sleep 0.1; done
+[ "$(ls -A "$MEM" | wc -l | tr -d ' ')" = 1 ] && ok "SIGTERM: a suite was running in the memory volume" || bad "SIGTERM: no tree in the memory volume"
+sleep 0.5; kill -TERM "$RP"; wait "$RP"
+has "$(cat "$TMP/sig-mem.out")" "memory volume: peak 0 MiB of 0 MiB (" "SIGTERM: the peak is printed all the same"
+eq "$(ls -A "$MEM" | wc -l | tr -d ' ')" 0 "SIGTERM: the tree in memory is removed"
+# killed before its own cleanup: what it left still counts when the later suites run (the stub is rewritten as an input, not a break)
+mk_stub "$MDIR" brain-layers 'for i in 1 2 3 4 5 6; do : > "$TMPDIR/k$i"; done; kill -KILL $$'
+rm "$MDIR/test-brain-work.sh"
+CAP=capped mrun tmpfs 0 --jobs 4
+has "$OUT" "(60 %), limit 60 %: reached, take a suite out of MEM_SUITES" "a killed suite: the tree it left is in the peak, and the advice stands beside a red suite"
+eq "$(ls -A "$MEM" | wc -l | tr -d ' ')" 0 "…and is removed when the run ends"
 
 echo "== the default suite directory is the real one =="
 OUT=$(bash "$RUN" --jobs 2 batonrun-standard 2>&1); RC=$?

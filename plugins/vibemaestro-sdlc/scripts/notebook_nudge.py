@@ -166,8 +166,12 @@ def main():
         out = nudge(payload) if isinstance(payload, dict) else None
         if out:
             sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
-    except BaseException:
-        pass
+    except BaseException as e:
+        try:
+            import hookout
+            hookout.fault_note(e)
+        except BaseException:
+            pass
     return 0
 
 

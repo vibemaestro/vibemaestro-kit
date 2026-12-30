@@ -213,6 +213,7 @@ def review_card(s, st, d, did, ops, extra=(), sid=None):
         own = s.card_lines(st, time.time(), did.get("stale") or (), s.last_loss(d, sid), ops=ops, d=d)
         return s.card_text(own + ([s.EXT_NOTE] + list(extra) if extra else []))
     except Exception as e:  # noqa: BLE001 — string 1 carries the left brain: a card must not take it down
+        _jobs.fault_note(e)
         return s.card_text(["the card could not be computed (%s): brain doctor" % e.__class__.__name__])
 
 
@@ -228,6 +229,7 @@ def ext_lines(s, d, st, ops, source, sid, project, closed=False):
         return brain_ext.start_lines(d, st, ops if source == "compact" else None, source, source == "compact", session=sid,
                                      project=project)
     except Exception as e:  # noqa: BLE001 — string 1 carries the left brain: an extension must not take it down
+        _jobs.fault_note(e)
         return ["extensions could not be read (%s): brain doctor" % e.__class__.__name__]
 
 
@@ -346,6 +348,7 @@ def kick_backup(s, d, project):
     try:
         s.backup_kick(d, project)
     except Exception as e:  # noqa: BLE001 — a backup must not take the hook down
+        _jobs.fault_note(e)
         sys.stderr.write("brain: the due backup was not started: %s\n" % e.__class__.__name__)
 
 
@@ -578,6 +581,7 @@ def main(argv):
         if e.__class__.__name__ == "Gone" and e.__class__.__module__ == "brain_store":
             return 0                                # the shell's directory was deleted: nothing to say, as NoDirectory
         sys.stderr.write("brain hook %s: %s: %s\n" % (event, e.__class__.__name__, str(e)[:200]))
+        _jobs.fault_note(e)
     return 0
 
 

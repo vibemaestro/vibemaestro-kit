@@ -47,6 +47,8 @@ Khi Claude nói “xong rồi”, bạn cần biết việc đó đã đi qua nh
 
 - **Cổng cài một lần cho mỗi repo.** Đó là các CI check trên GitHub, và bạn chỉ cần bảo Claude cài (skill `install-gates`).
 - **Pull request không nới được cổng bằng cách sửa cấu hình.** Lý do là cổng đọc cấu hình từ nhánh base. Khi còn check đỏ, đường merge có bảo vệ của kit từ chối pull request đó.
+- **Ba agent, mỗi agent một việc.** `researcher` trả lời một câu hỏi từ code, tài liệu và web, ý nào cũng kèm nguồn. `design-reviewer` mở web app của bạn bằng Playwright có sẵn trong repo và đo những màn hình mà thay đổi chạm tới. `blind-grader` chấm các phiên bản của một thứ do AI làm ra mà không biết bản nào là bản nào.
+- **Worktree cũ tự dọn.** Claude làm mỗi thay đổi trong một thư mục riêng. Khi việc đã merge, trong thư mục không còn gì dở dang và 24 giờ không ai dùng, kit xoá thư mục đó ở chế độ nền; còn nghi ngờ thì giữ lại, và branch thì luôn còn. Trên Windows kit không xoá gì.
 
 Đọc thêm: [luồng làm việc, từng bước một](docs/using-the-kit.vi.md#luồng-làm-việc) và [từng cổng kiểm tra những gì](plugins/vibemaestro-sdlc/README.vi.md#cổng-gate).
 
@@ -67,6 +69,7 @@ Có những việc gồm nhiều bước nối nhau: sửa vài file, đổi cơ
 <p align="center"><img src="docs/images/batonrun-undo.vi.png" width="880" alt="Lời in ra của một lượt BatonRun trên repo mẫu: sửa xong config/pricing.json và web/pricing.md, bước migrate db/014_price.sql báo lỗi no such table: plans, rồi phần undo khôi phục hai file đã sửa và in VERDICT undo ok. Một đường vàng đi từ bước lỗi, qua hai lần khôi phục, về điểm đầu."></p>
 
 - **Không phải việc gì cũng rút lại được.** Việc như một lần merge được khai rõ trong script từ trước, và BatonRun báo cho bạn nếu nó không hoàn tác được.
+- **File bị xoá thì vào thùng rác.** Script BatonRun của Claude chuyển file hay thư mục của bạn vào thùng rác thay vì chạy `rm`. Kit giữ nó ở đó 14 ngày, trừ khi máy của bạn dọn thùng rác sớm hơn, và Claude đưa lại về chỗ cũ được.
 - **Bạn chọn khi nào Claude phải hỏi.** Ở chế độ `auto` (nên chọn), Claude tự duyệt lượt thường và báo cho bạn; lượt nó xếp vào loại xoá hẳn một thứ, mở rộng quyền truy cập hoặc rủi ro lớn khác thì nó hỏi bạn trước. Khi bạn chưa chọn, bạn duyệt mọi lượt.
 - **Cứ 5 lượt thì 4 lượt Claude tự làm trọn, không cần bạn ký.** Đó là 6.572 trên 8.247 lượt ở `auto` trên máy chúng tôi, trong khoảng mười tuần.
 
@@ -118,7 +121,7 @@ Nếu kit giúp được bạn, hãy gắn sao cho repo; muốn biết khi có b
 
 ## Đóng góp
 
-Muốn hỏi, báo lỗi hay đề xuất, hãy mở một [issue](https://github.com/vibemaestro/vibemaestro-kit/issues). Kit không nhận pull request. Muốn chạy plugin từ một bản checkout hay bản fork, hoặc chạy các bộ test, đọc [DEVELOPMENT.vi.md](DEVELOPMENT.vi.md).
+Muốn hỏi, báo lỗi hay đề xuất, hãy mở một [issue](https://github.com/vibemaestro/vibemaestro-kit/issues). Kit không nhận pull request. Khi một phần của chính kit hỏng, Claude cho bạn biết đó là lỗi của kit chứ không phải của bạn, và đề nghị một lần viết giúp bản báo lỗi; bạn đọc lại, và chỉ bạn gửi được. Muốn chạy plugin từ một bản checkout hay bản fork, hoặc chạy các bộ test, đọc [DEVELOPMENT.vi.md](DEVELOPMENT.vi.md).
 
 ## Báo cáo bảo mật
 

@@ -20,17 +20,19 @@ own call: no `cd <dir> &&`, no pipe, `| tail` or `| grep` after `sign`, `run` or
    a kit or kind takes its `Usage`. `go kit:gh-write --spec <file>` covers issue-create, issue-comment, comment-edit,
    issue-edit, issue-labels, pr-body-edit, issue-reopen, issue-close, pr-close, pr-ready, pr-create, file-pr; never by hand (a lone comment or ticket: step 0). Merge:
    `kit:merge-pr`; a merged branch: `kit:branch-delete`. A new label, tags, releases, a push: hand-written.
-2. **One is close: evolve it in place**: edit a fresh copy, `go` it, `pack` it under its name, never a copy (`log --stats`).
+2. **One is close: evolve it in place**: edit a copy, `go` it, `pack` it under its name, never a copy (`log --stats`).
    Other purpose or targets, a new `Stops` word, or a kit or kind: a new name (`new --from <kind>`).
 3. **None:** Write the baton (from the skeleton) to a fresh path and `go <that path> <args>` in the same response. Never
-   the baton in a heredoc on `go -`: Claude Code blocks it (`limits.md`). Independent batons of one
+   the baton in a heredoc on `go -`: Claude Code blocks it. Independent batons of one
    task go in the same response.
 4. **Met a second time: `pack <path> project:<name>`** (the repo's `.vibemaestro/batons/`, reviewed in its PR) or
-   **`user:<name>`** (this machine; a sandbox: `kits.md`); it needs an `ok` run of those bytes: write it keepable (`Params`, `Targets` patterns) at once.
-   Relay its `owner:` line in your next reply to the owner.
+   **`user:<name>`** (this machine; a sandbox: `kits.md`); it needs an `ok` run of those bytes: write it keepable (`Params`, `Targets` patterns).
+   Relay its `owner:` line in your next reply.
 5. **The act:**
-   - every change through `write "<plan line>" <command…>`; reads outside it run in every phase, rehearse too;
-   - resolved values in plan lines (full SHA, tag, absolute path, target repo or host), never a value the act moves;
+   - every change through `write "<plan line>" <command…>`; reads outside it run in every phase;
+   - resolved values in plan lines (full SHA, tag, absolute path, repo or host), never a value the act moves;
+   - remove no local path: `write "trash $P_X" baton-trash "$P_X"`, undo `baton-trash --undo "$P_X"` (14 days); for good:
+     `Stops: irreversible-delete`; its own build tree: `T="$(mktemp -d)"`, `rm` it freely;
    - one `Expect` line per write (below); no `source` or local helper; a file it reads is a `file` value (a secret: `path`), or its sha256 in a plan line;
    - undo compares every target with its before-state, or `Undo:` names what it leaves; an undo that cannot delete names
      what it leaves behind and exits non-zero; a late after-state: the write waits for it.
@@ -44,7 +46,7 @@ own call: no `cd <dir> &&`, no pipe, `| tail` or `| grep` after `sign`, `run` or
 No value holds a space, quote or `$`: free text is an `input` file you Write. After
 the gates, one line per key, in order: `P_DEST="$1"`; read only as `"$P_DEST"` (other tools: `limits.md`). `Targets`:
 patterns before ` — ` (`{dest} {dir}/** {repo}#{issue} — …`). Each plan line names one, and its absolute-path, repo, URL
-or `refs/` words all match one (file copies exempt). Targets not patterns: untested, and `pack` refuses them.
+or `refs/` words all match one (file copies exempt). Not patterns: untested, `pack` refuses them.
 
 ### How Expect matches the plan
 
@@ -56,7 +58,7 @@ character, `[…]` a set. It is not a prefix match. The counts must be equal: a 
 - plan `create docs/a b.txt`, Expect `create *` → ok
 - plan `create docs/a.txt`, Expect `create` → FAIL
 
-Four writes, four `Expect` lines (`*` is a SHA):
+Four writes (`*` is a SHA):
 ```
 # Expect: label create docs
 # Expect: milestone create v2
@@ -76,8 +78,7 @@ Four writes, four `Expect` lines (`*` is a SHA):
 
 ### The skeleton
 
-It passes `check` and `pack` as written. Replace the header, values, act, post-check and undo; copy `write()`, `gh_state()` and
-the final `case` unchanged. `gh_state`: `act.md`.
+Replace the header, values, act, post-check, undo; copy the rest.
 
 <!-- baton-skeleton -->
 ```bash
@@ -154,6 +155,7 @@ esac
 - A header field missing or twice, no Expect, a Stops word off the list, `Each` outside a kit; no `set -euo pipefail`.
 - `write()` or the `PHASE=` line not as the skeleton's; `$PHASE` read elsewhere; a final `case` unlike the skeleton's.
 - A `PLAN` line or a write (`gh`, `git push`, `kubectl apply`…) outside `write()`, or a function `write()` runs called without it.
+- An undeclared `rm`, `unlink`, `shred`, `find -delete` outside undo.
 - A local script or `source` (`act.md`); `diff`, `grep` or `cmp` in a pipeline unwrapped (`{ … || true; } | head`).
 - A stop pattern Stops lacks; `gh_state` in `$(…)`, backticks, a pipe, a subshell or `&`.
 - `Params` off the grammar; no values block; a `P_` name set elsewhere, unquoted, in `eval`, a heredoc or `gh -F`.
@@ -161,9 +163,9 @@ esac
 
 ## Stop list (`Stops:` header; any one: only the owner signs)
 
-- `irreversible-delete`: deletes what cannot come back: data volumes, namespaces, package versions, repositories, branches (merged: `kit:branch-delete`), tags, secret paths, databases, files outside the repository with no copy
+- `irreversible-delete`: deletes what cannot come back: data volumes, namespaces, package versions, repositories, branches, tags, secret paths, databases, files outside the repository with no copy
 - `secrets`: reads, prints, writes or rotates a secret
-- `security-boundary`: widens a boundary: RBAC, admission or network policy, making something public, an admin bypass; any value naming a settings file (`limits.md`)
+- `security-boundary`: widens a boundary: RBAC, admission or network policy, making something public, an admin bypass; any value naming a settings file
 - `cluster-lane`: changes a live cluster outside an approved lane: suspends reconciliation, drains nodes
 - `history-rewrite`: force-pushes or rewrites history on a shared branch
 - `money-org`: billing, plans, organisation admin (create or rename a repository, members)
@@ -173,15 +175,15 @@ esac
 - `recoverable-delete`: a kit's delete that undo puts back from a kept copy
 
 `check` flags a body line that looks like a stop act (`limits.md`): declare what the act does, not what the lint finds.
-A refused or owner-held act (exit 8) is never done by another route (command, ref or file edit, script, tool); a
+A refused or owner-held act is never done by another route (command, ref or file edit, script, tool); a
 passing check is not a yes. Report and wait.
 
 ## Reference files
 
-- `act.md`: remote programs, undo, run records, plugin scripts, `gh_state` paths, several batons.
-- `kinds.md`: running a kind.
+- `act.md`: remote programs, undo, run records, plugin scripts, `gh_state` paths.
+- `kinds.md`: a kind.
 - `kits.md`: a kit's refusals; places, `pack`, a sandbox, reviewed batons.
-- `modes.md`: exit 8, the owner's signature, queue, card, mode.
+- `modes.md`: exit 8, the owner's signature, queue, mode.
 - `permissions.md`: `permissions --check` fails.
 - `setup.md`: no launcher, or SessionStart's check fails.
-- `limits.md`: what is not guarded; non-shell values; stop patterns.
+- `limits.md`: what is not guarded; trash; non-shell values; stop patterns.

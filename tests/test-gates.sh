@@ -645,6 +645,9 @@ config keys the gates read:
   pr-body: pr.body.max_chars, pr.body.summary_max_lines, pr.body.evidence_max_lines, pr.body.tail_max_chars, tokens.summary_heading, tokens.evidence_heading
   pr-evidence: evidence.ui_paths, tokens.round_comment_prefix, commits.round_pattern
   dead-branches: dead_branches.max_merged_on_remote, branch.protected, branch.intent_prefix
+CONTRIBUTING.md must say, for pr-evidence:
+  a round comment starts "SHA: <full head SHA> — review round N", a check of a fix "SHA: <full head SHA> — fix check of round N" with the exact line "Fix check: pass" or "Fix check: defect: <what>; reach: <reach>"
+  such a comment is never edited: delete it and post a new one
 a gate judges a PR by the scripts and the config of its BASE branch: merge this change first, then it applies to later PRs'
 
 fam_nodep() {

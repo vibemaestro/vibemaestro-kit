@@ -21,6 +21,7 @@ import os
 import stat
 import sys
 
+import hookout
 import rules as R
 
 DEPENDENCY = "vibemaestro-sdlc"              # a `dependencies` item naming this makes a plugin a pack
@@ -204,6 +205,7 @@ def load(troot, project=None):
                             % (LOAD_SECONDS, len(packs)))
     except Exception as e:                      # a bug here costs the packs not read yet, never the hook
         warnings.append("rule packs were not all read (internal error %s)" % type(e).__name__)
+        hookout.fault_note(e, True)
     return packs, warnings
 
 

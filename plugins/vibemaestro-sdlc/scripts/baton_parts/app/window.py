@@ -1,13 +1,12 @@
-"""The owner's delegation window and plan-covered runs."""
+"""Plan-covered runs (go --row)."""
 import json
 import os
 import re
 import urllib.parse
 
-from baton_parts.domain.constants import LOG_FIELDS
 from baton_parts.app.printing import sha256, shown
 from baton_parts.app.script import remote_canon, reviewed_on
-from baton_parts.app.phases import ensure_state, state_dir
+from baton_parts.app.phases import ensure_state
 from baton_parts.app.grants import (
     TOUCH_PRS_MAX, approvals_for, gh_raw, touch_key, touch_mark, touch_uses)
 
@@ -15,39 +14,6 @@ from baton_parts.app.grants import (
 # names of modules that load after this one.
 B = None
 run_floor = None
-iso_seconds = None
-
-WINDOW_ID = re.compile(r"W[1-9][0-9]*\Z")
-
-
-def window_time(v):
-    """Seconds since the epoch of a brain time (YYYY-MM-DDTHH:MM:SSZ, or +00:00 for Z), or None."""
-    return iso_seconds(v[:-len("+00:00")] + "Z" if isinstance(v, str) and v.endswith("+00:00") else str(v))
-
-
-def log_last_time():
-    """The newest time in the last 64 KiB of log.tsv, or None: a clock behind it was set back, and reads no window. The newest, not
-    the last line's: a clock set back writes later lines with earlier times."""
-    try:
-        with open(os.path.join(state_dir(), "log.tsv"), "rb") as f:
-            f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - 65536))
-            tail = f.read().decode("utf-8", "replace").split("\n")
-    except OSError:
-        return None
-    return max((t for t in (iso_seconds(ln.split("\t")[-len(LOG_FIELDS):][0]) for ln in tail if ln) if t is not None), default=None)
-
-
-def window_record(w):
-    """What a signature record keeps of the window it was signed under."""
-    return {"id": w["id"], "created": w.get("created"), "expires": w.get("expires"), "lowers": w.get("lowers"),
-            "excludes": w.get("excludes") or []}
-
-
-def lowerable(signer, mode, stops, s):
-    """A coordinator-auto signature or run that `allowed` refuses only for its declared Stops, which a window may lower."""
-    return signer == "coordinator-auto" and mode == "auto" and bool(stops) and not s.value_why()
-
 
 ROW_LINE = re.compile(r"(?:([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+):)?(kb/plans/[A-Za-z0-9._/-]+\.md)#([A-Za-z0-9][A-Za-z0-9._-]*)\Z")
 

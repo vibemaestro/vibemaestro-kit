@@ -63,7 +63,7 @@ For the developer flow, `gh` and a GitHub repository give you the tracking issue
 
 ### Does it send anything about me?
 
-No. The update reminder reads the public repository's tags at most once a day, with no token. Turn it off with `VIBEMAESTRO_NO_UPDATE_CHECK=1`.
+No. The update reminder reads the public repository's tags at most once a day, with no token. Turn it off with `VIBEMAESTRO_NO_UPDATE_CHECK=1`. When a part of the kit itself fails, Claude may offer once to report it: you read the text, and only you can send it. See [When the kit itself fails](../plugins/vibemaestro-sdlc/README.md#when-the-kit-itself-fails).
 
 ## Use these even without the kit
 

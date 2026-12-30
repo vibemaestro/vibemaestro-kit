@@ -35,7 +35,7 @@ If not, do `intake` first.
    `language` (`sdlc_config.py get language`). The check counts the placeholder of every language (`<FILL`, and the Vietnamese one
    that `tokens.spec.placeholder` holds by default), so a spec that writes about one quotes the word without its `<`.
 
-2. **Fill in** — only from the intent: the story, its decisions and, for a task or a bug, a `## Brainstorm result` section.
+2. **Fill in** — only from the intent (the story, and the person's words in its issue) and, for a task or a bug, a `## Brainstorm result` section.
    **Add no idea of your own** and do not widen the scope beyond the story. A missing piece of information becomes an open point
    in `## To clarify`; do not guess.
    - The technical detail the story must not carry lives here: exact values, parameter names, status codes, matching rules, protocols. When
@@ -98,7 +98,7 @@ If not, do `intake` first.
    shows coding started: in a sandbox through `session-notify`, else in the local state file of the session; it never fails), then carry on: `vibemaestro-sdlc:plan` if the work must be split, or code in this
    worktree and then `vibemaestro-sdlc:ship`. The spec is living: when the code teaches something, update the spec (and the plan) in the same PR and say so in the PR
    body; that needs no new approval. Changing an AC of the story does: ask the owner (through the coordinator), and record the
-   answer as a decision of the story with the owner's words quoted — `kb.py check intent` and `kb.py check links` are red on a
+   answer in the spec's `## Constraints` as an item `- AC<n>: "<the owner's words>"` — `kb.py check intent` and `kb.py check links` are red on a
    story already on the base whose AC changed without one. Never silently work differently from the spec.
 
 ## An intent whose spec is already approved

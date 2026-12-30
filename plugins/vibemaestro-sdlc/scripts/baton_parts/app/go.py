@@ -14,13 +14,13 @@ from baton_parts.app import script as script_mod
 from baton_parts.app.script import drop_userinfo, origin_note, place_of
 from baton_parts.app.bound_values import bind_call, input_staleness
 from baton_parts.app.phases import (
-    allowed, binding_of, ensure_state, log_value, mode_state, plan_sha, print_problems, steering, unconfirmed_mode)
-from baton_parts.app.claude import IN_TERMINAL, in_sandbox, no_dialog_here, session_id
+    allowed, binding_of, ensure_state, log_value, mode_state, owner_merge, plan_sha, print_problems, steering, unconfirmed_mode)
+from baton_parts.app.claude import IN_TERMINAL, MERGE_DESCRIPTION, in_sandbox, no_dialog_here, session_id
 from baton_parts.app.queue import queue_item
 from baton_parts.app.grants import plan_text
-from baton_parts.app.window import ROW_LINE, lowerable, row_cover
+from baton_parts.app.window import ROW_LINE, row_cover
 from baton_parts.app.commands import (
-    copy_note, elsewhere_lines, needs_quoting, owner_commands, quoting_note, rehearsed, sandbox_handoff, script_and_args, signed,
+    copy_note, elsewhere_lines, moved_note, needs_quoting, owner_commands, quoting_note, rehearsed, sandbox_handoff, script_and_args, signed,
     signed_run)
 
 # Set by baton.py when it loads (by the copy loaded last): its handle, the names kept there that this module reads bare and the
@@ -28,7 +28,6 @@ from baton_parts.app.commands import (
 B = None
 Script = None
 check_script = None
-window_cover = None
 entry_command = None
 
 
@@ -243,9 +242,6 @@ def cmd_go(rest):
         stops, _u = s.stops()
         mode, chosen = mode_state()
         why = allowed("coordinator-auto", mode, stops, s.value_why())
-        win, wwhy = (window_cover(s, stops, args) if why and not queue and row is None and lowerable("coordinator-auto", mode, stops, s)
-                     else (None, None))
-        why = None if win else why
         if queue and not why:
             raise B.Stop(USAGE, "go --queue: %s needs no owner here (mode %s, Stops none): go without --queue runs it", s.name, mode)
         if row is not None and (why or script_mod.ROW_CHECKOUT):   # where go would stop for the owner, the owner's approval may
@@ -287,8 +283,6 @@ def cmd_go(rest):
                 return OK
             for ln in card:
                 say("%s", ln)
-            if wwhy:                                    # a live window of this session's brain that does not cover it
-                say("%s", shown("window: not lowered: %s", wwhy))
             say("detail: %s (check and rehearse output)", detail)
             sign_cmd, run_cmd = owner_commands(path, args, seal)
             say("script: %s", s.real)
@@ -317,6 +311,8 @@ def cmd_go(rest):
                     say("%s", ln)
             else:
                 say("on the owner's go: %s", sign_cmd)
+                if owner_merge(s.real):
+                    say("with the description: %s", MERGE_DESCRIPTION)
                 say("then:              %s", run_cmd)
             if rowline:
                 say("%s", rowline)
@@ -372,7 +368,7 @@ def cmd_go(rest):
             say("go: stopped at %s (exit %d): %s", "post-check" if at_check else "run", rc, result)
             return rc if rc != OK else UNKNOWN
         step = "log"
-        tail = " — " + planned[1]["signed_by"] if planned else " — window " + win["id"] if win else ""
+        tail = (" — " + planned[1]["signed_by"] if planned else "") + moved_note()
         if s.kept is None:
             say("go: ok — %d write%s — %s%s", len(plan), "" if len(plan) == 1 else "s", out_path, tail)
         else:                                           # go holds the sign line back: its one line carries the label

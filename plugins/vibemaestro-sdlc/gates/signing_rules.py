@@ -66,14 +66,12 @@ DEFAULT = {
     "lists": {
         BATON: ["STOP_WORDS", "SIGN_AGAIN_STOPS", "PLAN_SECRETS_KITS", "PLAN_BOUNDARY_KITS", "parse_header", "stops_of", "KIT_ROOT",
                 "KINDS_DIR", "KINDS_REAL",
-                "APPROVAL_LIFE_MAX", "WINDOW_NEVER", "WINDOW_NEVER_BATONS", "WINDOW_LIFE_MAX",
-                "WINDOW_FLOOR_PATHS", "WINDOW_FLOOR_PREFIXES", "WINDOW_FLOOR_BATON_DIRS"],
+                "APPROVAL_LIFE_MAX"],
         "plugins/vibemaestro-sdlc/scripts/sdlc_config.py": ["MERGE_DENY_DEFAULT"],
         "plugins/vibemaestro-sdlc/scripts/kb_plan.py": ["TOUCH_KINDS", "TOUCH_ONCE_KINDS", "secret_touch", "TOUCH_OBJECT_KINDS",
                                                        "TOUCH_JUDGES", "TOUCH_JUDGE_DIRS", "parse_touches", "touch_kind", "judges", "is_judge"],
         # the brain's answers to "who is the owner": each name under the file that holds its def
         BRAIN + "scripts/brain_store.py": ["answerers", "owner_op", "owner_check"],
-        BRAIN + "scripts/brain_store_parts/app/ownersteps.py": ["window_scope_check"],
     },
     "files": ["plugins/vibemaestro-sdlc/gates/signing_rules.py", "plugins/vibemaestro-sdlc/gates/gate_common.py",
               ".github/workflows/signing-rules.yml", "plugins/vibemaestro-sdlc/gates/baton.py"]    # the last: a copy there would shadow scripts/

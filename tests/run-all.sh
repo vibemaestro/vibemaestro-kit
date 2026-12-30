@@ -19,6 +19,7 @@
 #   RUN_ALL_SUITE_DIR=<dir>               chỉ dành cho tests/test-run-all.sh: thư mục chứa test-*.sh thay cho thư mục này
 #   RUN_ALL_PLANNER=<file>                only for tests/test-run-all.sh: the planner script run instead of tests/plan.py
 #   RUN_ALL_CGROUP_DIR=<dir>              only for tests/test-run-all.sh: the cgroup v2 directory read instead of /sys/fs/cgroup
+#   RUN_ALL_MEM_DIR=<dir>                 only for tests/test-run-all.sh: the volume looked at for the suites in memory instead of /tmp
 # Before its last line (and when INT/TERM stops it) the run prints `resources: …`: the jobs and why, and where the files exist the OOM
 # kills during the run (memory.events), the cgroup's memory and pids peaks with their limits (peaks since the cgroup began, not only
 # this run: on CI the job's container) and kernel.pid_max. Why: a suite stopped by SIGKILL (137) is an OOM only if that count moved;
@@ -92,6 +93,29 @@ if [ -n "${RUNNER_TEMP:-}" ] && [ -z "${TMPDIR:-}" ] && [ -d "$RUNNER_TEMP" ]; t
   if RUNNER_TMP_OWN=$(mktemp -d "$RUNNER_TEMP/run-all.XXXXXX" 2>/dev/null); then export TMPDIR="$RUNNER_TMP_OWN"; else RUNNER_TMP_OWN=""; fi
 fi
 
+# The suites that sync most go to memory when /tmp is a tmpfs with 60 % free (the CI runner's; only with RUNNER_TEMP as above, not under
+# --jobs 1): the node's disk stalls for minutes. A full /tmp evicts the runner pod, so a name is added only with its
+# sync calls and peak size measured, and a run whose peak reaches 60 % is red. df counts the whole volume, a killed suite's tree too.
+MEM_SUITES=" brain-layers brain-transfer brain-close brain-stale brain-matrix brain-store brain-work brain-extension "
+MEM_DIR=${RUN_ALL_MEM_DIR:-/tmp}; MEM_TMP=""; MEM_RAN=0; MEM_PEAK=0; MEM_KB=0; MEM_AT=-1
+mem_df() { df -PTk "$MEM_DIR" 2>/dev/null | awk 'NR==2 && $2=="tmpfs" && $3>0 && $3" "$4" "$5 ~ /^[0-9]+ [0-9]+ [0-9]+$/ {print $3, $4, $5}'; }   # → size used free, KiB
+mem_sample() {
+  local used
+  [ -n "$MEM_TMP" ] || return 0
+  MEM_AT=$SECONDS; read -r _ used _ <<< "$(mem_df)"
+  [ "${used:-0}" -le "$MEM_PEAK" ] || MEM_PEAK=$used
+}
+MEM_FULL=""
+mem_line() {  # the peak, also when a signal stops the run; sets MEM_FULL
+  [ "$MEM_RAN" = 1 ] || return 0
+  [ $((MEM_PEAK * 100)) -lt $((MEM_KB * 60)) ] || MEM_FULL=": reached, take a suite out of MEM_SUITES"
+  echo "memory volume: peak $((MEM_PEAK / 1024)) MiB of $((MEM_KB / 1024)) MiB ($((MEM_PEAK * 100 / MEM_KB)) %), limit 60 %$MEM_FULL"
+}
+if [ -n "$RUNNER_TMP_OWN" ] && [ "$JOBS" -gt 1 ]; then
+  read -r MEM_KB _ free <<< "$(mem_df)"
+  if [ -n "$MEM_KB" ] && [ $((free * 100)) -ge $((MEM_KB * 60)) ]; then MEM_TMP=$(mktemp -d "$MEM_DIR/run-all.XXXXXX" 2>/dev/null) || MEM_TMP=""; fi
+fi
+
 # what the run had and used, from the cgroup v2 files that exist (none outside Linux): one line printed before the last one
 OOM_BEFORE=$(awk '$1 == "oom_kill" {print $2}' "$CGROUP_DIR/memory.events" 2>/dev/null)
 mib() { case "$1" in ''|*[!0-9]*) echo "$1";; *) echo "$(($1 / 1048576)) MiB";; esac; }
@@ -139,7 +163,7 @@ EOF_A
   [ "$before_i" = "$after_i" ] || { GUARD_CHANGED="$GUARD_CHANGED index"; echo "guard: index changed: fingerprint before $before_i, after $after_i"; }
   GUARD_CHANGED=${GUARD_CHANGED# }
 }
-cleanup() { rm -rf "$SUITE_RESULTS_DIR" "$OUTDIR" ${RUNNER_TMP_OWN:+"$RUNNER_TMP_OWN"}; }
+cleanup() { rm -rf "$SUITE_RESULTS_DIR" "$OUTDIR" ${RUNNER_TMP_OWN:+"$RUNNER_TMP_OWN"} ${MEM_TMP:+"$MEM_TMP"}; }
 trap cleanup EXIT
 PIDS=()
 # On INT/TERM the running suites are stopped too (not only run-all): a CI timeout must not leave orphans writing into a removed tree.
@@ -148,7 +172,7 @@ stop() {
   local p i
   for i in ${PIDS[@]+"${!PIDS[@]}"}; do DUR[$i]=$((SECONDS - T0[$i])); echo "stopped: ${NAMES[$i]} after ${DUR[$i]} s"; done
   for p in ${PIDS[@]+"${PIDS[@]}"}; do kill -TERM "$p" 2>/dev/null; done; for p in ${PIDS[@]+"${PIDS[@]}"}; do wait "$p" 2>/dev/null; done
-  guard_check; slowest; resources; exit "$1"
+  guard_check; slowest; resources; mem_line; exit "$1"
 }
 trap 'stop 130' INT
 trap 'stop 143' TERM
@@ -218,13 +242,8 @@ if [ "$TOTAL" -gt 0 ]; then
     # `ledger` once all the others are done. Why: the longest suite sets the wall time of the run only if it starts early; in
     # alphabetical order a 40-minute suite started after the first 50 and the run met its 45-minute timeout.
     # The list is a launch order only, never a filter: a name that is not in this run (a filter, a plan) is skipped.
-    # Measured, longest first: the seven suites over 470 s in the last scheduled full run before this list (merge-guard 1169 s,
-    # baton-gh-write 966, brain-matrix 865, baton-plugin-update 806, baton 734, baton-workflow-dispatch 524, plugin-version 474;
-    # next brain-stale 393; config, on the old list, 243), each time rebuilt from the run's log (a suite starts when the block
-    # that freed its slot is printed), and brain-layers, newer than that run, which by its launch order ran about 37 minutes of a
-    # 39-minute planned run. Most of those times were planted breaks, now being removed: set the list again from the `slowest:`
-    # line and each block's `· T s` once they are gone.
-    SLOW_FIRST=(brain-layers merge-guard baton-gh-write brain-matrix baton-plugin-update baton baton-workflow-dispatch plugin-version)
+    # The suites over 200 s in the last scheduled full run (23/12); set it again from a full run's `slowest:` line and `· T s`.
+    SLOW_FIRST=(brain-layers merge-guard brain-transfer coordinator-bootstrap kit-owner-merge brain-matrix baton-gh-write baton brain-close brain-stale brain-store)
     ORDER=(); LEDGER=-1
     for n in "${SLOW_FIRST[@]}"; do
       for i in "${!NAMES[@]}"; do [ "${NAMES[$i]}" = "$n" ] && ORDER+=("$i"); done
@@ -235,8 +254,10 @@ if [ "$TOTAL" -gt 0 ]; then
     done
     NEXT=0; RUNNING=(); DONE=0; LEDGER_STARTED=0
     start() { # start <index> — the suite itself is the background job, so its pid is the one a signal must reach
+      local tmp=()
+      if [ -n "$MEM_TMP" ] && [[ $MEM_SUITES == *" ${NAMES[$1]} "* ]]; then tmp=(TMPDIR="$MEM_TMP"); MEM_RAN=1; fi
       T0[$1]=$SECONDS
-      bash "${FILES[$1]}" > "$OUTDIR/$1.out" 2>&1 < /dev/null &
+      env ${tmp[@]+"${tmp[@]}"} bash "${FILES[$1]}" > "$OUTDIR/$1.out" 2>&1 < /dev/null &
       PIDS[$1]=$!
       RUNNING+=("$1")
     }
@@ -257,14 +278,17 @@ if [ "$TOTAL" -gt 0 ]; then
       if [ "$NEXT" -ge ${#ORDER[@]} ] && [ ${#RUNNING[@]} -eq 0 ] && [ "$LEDGER" -ge 0 ] && [ "$LEDGER_STARTED" = 0 ]; then
         start "$LEDGER"; LEDGER_STARTED=1
       fi
+      [ "$MEM_AT" = "$SECONDS" ] || mem_sample
       [ "$DONE" -lt "$TOTAL" ] && sleep 0.1
     done
     wait
+    mem_sample
   fi
 fi
 
 slowest
 resources
+mem_line
 echo "################"
 if [ "$TOTAL" -eq 0 ]; then echo "FAIL: không suite nào được chạy"; exit 1; fi
 RED=()
@@ -276,4 +300,5 @@ if [ ${#RED[@]} -gt 0 ]; then
   echo "ĐỎ ${#RED[@]}/$TOTAL suite: ${RED[*]}${GUARD_CHANGED:+; guard: the worktree changed during the run ($GUARD_CHANGED)}"; exit 1
 fi
 if [ -n "$GUARD_CHANGED" ]; then echo "ĐỎ guard: the worktree changed during the run ($GUARD_CHANGED)"; exit 1; fi
+if [ -n "$MEM_FULL" ]; then echo "ĐỎ memory volume: limit 60 %$MEM_FULL"; exit 1; fi
 echo "XANH $TOTAL/$TOTAL suite"

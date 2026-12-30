@@ -29,6 +29,7 @@ PARSING = {   # file → the top-level names whose strings read both languages (
                "WHEN_THEN_RX"},
     "kb_index.py": {"fold"},
     "pr_evidence.py": {"E2E_SKIP"},
+    "kit_feedback.py": {"AFTER_COMMAND"},
 }
 VI_DEFAULT = {"sdlc_config.py": {"DEFAULTS", "DEFAULT_FLOW"}}
 BILINGUAL = {"quiet_save.py": {"MARKER_TEXT"}}   # the marker file of the old copies: a Vietnamese line, then an English one

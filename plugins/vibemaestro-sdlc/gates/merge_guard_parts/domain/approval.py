@@ -2,7 +2,18 @@
 import re
 
 TOUCH_ARTIFACT, TOUCH_CAP = "trust-touches", 1 << 20
+# the words the risk-tier gate puts fifth on a line of a v3 block, in its order: what needs the owner, what it could not judge
+GATE_WORDS = (("needs the owner", ("secret", "access", "network", "exposure", "policy", "data", "flux", "money", "sandbox", "check-config",
+                                   "code", "platform")),
+              ("could not judge", ("render", "kind", "tree")))
 PLAN_LINE = re.compile(r"plan:\s*(?:([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+):)?(kb/plans/[A-Za-z0-9._/-]+\.md)#([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def gate_text(words, refused):
+    """What v3 blocks say, in the gate's own form, else '': `needs the owner: <word> \u00d7<n>, ...; could not judge: <word> \u00d7<n>`,
+    after why a v3 block, or its words, were refused (none of them count)."""
+    parts = [(head, ", ".join("%s \u00d7%d" % (w, words.count(w)) for w in table if w in words)) for head, table in GATE_WORDS]
+    return "; ".join(["trust-touches v3 refused: %s" % why for why in refused] + ["%s: %s" % p for p in parts if p[1]])
 
 
 def change_text(c):

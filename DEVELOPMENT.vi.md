@@ -24,8 +24,8 @@ scripts/                                   bản export công khai, cổng quét
 Bên trong `plugins/vibemaestro-sdlc/`:
 
 ```
-hooks/hooks.json            các lệnh SessionStart và PreToolUse (Edit, Write, NotebookEdit, Bash)
-scripts/vsdlc.py            lõi hook; session-start.py, pre-edit.py và pre-bash.py là các điểm vào của nó
+hooks/hooks.json            các lệnh SessionStart và PreToolUse (Edit, Write, NotebookEdit, Bash, Agent)
+scripts/vsdlc.py            lõi hook; session-start.py, pre-edit.py, pre-bash.py và pre-agent.py là các điểm vào của nó
 scripts/hookout.py          đầu ra hook: cảnh báo và khử trùng mỗi phiên một lần
 scripts/rules.py            tra luật (applyTo, applyWhen, level: block); rule_packs.py luật của các plugin phụ thuộc
 scripts/sdlc_config.py      đọc và kiểm config

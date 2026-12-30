@@ -13,13 +13,13 @@ decide without asking), the brief and sdlc win.
 - **Explain "why" before doing.** Give the reason (constraint, security, cost), not only a command.
 - **Work in a worktree of its own, and run it before opening a PR.** The test: *which command proves what you just changed?* Run it.
   What a subagent returns is a claim, not evidence: run the acceptance command again yourself before you believe it.
-- **State the requirement and the solution; execution may go to a subagent.** When you hand a task to a subagent, write *what must be true*
-  (with the acceptance command) and *which way, and why* (with the context you measured) — not which file, line or command order. The brief is
-  its contract: outside it, it stops and asks. State that must survive a compaction lives in the PR body and `kb/`, not only in the conversation.
-  A subagent runs on the model of its job: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sdlc_config.py" get agents.<key>` prints it, passed as the Agent tool's `model`; `agents.worker_model` for execution,
-  `agents.search_model` for a read-only search, `agents.review_model` for the fresh-context review. If the read fails, use the plugin default
-  (the same command with `--default`), tell the person what `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/kb.py" config check` names, and do not edit the config for them; if the `--default` read fails too,
-  ask the person which model to use.
+- **State the requirement and the solution; execution may go to a subagent.** When you hand it a task, write *what must be true*
+  (with the acceptance command) and *which way, and why* (with the measured context) — not which file, line or command order. The brief is
+  its contract: outside it, it stops and asks. State that must survive a compaction lives in the PR body and `kb/`.
+  A subagent runs on the model of its job, named in the call (a hook refuses a general-purpose or Explore call without): search, reading, measuring: `sonnet` or
+  `vibemaestro-sdlc:researcher` (`agents.search_model`); code, products, unsure: `agents.worker_model`; review, grading: `agents.review_model`
+  (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sdlc_config.py" get agents.<key>`). To decide on a search alone: a stronger model; check its claims. If the read fails, use
+  the default (the same command with `--default`), tell the person what `kb.py config check` (same folder) names, never edit it; if that fails too, ask.
 - **A privileged action follows CodeAct, delivered as BatonRun.** A write outside the session (GitHub, a registry, the user's plugin config, a deletion, a live system): a simple write (one step, reversible, not on the stop
   list, not met before: one comment, one ticket) is done directly; a task of two or more writes is a flow: never split it into simple writes. Otherwise `~/.local/state/vibemaestro/baton/bin/baton list <keyword>`; one fits: `~/.local/state/vibemaestro/baton/bin/baton go <prefix>:<name> key='value'…`; one is close: evolve it in place; none: write it (skill `batonrun`;
   `docs/batonrun.md` in the plugin root) and keep it with `pack` the second time. Adding a permission rule: `go kind:settings-merge`, never an Edit. A stop-list act waits for the owner; a refused act is never done another way. Never hand the owner command lines to type.

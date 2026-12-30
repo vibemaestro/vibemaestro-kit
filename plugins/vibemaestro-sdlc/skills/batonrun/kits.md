@@ -358,13 +358,14 @@ one call for the whole sitting:
 
 A word that is not an option starts the next pull request; each option belongs to the pull request before it. A check name is
 percent-encoded (`internal-term%20scan`, `build%20%28linux%29`): the owner's dialog takes plain words only. `go` exits 8 with one
-card, one plan line per pull request (head, files count and hash, the guard's owner reason with every denied and floor path, checks,
+card, one plan line per pull request (head, files count and hash, the gate's words counted when its block is `trust-touches v3`, the guard's owner reason with every denied and floor path, checks,
 accepted reds, admin); the owner signs one `sign --by
-owner --seal …` dialog and one `run` merges them in order, each read again just before its merge and pinned with
+owner --seal …` dialog, which opens with those plan lines (the call takes the one description `go` prints), and one `run` merges them in order, each read again just before its merge and pinned with
 `--match-head-commit`. Rehearse refuses (exit 3, naming the pull request) when any one is not open, a draft, at another head, not
-mergeable, has a red check run or commit status it does not accept (read as the guarded merge reads them: every run, the latest
+mergeable, has a base branch whose name is not plain ASCII, has a red check run or commit status it does not accept (read as the guarded merge reads them: every run, the latest
 per workflow and name), no check run that passed (only skipped runs or statuses), an accepted red that is absent or not red, a check run under `--no-checks`, or a
-required image missing. It refuses too, at rehearse and again at run, a pull request the guarded merge's dry run does not fail on
+required image missing, or fails the guard's `run-base` (a check that may have judged another base; the guard's line says what to
+do), whatever else it fails. It refuses too, at rehearse and again at run, a pull request the guarded merge's dry run does not fail on
 `deny`, `own-inputs` or `touches`: that one is the coordinator's merge through `kit:merge-pr`, unless it is given `--admin` and
 GitHub blocks its plain merge (merge state `BLOCKED`, as a base ruleset that restricts updates gives): then its plan line says the
 guard passes every condition (with `--behind auto` when it fails only on behind) and the owner chose to sign it, that `BLOCKED`

@@ -43,18 +43,21 @@ PY
 # guard_cmd <plugin> <dir> <state> <session> <command> — the plugin's guard hook (hooks.json's baton-guard.py) run as Claude Code
 # runs it for the Bash call <command> from <dir>, mode BATON_ASK_MODE (default), plus BT_ENV: in a mode with a dialog it writes the
 # record `sign --by owner` needs. BATON_ASK_AGENT=<id>: the call is a subagent's (the hook input names it). Prints the hook's
-# decision (ask, deny, or nothing).
+# decision (ask, deny, or nothing). BATON_ASK_DESC=<text>: the Bash call's description; BATON_ASK_REASON=<file>: the dialog's text goes there.
 guard_cmd() {
   local p=$1 d=$2 st=$3 ses=$4 pl
   pl=$(python3 -c 'import json, sys
-d, ses, mode, cmd, agent = sys.argv[1:6]
+d, ses, mode, cmd, agent, desc = sys.argv[1:7]
 print(json.dumps(dict({"session_id": ses, "permission_mode": mode, "cwd": d, "hook_event_name": "PreToolUse", "tool_name": "Bash",
-                       "tool_input": {"command": cmd}}, **({"agent_id": agent} if agent else {}))))' \
-       "$d" "$ses" "${BATON_ASK_MODE:-default}" "$5" "${BATON_ASK_AGENT:-}")
+                       "tool_input": dict({"command": cmd}, **({"description": desc} if desc else {}))}, **({"agent_id": agent} if agent else {}))))' \
+       "$d" "$ses" "${BATON_ASK_MODE:-default}" "$5" "${BATON_ASK_AGENT:-}" "${BATON_ASK_DESC:-}")
   printf '%s' "$pl" | ( cd "$d" && cenv XDG_STATE_HOME="$st" ${BT_ENV[@]+"${BT_ENV[@]}"} python3 "$p/scripts/baton-guard.py" ) 2>/dev/null \
     | python3 -c 'import json, sys
 t = sys.stdin.read().strip()
-print(json.loads(t)["hookSpecificOutput"]["permissionDecision"] if t else "")'
+o = json.loads(t)["hookSpecificOutput"] if t else {}
+if sys.argv[1]:
+    open(sys.argv[1], "w", encoding="utf-8").write(o.get("permissionDecisionReason", ""))
+print(o.get("permissionDecision", ""))' "${BATON_ASK_REASON:-}"
 }
 # owner_asked <plugin> <dir> <state> <session> <args after `sign`...> — guard_cmd for `python3 <plugin>/scripts/baton.py sign <args>`
 owner_asked() {
@@ -68,25 +71,25 @@ mode_asked() {
   guard_cmd "$p" "$d" "$st" "$ses" "$(python3 -c 'import shlex, sys; print(shlex.join(["python3", sys.argv[1] + "/scripts/baton.py", "mode"] + sys.argv[2:]))' "$p" "$@")"
 }
 # typed <plugin> <dir> <state> <session> <baton args...> — guard_cmd for `python3 <plugin>/scripts/baton.py <args>`, its decision
-# dropped: the hook's record that the main session typed this very call, alone in its Bash call, which a window and `go --row` need
+# dropped: the hook's record that the main session typed this very call, alone in its Bash call, which `go --row` needs
 typed() {
   local p=$1 d=$2 st=$3 ses=$4; shift 4
   guard_cmd "$p" "$d" "$st" "$ses" "$(python3 -c 'import shlex, sys; print(shlex.join(["python3", sys.argv[1] + "/scripts/baton.py"] + sys.argv[2:]))' "$p" "$@")" >/dev/null
 }
 # window_brain <dir> — a brain plugin at <dir> whose `windows --json` answers <dir>/windows.json (window_says): what a brain
-# answered is the case's input, for a suite with no brain of its own and for a scope today's brain refuses to pin (new bytes, not a break)
+# before windows stopped lowering signing answered is the case's input: today's has no such command (new bytes, not a break)
 window_brain() {
   mkdir -p "$1/scripts"   # its file written from inside the directory: a fake, not a path the planner reads as the brain plugin's
   ( cd "$1/scripts" && printf 'import os, sys\nsys.stdout.write(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "windows.json")).read())\n' > brain.py )
 }
-# window_says <dir> <session> <the words it lowers, space separated> [pinned, s from now] [expires, s from now] — the answer of
-# window_brain's brain: W1 live, pinned by <session> a minute ago for an hour, with that scope; no word: no window
+# window_says <dir> <session> <the words it lowers, space separated> — the answer of window_brain's brain: W1 live, pinned by
+# <session> a minute ago for an hour, with that scope; no word: no window
 window_says() {
   python3 -c 'import json, sys, time
-d, ses, lowers, c, e = sys.argv[1:6]
-t = lambda n: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + int(n)))
-w = {"id": "W1", "status": "live", "lowers": lowers.split(), "excludes": [], "session": ses, "created": t(c), "expires": t(e)}
-json.dump({"windows": [w] if lowers.split() else []}, open(d + "/windows.json", "w"))' "$1" "$2" "$3" "${4:--60}" "${5:-3600}"
+d, ses, lowers = sys.argv[1:4]
+t = lambda n: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + n))
+w = {"id": "W1", "status": "live", "lowers": lowers.split(), "excludes": [], "session": ses, "created": t(-60), "expires": t(3600)}
+json.dump({"windows": [w] if lowers.split() else []}, open(d + "/windows.json", "w"))' "$1" "$2" "$3"
 }
 
 # charter_left <plugin copy> <state> <dir> [<row key>] — a focus charter for P8 as an older kit signed it from <dir> into <state>,

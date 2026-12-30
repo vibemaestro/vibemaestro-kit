@@ -83,7 +83,7 @@ UPSTREAM_HAS_KB = {
 
 
 # Skill directories the "Skills of the plugin" line leaves out on purpose (an old skill name that forwards to its new one for one release).
-SKILLS_NOT_LISTED = ("coordinator-bootstrap", "history")   # an old name; an everyday skill the everyday core names itself
+SKILLS_NOT_LISTED = ("coordinator-bootstrap", "history", "kit-feedback")   # an old name; skills the session start names itself
 
 
 # ── SessionStart: the current-state index (B1.7 of the brain ladder) ───────────────────────────────
@@ -110,7 +110,7 @@ GIT_MISSING = ("vibemaestro: this machine has no Git. The kit needs Git to keep 
 # A subagent gets no SessionStart context (measured): this hook gives it a short core. The hooks.json matcher skips these types,
 # which cannot edit the repo; the hook skips them too, so a matcher Claude Code reads differently costs nothing. Any other type,
 # or none, gets the core: a subagent that writes code without it is the costly side of a doubt.
-READ_ONLY_AGENTS = ("Explore", "Plan", "claude-code-guide", "statusline-setup")
+READ_ONLY_AGENTS = ("Explore", "Plan", "claude-code-guide", "statusline-setup", "vibemaestro-sdlc:researcher", "vibemaestro-sdlc:blind-grader")
 SUBAGENT_CORE = "templates/subagent-core.md"
 SUBAGENT_MAX = 3000                 # characters of the core a subagent gets: it is paid on every subagent the session starts
 

@@ -61,4 +61,10 @@ if __name__ == "__main__":
         sys.exit(main())
     except Exception as e:                              # fail-open: no record was written, so sign --by owner refuses
         sys.stderr.write("baton-guard: %s: %s\n" % (type(e).__name__, e))
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        try:
+            import hookout
+            hookout.fault_note(e)
+        except Exception:                               # noqa: BLE001
+            pass
         sys.exit(0)

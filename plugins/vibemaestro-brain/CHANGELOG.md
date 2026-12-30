@@ -2,6 +2,17 @@
 
 Newest first. Each `## <version>` is a public release, written from the change notes it ships; the first public release is 0.1.0.
 
+## 0.8.0
+
+Released together: vibemaestro-sdlc 0.10.0, vibemaestro-brain 0.8.0
+
+- minor: A delegation window (`brain owner add --kind window`) no longer signs anything: it is a note of what you allowed until a time. A BatonRun script that declares a stop runs under your own signature or a row of a plan you approved, as before. The window options `--lower` and `--exclude` and the command `brain windows` are gone; windows you pinned earlier stay readable.
+- minor: The kit tells you when a fault is its own and not yours. When a part of the kit breaks, or you say the kit blocks you or breaks a promise, the new skill `kit-feedback` asks once whether you want to report it, writes the report with a made-up example, names the private data it finds in it (it may miss some, so you read every word), looks for an earlier report, and gives a link that you submit yourself. Nothing is sent without you. `"upstream_issues": false` in `.vibemaestro/sdlc.json` turns the offers off in a folder. A hook that fails quietly now leaves the kind and place of its error on your machine, never its message, so the next session can tell you.
+
+### Upgrade notes
+
+- If you pinned a window with `--lower`, the runs it signed for you now wait for your signature or a row of a plan you approved. Update both plugins together; with only one of them updated, nothing is signed under a window either.
+
 ## 0.7.0
 
 Released together: vibemaestro-sdlc 0.9.0, vibemaestro-brain 0.7.0

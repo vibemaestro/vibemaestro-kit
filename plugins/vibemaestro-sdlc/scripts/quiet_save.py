@@ -30,6 +30,7 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import everyday  # noqa: E402
+import hookout  # noqa: E402
 
 MAX_FILES = 2000
 LOCK_STALE = 600                        # seconds after which a lock left by a killed save (or a killed git) is taken over
@@ -423,7 +424,8 @@ def save(payload):
         cfg, _probs, _present = C.load(troot, quiet=True)
         if cfg["hooks"] == "off" or C.off_below(vsdlc.session_folder(payload), troot) or vsdlc.session_mode(vsdlc.plugin_root(), troot, cfg)[0] != "everyday":
             return
-    except Exception:
+    except Exception as e:
+        hookout.fault_note(e)
         return
     d = os.path.realpath(troot)
     try:
@@ -439,6 +441,7 @@ def save(payload):
             trace(d, s.state if s.trace or s.state == "failed" else "quiet", s.why)
     except Exception as e:                    # an unforeseen failure is a lost save: say it at the next session start
         trace(d, "failed", "an internal error (%s)" % type(e).__name__)
+        hookout.fault_note(e)
 
 
 def outcome(d):
@@ -454,6 +457,7 @@ def outcome(d):
         trace(d, s.state if s.trace or s.state == "failed" else "quiet", s.why)
     except Exception as e:
         trace(d, "failed", "an internal error (%s)" % type(e).__name__)
+        hookout.fault_note(e)
 
 
 WORDS = {"A": "added", "M": "changed", "D": "removed", "T": "changed"}

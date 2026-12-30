@@ -274,7 +274,10 @@ def logical_lines(text, bodies=None):
             n += 1
         tail = "".join(masked).rstrip()
         if cont or len(stack) > 1 or tail.endswith("|") or tail.endswith("&&"):
-            emit(" " if not len(stack) > 1 else "\n", " " if not len(stack) > 1 else "_")
+            if stack[-1][0] != "c":                 # text in quotes
+                emit("\n", "_")
+            else:                                   # shell, inside a quoted `$( … )` too: a continued line is one command
+                emit(" " if cont or tail.endswith(("|", "&&")) else "\n")
             if n < len(lines):
                 continue
         out.append((start, "".join(code), "".join(masked)))

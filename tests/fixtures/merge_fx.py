@@ -196,6 +196,9 @@ def fx_external_ci(fx, a):
     cfg = cfg_of(fx)
     cfg["ci"] = {"backend": "external:tools/ci.py"}
     set_cfg(fx, cfg)
+    if a.startswith("run="):                                # the item carries a `run` of the adapter's own shape
+        fx["api"][R + "contents/tools/ci.py?ref=" + B] = ADAPTER.replace('"name": "ext"', '"name": "ext", "run": ' + a[4:])
+        return
     body = {"exit": "import sys\ndef runs(repo, sha):\n    sys.exit(0)\n", "exit-load": "import sys\nsys.exit(0)\n"}.get(a, ADAPTER)
     fx["api"][R + "contents/tools/ci.py?ref=" + B] = body
 
@@ -353,6 +356,82 @@ def fx_pending(fx, _a): add_runs(fx, run(203, "e2e", None, "2026-10-16T11:00:00Z
 def fx_queued_after_green(fx, _a):
     """lint: green, then a rerun queued (not started yet, so the newest): pending."""
     add_runs(fx, run(204, "lint", None, None, status="queued"))
+
+
+RUNS = R + "actions/runs?head_sha=%s&per_page=100" % H
+
+
+def pairs(a):
+    """{key: value} of `key:value,key:value`; `null` is None, and a value may hold `:`."""
+    return dict((k, None if v == "null" else v) for k, _s, v in (x.partition(":") for x in a.split(",") if x))
+
+
+def fx_run_from(fx, a):
+    """every workflow run is so: event, branch (its head's), repo (its head's), created."""
+    d = pairs(a)
+    for r in fx["api"][RUNS]["workflow_runs"]:
+        for k, v in d.items():
+            r[{"branch": "head_branch", "repo": "head_repository", "created": "created_at"}.get(k, k)] = (
+                {"full_name": v} if k == "repo" and v else v)
+
+
+def fx_other_run(fx, a):
+    """a newer run (11:00) of workflow `test` with a green unit, so: event, branch, repo, created; its check run `concl`."""
+    d = pairs(a)
+    fx["api"][RUNS]["workflow_runs"].append({"id": 21, "name": "test", "workflow_id": 9001, "check_suite_id": 121,
+                                             "event": d.get("event", "pull_request")})
+    fx["api"][RUNS]["total_count"] += 1
+    for k, f in (("branch", "head_branch"), ("created", "created_at")):
+        if k in d:
+            fx["api"][RUNS]["workflow_runs"][-1][f] = d[k]
+    add_runs(fx, run(230, "unit", d.get("concl", "success"), "2026-10-16T11:00:00Z", suite=121))
+
+
+def fx_unit_first(fx, a):
+    """the PR's own unit run has the conclusion `a` (pending: none yet)."""
+    checks(fx)[0].update({"status": "in_progress", "conclusion": None} if a == "pending" else {"conclusion": a})
+
+
+def fx_failed(fx, a):
+    """the failed steps of a job: `<id>:<step>`."""
+    i, _sep, step = a.partition(":")
+    job(fx, int(i), [step])
+
+
+def fx_extra(fx, a):
+    """a green check `extra` of a workflow of its own, so: event, branch."""
+    d = pairs(a)
+    fx["api"][RUNS]["workflow_runs"].append(dict({"id": 22, "name": "extra", "workflow_id": 9007, "check_suite_id": 122, "event": d["event"]},
+                                                 **({"head_branch": d["branch"]} if "branch" in d else {})))
+    fx["api"][RUNS]["total_count"] += 1
+    add_runs(fx, run(232, "extra", "success", "2026-10-16T11:00:00Z", suite=122))
+
+
+def fx_sr_push(fx, _a):
+    """a newer green run of the touch check signing-rules, made by a push."""
+    fx["api"][RUNS]["workflow_runs"].append({"id": 23, "name": "signing-rules", "workflow_id": 9004, "check_suite_id": 123, "path": SR, "event": "push"})
+    add_runs(fx, run(233, "signing-rules", "success", "2026-10-16T11:00:00Z", suite=123))
+
+
+def fx_rerun_late(fx, _a):
+    """unit re-run at 12:00: a newer check run of the same workflow run."""
+    add_runs(fx, run(231, "unit", "success", "2026-10-16T12:00:00Z"))
+
+
+def fx_no_run(fx, a):
+    """the workflow runs are gone, and the check runs were made by the app `a`."""
+    fx["api"][RUNS] = {"total_count": 0, "workflow_runs": []}
+    for c in checks(fx):
+        c["app"]["slug"] = a
+
+
+def fx_branch_pr(fx, a):
+    """one more pull request of the PR's head branch (tests/fixtures/merge_gh.py, "branch_prs"); number 7 is the PR itself."""
+    d = pairs(a)
+    fx.setdefault("branch_prs", []).append(dict(d, number=int(d["number"])))
+
+
+def fx_graphql(fx, a): fx["graphql"] = a
 
 
 def fx_empty_checks(fx, _a):
@@ -901,6 +980,35 @@ def fx_sr_red2(fx, a):
     """the touch check red, its artifact a `trust-touches v2` block: one finding per `;`-separated `kind:path:object:stops`."""
     lines = [json.dumps(f.split(":")) + "\n" for f in a.split(";") if f]
     sr_red(fx, "trust-touches v2\n" + "".join(lines) + "end %d\n" % len(lines))
+
+
+def fx_sr_red3(fx, a):
+    """the touch check red, its artifact a `trust-touches v3` block: as sr-red2, each finding with its word as a fifth string."""
+    lines = [json.dumps(f.split(":")) + "\n" for f in a.split(";") if f]
+    sr_red(fx, "trust-touches v3\n" + "".join(lines) + "end %d\n" % len(lines))
+
+
+def fx_sr_red3_cut(fx, _a):
+    """the touch check red, its artifact a v3 block that ends after its first line."""
+    sr_red(fx, "trust-touches v3\n")
+
+
+def fx_touch_path(fx, a):
+    """`a` is one more path the touch check's result depends on (after touch-name)."""
+    cfg = cfg_of(fx)
+    for v in cfg["merge"]["touch_inputs"].values():
+        v["paths"].append(a)
+    cfg["merge"]["deny_globs"].append("gates/**")
+    set_cfg(fx, cfg)
+
+
+def fx_touch_two(fx, a):
+    """touch_checks is `<check>:<check>` in that order: risk-tier and og, red jobs of one workflow; og's result depends on gates/og.py."""
+    cfg = cfg_of(fx)
+    one = cfg["merge"]["touch_inputs"]["risk-tier"]
+    cfg["merge"].update(touch_checks=a.split(":"), touch_inputs={"risk-tier": one, "og": dict(one, paths=["gates/og.py"])})
+    set_cfg(fx, cfg)
+    add_runs(fx, run(222, "og", "failure", "2026-10-16T10:00:00Z", suite=104))
 
 
 def fx_sr_block(fx, a):

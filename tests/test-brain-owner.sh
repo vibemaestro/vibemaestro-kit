@@ -36,9 +36,8 @@
 #   [V] a second owner-shaped call voids the earlier record: a direct brain.py call is asked again, and a call the hook
 #       cannot read literally leaves no record a denied dialog could have left
 #   [L] the dialog lines of add (decision, window), unpin, supersede and promote; Vietnamese byte for byte; ≤ 283
-#   [W] a window's scope (--lower, --exclude): the dialog shows it, the item keeps it with the session, `brain windows` and the
-#       render show it, a window with none lowers no signing; a scope the runner never honours, or over 24 hours, refused before
-#       the dialog; a supersede drops it, `op close` ends a window at once; a broken chain stops `brain windows`
+#   [W] a window is a note with an expiry: --lower and --exclude are no options, before any dialog; a window an older brain wrote
+#       with a scope loads and renders as any other, the chain verifies, doctor accepts the older render; `op close` ends one at once
 #   [J] guard-owner run with the shell in B for a session whose project is A writes its record in A, and `brain owner`
 #       typed in B then writes A's hot memory; B gets no state
 #   [T] arguments read literally, the command alone, or denied: substitution, glob, redirect, two owner commands, an open
@@ -854,7 +853,7 @@ case_hook_line() {
   c_eq "$(hfield permissionDecisionReason)" "Pin owner decision D1 (a lasting direction, never done), from \"lời anh, 10-18\": \"$vi\"" "[L] decision line: the kind in words, Vietnamese text and source byte for byte"
   br owner add --kind decision --text "$vi" --owner-quote "PR chạm clusters/ thì anh merge" --where "lời anh, 10-18"; c_rc 0 "[L] written"
   gown default add --kind window --text "$t150" --owner-quote q --where "$w60" --expires 2099-01-02T22:00:00Z
-  c_eq "$(hfield permissionDecisionReason)" "Grant window W1 until 01-02 22:00Z, from \"$w60\", lowers no signing: \"$t150\"" "[L] window line, the text never cut; a window with no --lower says it lowers no signing"
+  c_eq "$(hfield permissionDecisionReason)" "Grant window W1 until 01-02 22:00Z, from \"$w60\": \"$t150\"" "[L] window line, the text never cut"
   R=$(nchars "$(hfield permissionDecisionReason)"); c_eq "$([ "$R" -le 283 ] && echo within)" within "[L] the longest window line is $R ≤ 283 characters"
   gown default add --kind decision --text "next one" --owner-quote q --where w
   c_has "$(hfield permissionDecisionReason)" "decision D2 (a lasting direction, never done), from" "[L] the id of an add follows the folded state"
@@ -1260,80 +1259,54 @@ case_batch_fresh() {  # round 2: a fresh brain's claim goes in the batch's one w
   c_eq "$(head -n 1 "$(sdir)/hot.jsonl" | python3 -c 'import json, sys; print(json.loads(sys.stdin.read())["op"])')" claim "[B] round 2: the claim line opens the log"
 }
 
-case_window() {  # [W] a window's scope: what the baton runner may sign for the session that pinned it
+case_window() {  # [W] a window is a note of what the owner allowed until a time: nothing signs under it
   newp
-  local exp until w9 R
+  local exp until k w R
   exp=$(python3 -c 'import time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600)))')
   until=$(python3 -c 'import sys; v = sys.argv[1]; print(v[5:10] + " " + v[11:16] + "Z")' "$exp")
-  local scope=(--expires "$exp" --lower owner-acts --lower kit:merge-pr --exclude kit:plugin-export)
-  gown default add --kind window --text "Cửa sổ cho việc trong ngày" --owner-quote "việc trong ngày khỏi ký" --where "chat" "${scope[@]}"
-  c_eq "$(hfield permissionDecisionReason)" "Grant window W1 until $until, from \"chat\", lowers signing for this session only: acts an owner decision keeps for the owner (owner-acts); merging, through the guarded merge, pull requests whose trust-layer changes a plan row could cover, never a new baton or a change to who signs (kit:merge-pr); never: security-boundary, irreversible-delete, no-way-back, history-rewrite, secrets, cluster-lane, money-org, the owner merge, a change to the machine's permissions or to who signs; excluded: kit:plugin-export: \"Cửa sổ cho việc trong ngày\"" \
-    "[W] the dialog says in plain words what the window lowers, for this session only, what it never lowers and what the owner excludes"
-  br owner add --kind window --text "Cửa sổ cho việc trong ngày" --owner-quote "việc trong ngày khỏi ký" --where "chat" "${scope[@]}"
-  c_rc 0 "[W] the owner's click writes W1"
-  c_eq "$(bpy 'it = s.load(s.state_dir())[1]["items"]["W1"]; print(it["lowers"], it["excludes"], it["session"])')" \
-    "['owner-acts', 'kit:merge-pr'] ['kit:plugin-export'] sA" "[W] W1 keeps its scope and the session that pinned it"
-  owner_ok add --kind window --text "docs only" --owner-quote q --where w --expires "$exp"; c_rc 0 "[W] a window with no --lower: written as before"
-  c_eq "$(bpy 'it = s.load(s.state_dir())[1]["items"]["W2"]; print(sorted(k for k in ("lowers", "excludes", "session") if k in it))')" "[]" \
-    "[W] …with no scope and no session"
-  br windows --json; c_rc 0 "[W] brain windows --json: rc 0"
-  c_eq "$(printf '%s' "$OUT" | python3 -c 'import json, sys
-d = json.loads(sys.stdin.read())
-print([(w["id"], w.get("lowers"), w.get("session")) for w in d["windows"]], d["last_t"] is not None)')" \
-    "[('W1', ['owner-acts', 'kit:merge-pr'], 'sA'), ('W2', None, None)] True" "[W] …the live windows with their scope, and the time of the log's last op"
-  br render; c_rc 0 "[W] instrument: render"
-  R=$(cat "$(sdir)/hot.md")
-  c_has "$R" "- W1 Cửa sổ cho việc trong ngày · lowers owner-acts, kit:merge-pr; excludes kit:plugin-export · until $until (" "[W] the left brain shows W1's scope"
-  c_has "$R" "- W2 docs only · lowers no signing · until $until (" "[W] …and that W2 lowers no signing"
-  br doctor; c_has "$OUT" "hot.md matches a fresh render" "[W] doctor: the render matches"
-  # what the runner would never honour: refused before the dialog, nothing written
-  for r in "1|--lower security-boundary: a window never lowers|--lower security-boundary" "1|--lower no-way-back: a window never lowers|--lower no-way-back" \
-           "1|--lower irreversible-delete: a window never lowers|--lower irreversible-delete" "1|--lower history-rewrite: a window never lowers|--lower history-rewrite" \
-           "1|--lower kit:owner-merge: a window never lowers|--lower publish --lower kit:owner-merge" \
-           "1|a window never lowers|--lower secrets" "1|a window never lowers|--lower money-org" "1|a window never lowers|--lower kit:bootstrap" "1|a window never lowers|--lower kit:coordinator-bootstrap" \
-           "1|a window never lowers|--lower kind:settings-merge" "1|a window names a stop category|--lower fun" \
-           "1|a window names a stop category|--lower kit:a/b" "1|a window names a stop category|--lower Owner-acts" \
-           "1|a window names a stop category|--lower kit:" "1|names a word twice|--lower publish --lower publish" \
-           "64|a window with no --lower lowers nothing|--exclude publish" "1|a window names a stop category|--lower publish --exclude fun"; do
-    IFS='|' read -r rc why words <<<"$r"
+  for w in "--lower owner-acts" "--lower owner-acts --exclude publish" "--exclude publish"; do
     # shellcheck disable=SC2086  # the words are the case's options, split on purpose
-    br owner add --kind window --text t --owner-quote q --where w --expires "$exp" $words; c_rc "$rc" "[W] $words: rc $rc"
-    c_has "$OUT" "$why" "[W] …$why"
+    br owner add --kind window --text t --owner-quote q --where w --expires "$exp" $w; c_rc 64 "[W] owner add --kind window $w: rc 64"
+    # shellcheck disable=SC2086
+    gown default add --kind window --text t --owner-quote q --where w --expires "$exp" $w
+    c_eq "$(hfield permissionDecision)" deny "[W] …guard-owner denies the same, no dialog"
   done
-  w9=(); for k in a b c d e f g h i; do w9+=(--lower "kit:k$k"); done
-  br owner add --kind window --text t --owner-quote q --where w --expires "$exp" "${w9[@]}"; c_rc 1 "[W] nine --lower words: rc 1"
-  br owner add --kind decision --text t --owner-quote q --where w --lower owner-acts; c_rc 64 "[W] --lower on a decision: rc 64"
-  br owner add --kind window --text t --owner-quote q --where w --lower owner-acts \
-     --expires "$(python3 -c 'import time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 25 * 3600)))')"
-  c_rc 1 "[W] a scoped window over 24 hours: rc 1"; c_has "$OUT" "lasts at most 24 hours" "[W] …named"
-  gown default add --kind window --text t --owner-quote q --where w --expires "$exp" --lower secrets
-  c_eq "$(hfield permissionDecision)" deny "[W] guard-owner denies the same, before any dialog"
-  c_eq "$(bpy 'print(sorted(i for i in s.load(s.state_dir())[1]["items"] if i[0] == "W"))')" "['W1', 'W2']" "[W] …nothing else was written"
-  # a supersede shows only the new text, so the scope does not go over; a close ends the window at once
-  owner_ok supersede W1 --text "Cửa sổ cho việc trong ngày, trừ hạ tầng"; c_rc 0 "[W] the owner supersedes W1"
-  c_eq "$(bpy 'it = s.load(s.state_dir())[1]["items"]["W3"]; print(it.get("lowers"), it.get("session"))')" "None None" "[W] …W3 has no scope: it lowers nothing"
+  c_eq "$(bpy 'import os; d = s.state_dir(); print(sorted(s.load(d)[1]["items"]) if os.path.isdir(d) else [])')" "[]" "[W] …nothing written"
+  gown default add --kind window --text "docs only" --owner-quote q --where w --expires "$exp"
+  c_eq "$(hfield permissionDecisionReason)" "Grant window W1 until $until, from \"w\": \"docs only\"" "[W] the dialog's line says nothing of signing"
+  br owner add --kind window --text "docs only" --owner-quote q --where w --expires "$exp"; c_rc 0 "[W] the owner's click writes W1"
+  # what an older brain stored for `--lower owner-acts --lower kit:merge-pr --exclude kit:plugin-export`, chained as a write chains
+  # it: the test's input, not a break
+  bpy 'd = s.state_dir()
+with s.locked(d):
+    s.append(d, s.verify(d)[0], {"op": "owner-add", "t": s.now_iso(), "by": s.by(), "confirm": {"mode": "default"}, "item": {
+        "id": "W2", "kind": "window", "pinned": False, "text": "the day", "source": {"type": "owner", "quote": "q", "where": "chat"},
+        "expires": "'"$exp"'", "links": [], "anchors": [], "supersedes": None,
+        "lowers": ["owner-acts", "kit:merge-pr"], "excludes": ["kit:plugin-export"], "session": "sA"}})'
+  br render; c_rc 0 "[W] a window with an older brain's scope in the log: the chain verifies, render rc 0"
+  R=$(cat "$(sdir)/hot.md")
+  c_has "$R" "- W1 docs only · until $until (" "[W] W1 in the left brain: its text and expiry"
+  c_has "$R" "- W2 the day · until $until (" "[W] …W2 as any other window, its old scope not shown"
+  c_hasnt "$R" "lowers" "[W] …and nothing says what a window lowers"
+  br doctor; c_has "$OUT" "hot.md matches a fresh render" "[W] doctor: the render matches"
+  python3 - "$(sdir)/hot.md" <<'PY'   # the lines as the older brain rendered them: the test's input, not a break
+import sys
+p = sys.argv[1]
+t = open(p, encoding="utf-8", newline="").read()
+for a, b in (("W1 docs only", "lowers no signing"), ("W2 the day", "lowers owner-acts, kit:merge-pr; excludes kit:plugin-export")):
+    assert a + " · until" in t
+    t = t.replace(a + " · until", a + " · " + b + " · until")
+open(p, "w", encoding="utf-8", newline="").write(t)
+PY
+  c_has "$(cat "$(sdir)/hot.md")" "excludes kit:plugin-export · until" "[W] instrument: hot.md as the older brain left it"
+  br doctor; c_has "$OUT" "hot.md matches a fresh render" "[W] …doctor accepts the older render"
+  br windows --json; c_rc 64 "[W] brain windows, which an older kit's runner reads before it signs: no such command, rc 64, so it signs nothing"
   for k in 1 2 3 4 5; do br op add --kind now --text "done $k"; br op close "N$k" --reason "done $k"; done
   br op add --kind now --text "one more"; br op close N6 --reason x
   c_has "$OUT" "retirement budget" "[W] instrument: the session's retirement budget is spent"
   br op close W2 --reason "the owner said stop"; c_rc 0 "[W] op close W2: ends it at once, no dialog, with the budget spent"
-  c_eq "$(bpy 'st = s.load(s.state_dir())[1]; print(len([r for r in st["retirements"] if r["session"] == "sA"]))')" 5 \
+  c_eq "$(bpy 'st = s.load(s.state_dir())[1]; print(st["items"]["W2"]["status"], len([r for r in st["retirements"] if r["session"] == "sA"]))')" "closed 5" \
     "[W] …and spends none of it"
-  br windows --json
-  c_eq "$(printf '%s' "$OUT" | python3 -c 'import json, sys; print([w["id"] for w in json.loads(sys.stdin.read())["windows"]])')" "['W3']" \
-    "[W] …brain windows lists W3 only"
-  local later
-  later=$(bpy 'import time
-t = s.now_iso(time.time() + 7200)
-with s.locked(s.state_dir()):
-    s.append(s.state_dir(), s.verify(s.state_dir())[0], {"op": "claim", "t": t, "by": s.by(), "takeover": False})
-print(t)')   # an op from a clock two hours ahead, chained as a write chains it: the test's input, not a break
-  br op add --kind now --text "at the clock behind"; c_rc 0 "[W] instrument: a later op at the clock behind"
-  br windows --json
-  c_eq "$(printf '%s' "$OUT" | python3 -c 'import json, sys; print(json.loads(sys.stdin.read())["last_t"])')" "$later" \
-    "[W] brain windows: last_t is the newest op time, not the last op's"
-  printf '{"seq": 99}\n' >> "$(sdir)/hot.jsonl"   # a line appended by hand: the test's input, not a break
-  OUT=$(CLAUDE_CODE_SESSION_ID="$SID" capped "$BROOT/scripts/brain" windows --json 2>&1); RC=$?
-  c_rc 5 "[W] a broken chain: brain windows refuses, rc 5"
 }
 
 for c in case_window case_batch_fresh case_batch case_allowlist case_hook_mention case_hook_forms case_hook_project case_hook_ask case_hook_hosts case_hook_lineage case_hook_launchers case_hook_deny case_hook_next case_hook_void case_hook_line case_hook_literal case_hook_answerer case_hook_switch case_parenthome case_nlname case_isolation case_win_walk case_homes case_rawname case_grammar2 case_answerer2 case_grammar case_norecord case_mismatch case_used case_void case_fresh case_verbs case_result_text case_owner_budget case_chars case_answerer case_worker; do

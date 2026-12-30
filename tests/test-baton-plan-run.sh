@@ -21,7 +21,7 @@
 #       target field, one run, no other sign-again word or owner-acts; covered at that target once; exit 8 naming a field that
 #       differs (path equal, never a prefix), a use taken (log --digest --plan counts it), a header that dropped
 #       security-boundary; the card's line
-#   [BN] the shipped list is empty of never batons (WINDOW_NEVER_BATONS, ruleset, owner-acts, old names), shares no stem with
+#   [BN] the shipped list is empty of never batons (the owner merge, those that change the machine's permissions, ruleset, owner-acts, old names), shares no stem with
 #       RUN_TARGETS, each entry well formed; the check itself refuses such lists
 #   [N] exit 8: an undeclared baton, Stops wider than the touch, a floor word (a marked touch, one a plugin update added, one an
 #       approval record holds unmarked), Q9 (c) (kit:vault-kv-copy, a project: secrets baton, marked or not), an unreviewed
@@ -32,6 +32,9 @@
 #   [M] go --row serves the call the main session typed alone in a Bash call, as the plugin's hook saw it: a subagent's call, one
 #       behind a cd, one the hook never saw: exit 8, nothing started; the main session's own runs; a sandbox session's plain go of
 #       a Stops: none baton needs no such record
+#   [W] a live window of the session's brain that an older kit would have signed under (it names the baton and its Stops word):
+#       `go` exits 8 with the card it prints with no brain at all; a coordinator-auto signature made under it is refused by `run`
+#       (exit 3); a row that covers the call still runs it
 #   [C] two processes at once for the last run: one runs; a baton file changed between go's match and its run phase: refused
 #   [D] log --digest by plan: each run under its approval, each row's runs left, the owner's signatures by kind
 #   [H] log --digest and the passphrase holder's holds.tsv: each approval's hold lines (a serve with its run, a close, a refuse, open, end),
@@ -109,14 +112,16 @@ kits() {
   mkkit "$1" script-run-upload secrets 2 "$SR"; mkkit "$1" vault-put-file secrets
 }
 VT=path=secret/app/web; SR="repo=github.com/acme/ops script=bin/s.sh"   # the targets the kits present by default
-# reg <kits dir> — the plugin registry: the sdlc copy S and the kits plugin at <kits dir>
+# reg <kits dir> [<brain dir>] — the plugin registry: the sdlc copy S, the kits plugin at <kits dir> and, given one, a brain
 reg() {
-  python3 - "$C/plugins/installed_plugins.json" "$S" "$1" <<'PY'
+  python3 - "$C/plugins/installed_plugins.json" "$S" "$1" "${2:-}" <<'PY'
 import json, sys
 e = lambda p: [{"scope": "user", "installPath": p, "version": "1.0.0", "installedAt": "2026-11-08T00:00:00.000Z",
                 "lastUpdated": "2026-11-08T00:00:00.000Z"}]
-json.dump({"version": 2, "plugins": {"vibemaestro-sdlc@vibemaestro": e(sys.argv[2]), "dependent-fixture@vibemaestro": e(sys.argv[3])}},
-          open(sys.argv[1], "w"))
+ids = {"vibemaestro-sdlc@vibemaestro": e(sys.argv[2]), "dependent-fixture@vibemaestro": e(sys.argv[3])}
+if sys.argv[4]:
+    ids["vibemaestro-brain@vibemaestro"] = e(sys.argv[4])
+json.dump({"version": 2, "plugins": ids}, open(sys.argv[1], "w"))
 PY
 }
 # pbaton <file> <Stops> — a kept project baton (dest=path: it creates <dest>/x), built from scratch by the params fixture
@@ -438,7 +443,8 @@ import re
 import baton
 import kb_plan
 
-NEVER = set(baton.WINDOW_NEVER_BATONS) | {"kit:plugin-install", "kit:factory-repo-grants", "kit:assistant-repo-create", "kit:owner-merge"}
+NEVER = {"kit:owner-merge", "kit:bootstrap", "kit:coordinator-bootstrap", "kit:permissions-upgrade", "kit:plugin-install",
+         "kit:factory-repo-grants", "kit:assistant-repo-create"}
 
 
 def problems(kits):
@@ -455,12 +461,12 @@ def problems(kits):
     return out
 
 
-print(problems(baton.PLAN_BOUNDARY_KITS), "secrets" in baton.WINDOW_NEVER and "security-boundary" in baton.WINDOW_NEVER,
+print(problems(baton.PLAN_BOUNDARY_KITS),
       problems({"owner-merge": ("account",)}), problems({"coordinator-bootstrap": ("account",)}),
       problems({"script-run": ("repo",)}), problems({"cloudflare-pages": ()}))
 PY
-)" "[] True ['owner-merge never'] ['coordinator-bootstrap never'] ['script-run in RUN_TARGETS'] ['cloudflare-pages shape']" \
-    "[BN] the shipped list: no never baton, none of RUN_TARGETS, each entry well formed; a window never lowers secrets or security-boundary; the check refuses owner-merge, an old name, a RUN_TARGETS baton, no fields"
+)" "[] ['owner-merge never'] ['coordinator-bootstrap never'] ['script-run in RUN_TARGETS'] ['cloudflare-pages shape']" \
+    "[BN] the shipped list: no never baton, none of RUN_TARGETS, each entry well formed; the check refuses owner-merge, an old name, a RUN_TARGETS baton, no fields"
 }
 
 fam_refuse() {  # [N] what a row does not declare, or does not cover, is exit 8
@@ -590,14 +596,64 @@ fam_main() {  # [M] only the call the main session typed alone in a Bash call, a
   guard_cmd "$S" "$W" "$ST" "$SID" "bash run-it.sh" >/dev/null
   eq "$(capped bt_raw "$W" "${G[@]}")" 8 "[M4] the call run by a script, which the hook never saw: rc 8"
   has "$(out)" "$why" "[M4] …named"
-  eq "$(starts)/$(uses)" "$n/0" "[M] …nothing started and no use taken by any of the four"
+  typed "$S" "$W" "$ST" "$SID" "${G[@]}"; guard_cmd "$S" "$W" "$ST" "$SID" "bash later.sh" >/dev/null
+  eq "$(capped bt_raw "$W" "${G[@]}")" 8 "[M7] the words the main session typed, run after its next Bash call: rc 8"
+  has "$(out)" "$why" "[M7] …named"
+  guard_cmd "$S" "$W" "$ST" "$SID" "python3 $S/scripts/baton.py go --row $ROW#V kit:vault-put-text \$F hi" >/dev/null
+  eq "$(capped bt_raw "$W" "${G[@]}")" 8 "[M8] a variable in the words the hook saw: rc 8"
+  has "$(out)" "$why" "[M8] …named"
+  eq "$(starts)/$(uses)" "$n/0" "[M] …nothing started and no use taken by any of the six"
   [ ! -e "$W/a1" ] && ok "[M] …nothing written" || bad "[M] …nothing written"
   eq "$(bt "$W" "${G[@]}")" 0 "[M5] the main session's own call, alone in its Bash call: rc 0"
   has "$(out)" " — plan:$GID/V/1" "[M5] …under plan:<approval>/V/1"
+  # kit:plan-note whose script makes a go --row call of its own, one row V covers: new bytes of the fixture kit, an input, not a break
+  printf '#!/bin/sh\nexec python3 "%s/scripts/baton.py" "$@"\n' "$S" > "$W/launcher"; chmod +x "$W/launcher"
+  python3 - "$D/batons/plan-note.sh" "$W/launcher" "$ROW#V" <<'PY'
+import sys
+p, launcher, row = sys.argv[1:]
+t = open(p).read()
+assert t.count("put_text() { ") == 1
+open(p, "w").write(t.replace("put_text() { ", "put_text() { '%s' go --row '%s' kit:vault-put-text \"$DEST.in\" hi > \"$DEST.log\" 2>&1 || true; " % (launcher, row)))
+PY
+  eq "$(bt "$W" go --row "$ROW#X" kit:plan-note "$W/n1" hi)" 0 "[M9] a baton whose script calls go --row itself, baton.py by its absolute path, typed by the main session: rc 0"
+  eq "$([ -e "$W/n1" ] && echo yes)/$([ -e "$W/n1.in" ] && echo yes)" "yes/" "[M9] …it ran, and the call inside its script did not: only the call typed is served"
+  has "$(cat "$W/n1.log")" "$why" "[M9] …the inner call's card says why"
   BT_ENV+=(VIBEMAESTRO_ROLE=worker)
   eq "$(bt_raw "$W" go kit:plan-free "$W/s1" hi)" 0 "[M6] a sandbox session's plain go of a Stops: none baton, with no record of the hook: rc 0"
   eq "$(cat "$W/s1" 2>/dev/null)" hi "[M6] …it wrote its file"
   BT_ENV=("${BT_ENV[@]:0:2}")
+}
+
+fam_window() {  # [W] a window of the brain signs nothing: what it says is the case's input (window_says)
+  local WB a seal G rec
+  world; WB="$C/brain"; window_brain "$WB"; window_says "$WB" "$SID" "publish kit:plan-note"; G=(kit:plan-note "$W/w1" hi)
+  typed "$S" "$W" "$ST" "$SID" go "${G[@]}"
+  eq "$(capped bt_raw "$W" go "${G[@]}")" 8 "[W1] go with no brain, the control: rc 8"; a=$(sed '/^detail: /d' "$BT_OUT")
+  reg "$D" "$WB"
+  typed "$S" "$W" "$ST" "$SID" go "${G[@]}"
+  eq "$(capped bt_raw "$W" go "${G[@]}")" 8 "[W1] go of a Stops: publish baton, a live window lowering publish and naming it: rc 8"
+  eq "$(sed '/^detail: /d' "$BT_OUT")" "$a" "[W1] …the same card, word for word (the detail path aside)"
+  G=(kit:plan-note "$W/w2" hi)
+  # a signature an older kit made under that window: the owner's record of this very call, rewritten as that kit wrote its own
+  bt "$W" rehearse "${G[@]}" >/dev/null; seal=$(sed -n 's/^seal \([0-9a-f.]*\) .*/\1/p' "$BT_OUT")
+  owner_asked "$S" "$W" "$ST" "$SID" --by owner --seal "$seal" "${G[@]}" >/dev/null
+  eq "$(bt "$W" sign --by owner --seal "$seal" "${G[@]}")" 0 "[W2] instrument: a signature of this call"
+  rec=$(ls "$(bdir)/signatures/"*.json)
+  python3 - "$rec" "$WB/windows.json" <<'PY'   # the older kit's record: an input, not a break
+import json, sys
+r, w = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))["windows"][0]
+r.pop("dialog")
+r.update(v=1, signed_by="coordinator-auto", window={k: w[k] for k in ("id", "created", "expires", "lowers", "excludes")})
+json.dump(r, open(sys.argv[1], "w"))
+PY
+  typed "$S" "$W" "$ST" "$SID" run "${G[@]}"
+  eq "$(capped bt_raw "$W" run "${G[@]}")" 3 "[W2] run of a coordinator-auto signature made under the window: rc 3"
+  has "$(out)" "signed by coordinator-auto, but " "[W2] …the signer named"
+  eq "$([ -e "$W/w1" ] || [ -e "$W/w2" ] && echo written || echo nothing)/$(starts)" "nothing/0" "[W] …nothing ran in any of them"
+  approve
+  eq "$(bt "$W" go --row "$ROW#X" "${G[@]}")" 0 "[W3] the same call under a row of an approved plan, the window live: rc 0"
+  has "$(out)" " — plan:$GID/X/1" "[W3] …signed by the plan"
+  BT_ENV=()
 }
 
 # race — two go --row at once for the last run of row L (kit:plan-slow: each phase sleeps 2 s, so both match before either
@@ -868,7 +924,7 @@ fam_checkout() {  # [K] a plan signed from a coordinator directory outside the r
   BT_ENV=()
 }
 
-FAMILIES="fam_run fam_target fam_boundary fam_never fam_refuse fam_life fam_usage fam_main fam_race fam_digest fam_holds fam_charter fam_checkout"
+FAMILIES="fam_run fam_target fam_boundary fam_never fam_refuse fam_life fam_usage fam_main fam_window fam_race fam_digest fam_holds fam_charter fam_checkout"
 for f in ${ONLY:-$FAMILIES}; do echo "-- $f"; "$f"; done
 
 echo "== nothing written outside the scratch tree =="

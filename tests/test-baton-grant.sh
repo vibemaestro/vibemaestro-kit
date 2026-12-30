@@ -452,7 +452,7 @@ drow() { printf '%s\t%s\t%s\t-\t-\t-\t-\t%s\t-\t%s\t%s\t%s\t-\n' "$1" "$2" "$3" 
 ago() { python3 -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - int(sys.argv[1]))))' "$1"; }
 
 fam_grant_digest() {  # [D] log --digest --full lists what anyone but the owner signed in the window, hiding none of it
-  local P=$1 G=0123456789abcdef x t
+  local P=$1 G=0123456789abcdef x t n
   setup "$P"
   drow "$(ago 3600)" run kit:d1-grant "grant:$G/2" ok -
   drow "$(ago 1800)" run kit:d1-auto coordinator-auto ok -
@@ -509,6 +509,13 @@ fam_grant_digest() {  # [D] log --digest --full lists what anyone but the owner 
   eq "$(grep -c 'kit:d6-' "$BT_OUT")" 1 "[D6] a name with an escape and a carriage return: one output line"
   has "$(out)" 'kit:d6-\u{1b}[31mred\u{d}\u{1b}é' "[D6] …both written as \\u{…}, the non-ASCII letter kept"
   eq "$(grep -c "$(printf '\033')" "$BT_OUT")" 0 "[D6] …no raw escape in the output"
+  # a run signed while a brain window lowered signing (an older kit's line)
+  bt "$P" "$W" log --digest --full >/dev/null; n=$(sed -n 's/^signers: .*coordinator-auto \([0-9]*\),.*/\1/p' "$BT_OUT")
+  drow "$(ago 100)" run kit:d9-window coordinator-auto@W1 ok -
+  bt "$P" "$W" log --digest --full >/dev/null
+  has "$(out)" "kit:d9-window	coordinator-auto@W1	ok	-" "[D9] an older kit's run under a window: listed with its signer as written"
+  eq "$(sed -n 's/^signers: .*coordinator-auto \([0-9]*\),.*/\1/p' "$BT_OUT")" "$((n + 1))" "[D9] …counted as coordinator-auto, one more than before"
+  hasnt "$(out)" "window W1 of the brain" "[D9] …under no window of its own"
   # the spellings
   for x in "--since 0h" "--since 5m" "--since h" "--since 24" "--since -5h" "--since 10000h" "--since 2026-11-04" \
            "--since 2026-11-04T00:00:00+07:00" "--since 2026-11-04t00:00:00z" "--since 2026-1-4T0:0:0Z" "--since ２０２６-11-04T00:00:00Z" "--since 1h --since 2h" "--since" "extra" "--since 1h extra"; do

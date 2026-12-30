@@ -32,6 +32,10 @@
 #                         prints none (no touch_checks); ?? on touches beside FAIL own-inputs is refused; a PR the guard passes, one it fails only
 #                         on a red check the owner accepts, and one it cannot conclude on are refused at rehearse, and one such PR
 #                         stops a sitting of two; a guard answer that moved after the signature stops the run before any merge
+#   [gate-words]          a red touch check whose block is trust-touches v3: the sealed plan line counts the gate's words per PR; the
+#                         --seal and the --queued dialog open with the sealed plan lines, verbatim; a v3 block the guard refuses is
+#                         named there, and v2 says nothing; a sign with another description (or none), a plan the seal does not
+#                         hold, or a queued item whose plan is not its own, is denied with no record; another baton's sign is as before
 #   [round-stop-lane]     a PR whose only owner-merge reason is a pr-evidence round-stop of a fixed round-3 defect (a defect fix check,
 #                         then a pass of the head at another commit, no comment edited) and that red check accepted: a card naming
 #                         the defect, the fix commit and the passing fix check, merged only after the owner signs; no fix, a second
@@ -77,6 +81,8 @@ export PYTHONDONTWRITEBYTECODE=1
 H0=$(tree_hash "$SRC_ROOT")
 
 K=kit:owner-merge
+DESC="Owner merge: sign the sealed plan lines shown in this dialog"   # the one description the hook takes for an owner merge
+export BATON_ASK_DESC=$DESC
 H1=1111111111111111111111111111111111111111
 H2=2222222222222222222222222222222222222222
 H3=3333333333333333333333333333333333333333
@@ -555,6 +561,89 @@ fam_usage() {
   empty "$(merges)" "[usage] nothing merged"
 }
 
+# ask_owner <description> <args after `sign`...> — the hook's decision for the owner's sign command, its text in $M/dialog, and how many
+# records it left
+ask_owner() {
+  local desc=$1 BT_ENV=(HOME="$M/home" CLAUDE_CONFIG_DIR="$M/home/.claude" CLAUDE_PROJECT_DIR="$M/proj"); shift
+  : > "$M/dialog"
+  printf '%s/' "$(BATON_ASK_DESC=$desc BATON_ASK_REASON="$M/dialog" owner_asked "$MP" "$M/proj" "$M/state" s-owner "$@")"
+  find "$M/state/vibemaestro/baton/asked" -name '*.json' 2>/dev/null | wc -l | tr -d ' '
+}
+fam_gate_words() {
+  local cfg seal p1 p2 id item
+  local args=(o/r 1 "$H1" --accept-red risk-tier o/q 7 "$H3")
+  cfg='{"schema": 1, "merge": {"deny_globs": [".github/workflows/**"], "touch_checks": ["risk-tier"], "touch_inputs": {"risk-tier": {"workflow": ".github/workflows/risk-tier.yml", "paths": ["gates/rt.py"]}}}}'
+  words() {  # words <block> — two PRs, o/r#1 red on risk-tier with that block, o/q#7 a denied path and no touch check
+    machine "o/r#1=$H1" "o/q#7=$H3"
+    wset 'w["config"] = {"o/r": sys.argv[3]}; w["prs"]["o/r#1"]["files"] = [".github/workflows/s; needs the owner: money ×9.yml"]
+w["checks"]["o/r@'"$H1"'"].append(["risk-tier", "2026-11-01T10:00:00Z", "completed", "failure", "risk-tier"]); w["blocks"] = {"o/r": sys.argv[4]}' "$cfg" "$1"
+  }
+  words $'trust-touches v3\n["owner-merge", "a", "-", "-", "secret"]\n["boundary", "c", "o", "-", "access"]\n["owner-merge", "b", "-", "-", "secret"]\n["owner-merge", "c", "-", "-", "tree"]\nend 4\n'
+  eq "$(b go "$K" "${args[@]}")" 8 "[gate-words] a red risk-tier with a v3 block, and a PR with none: go exits 8"
+  p1=$(sed -n 's/^ *1\. //p' "$OUT"); p2=$(sed -n 's/^ *2\. //p' "$OUT")
+  has "$p1" "merge o/r#1 head $H1 into main by squash (1 files sha " "[gate-words] …the first plan line"
+  has "$p1" "; needs the owner: secret ×2, access ×1; could not judge: tree ×1; owner reason touches: " "[gate-words] …counts the gate's words, right after the files"
+  eq "$p2" "$(plan_of o/q#7 "$H3" "2/2 green" none no)" "[gate-words] …the second, with no block, reads as before"
+  has "$(cat "$OUT")" "with the description: $DESC" "[gate-words] …go says the description the sign call takes"
+  seal=$(sed -n 's/^on the owner.s go: .* --seal \([^ ]*\) .*/\1/p' "$OUT")
+  eq "$(ask_owner "$DESC" --by owner --seal "$seal" "$K" "${args[@]}")" "ask/1" "[gate-words] the owner's sign: the hook asks, one record"
+  eq "$(head -n 2 "$M/dialog")" "$p1"$'\n'"$p2" "[gate-words] …the dialog opens with both sealed plan lines, verbatim"
+  has "$(sed -n '3,$p' "$M/dialog")" "baton: the owner signs --seal $seal $K" "[gate-words] …then its own words, as before"
+  eq "$(ask_owner "$DESC" --by owner --seal "$seal" "$MP/batons/owner-merge.sh" "${args[@]}")" "ask/1" "[gate-words] the kit named by its path: asked"
+  eq "$(head -n 1 "$M/dialog")" "$p1" "[gate-words] …the same plan line first"
+  for d in "" "Merge a docs fix" "$DESC." " $DESC"; do
+    eq "$(ask_owner "$d" --by owner --seal "$seal" "$K" "${args[@]}")" "deny/0" "[gate-words] the description '$d': denied, no record"
+    has "$(cat "$M/dialog")" "exactly: $DESC" "[gate-words] …naming the one it takes"
+  done
+  eq "$(ask_owner "" --by owner --seal "$seal" "$MP/batons/owner-merge.sh" "${args[@]}")" "deny/0" "[gate-words] …the kit by its path too"
+  eq "$(ask_owner "$DESC" --by owner --seal "${seal%.*}.0123456789abcdef" "$K" "${args[@]}")" "deny/0" "[gate-words] a seal no rehearse here gave: denied"
+  has "$(cat "$M/dialog")" "holds no plan" "[gate-words] …saying so"
+  python3 -c 'import json, sys; json.dump(["merge o/r#1: a docs fix"], open(sys.argv[1], "w"))' "$M/state/vibemaestro/baton/runs/$seal.plan"   # a forged state file, an input: not a break
+  eq "$(ask_owner "$DESC" --by owner --seal "$seal" "$K" "${args[@]}")" "deny/0" "[gate-words] a kept plan the seal does not hold: denied"
+  hasnt "$(cat "$M/dialog")" "a docs fix" "[gate-words] …and not shown"
+  eq "$(ask_owner "anything" --by owner --seal "$seal" kit:branch-delete x)" "ask/1" "[gate-words] control: another baton's sign takes any description"
+
+  python3 -c 'import os, sys, time; open(sys.argv[1], "w").close(); os.utime(sys.argv[1], (time.time() - 8 * 86400,) * 2)' "$M/state/vibemaestro/baton/runs/old.plan"
+  b rehearse "$K" "${args[@]}" > /dev/null
+  has "$(cat "$OUT")" "with the description: $DESC" "[gate-words] rehearse says the description too"
+  eq "$(cd "$M/state/vibemaestro/baton/runs" && ls -- *.plan)" "$seal.plan" "[gate-words] …and keeps its plan; one over a week old is gone"
+  eq "$(ask_owner "$DESC" --by owner --seal "$seal" "$K" "${args[@]}")" "ask/1" "[gate-words] …the plan written again: asked"
+
+  eq "$(b go --queue "$K" "${args[@]}")" 0 "[gate-words] go --queue: rc 0"
+  id=$(sed -n 's/^go: queued \([^ ]*\) .*/\1/p' "$OUT"); item="$M/state/vibemaestro/baton/queue/$id.json"
+  b log --queue > /dev/null; has "$(cat "$OUT")" "with the description: $DESC" "[gate-words] …log --queue says the description"
+  eq "$(ask_owner "" --by owner --queued "$id")" "deny/0" "[gate-words] the queued item signed with no description: denied, no record"
+  eq "$(ask_owner "$DESC" --by owner --queued "$id")" "ask/1" "[gate-words] …with the fixed one: asked"
+  eq "$(head -n 2 "$M/dialog")" "$p1"$'\n'"$p2" "[gate-words] …the queue's dialog opens with the same two lines"
+  python3 - "$item" <<'PY2'
+import hashlib, json, sys                               # an item whose shown plan is not the one its run compares: an input, not a break
+it = json.load(open(sys.argv[1]))
+it["plan"] = ["merge o/r#1: a docs fix"]
+body = {k: v for k, v in it.items() if k != "body_sha256"}
+it["body_sha256"] = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+json.dump(it, open(sys.argv[1], "w"))
+PY2
+  eq "$(ask_owner "$DESC" --by owner --queued "$id")" "deny/0" "[gate-words] a queued item whose plan is not the one its seal holds: denied"
+
+  words $'trust-touches v3\n["owner-merge", "a", "-", "-", "secret"]\n["owner-merge", "b", "-", "-", "harmless"]\nend 2\n'
+  eq "$(b go "$K" "${args[@]}")" 8 "[gate-words] a v3 block with a word the gate cannot write: still the owner's"
+  has "$(sed -n 's/^ *1\. //p' "$OUT")" "; trust-touches v3 refused: a line of its block is not [kind, path, object, stops, word]; owner reason touches: " \
+      "[gate-words] …the plan line says the block was refused, and counts nothing"
+  for d in success skipped; do
+    words $'trust-touches v3\n["owner-merge", "a", "-", "-", "secret"]\nend 1\n'
+    wset 'w["checks"]["o/r@'"$H1"'"].append(["risk-tier", "2026-11-01T10:05:00Z", "completed", sys.argv[3], "x"])' "$d"
+    eq "$(b go "$K" "${args[@]}")" 8 "[gate-words] a job of the PR's own workflow x, named risk-tier too, ends $d: go exits 8"
+    has "$(sed -n 's/^ *1\. //p' "$OUT")" "; needs the owner: secret ×1; owner reason touches: " "[gate-words] …the red gate's words are on the plan line all the same"
+  done
+  words $'trust-touches v3\n["owner-merge", "a", "-", "-", "secret"]\nend 1\n'
+  wset 'w["prs"]["o/r#1"]["base"] = "main\u00a0(1\u00a0files;\u00a0needs\u00a0the\u00a0owner\ua789\u00a0code\u00a0×1"'
+  eq "$(bc go "$K" "${args[@]}")" 1 "[gate-words] a base branch whose name reads like the gate's words: refused"
+  has "$(cat "$OUT")" "REFUSE o/r#1: its base branch has a name of other than plain ASCII" "[gate-words] …saying so"
+  words $'trust-touches v2\n["owner-merge", "a", "-", "-"]\nend 1\n'
+  eq "$(b go "$K" "${args[@]}")" 8 "[gate-words] a v2 block: go exits 8, as before"
+  has "$(sed -n 's/^ *1\. //p' "$OUT" | sed 's/^[^;]*//')" "; owner reason touches: 2 trust-layer change(s)" "[gate-words] …holds no words' part, as before"
+}
+
 # a base config with a touch check: the guard judges denied paths under `touches`
 TOUCHCFG='{"schema": 1, "merge": {"deny_globs": [".github/workflows/**", ".vibemaestro/**"], "touch_checks": ["signing-rules"], "touch_inputs": {"signing-rules": {"workflow": ".github/workflows/signing-rules.yml", "paths": ["gates/sr.py"]}}}}'
 
@@ -630,6 +719,20 @@ fam_owner_reason() {
   eq "$(bc run "$K" o/r 1 "$H1")" 3 "[owner-reason] the base's deny globs change after the signature: run refused (rc 3)"
   has "$(cat "$OUT")" "run refused, nothing ran: the plan changed since signing (the world moved)" "[owner-reason] …the guard's new words are not the signed plan line"
   empty "$(merges)" "[owner-reason] …nothing merged"
+}
+
+# run_base — an owner reason (deny) never signs over a check whose run may have judged another base, nor over one nobody could read
+fam_run_base() {
+  machine "o/r#1=$H1"
+  wset 'w["branch_prs"] = {"o/r#1": [{"number": 8, "baseRefName": "wide"}]}'
+  eq "$(bc go "$K" o/r 1 "$H1")" 1 "[run-base] a denied path, and another PR of the branch targets wide: go rc 1"
+  has "$(cat "$OUT")" "guard|   FAIL  run-base: 2 run(s) judged" "[run-base] …the guard's line is shown"
+  has "$(cat "$OUT")" "REFUSE o/r#1: a required check's run is not known to have judged this base" "[run-base] …refused, naming why"
+  hasnt "$(cat "$OUT")" "OWNER DECISION" "[run-base] …nothing to sign"
+  machine "o/r#1=$H1"
+  wset 'w["graphql_fail"] = True'
+  eq "$(bc rehearse "$K" o/r 1 "$H1")" 1 "[run-base] the branch's pull requests cannot be read: rehearse rc 1"
+  has "$(cat "$OUT")" "REFUSE o/r#1: a required check's run is not known to have judged this base" "[run-base] …refused, whatever else the guard says"
 }
 
 # admin_lane — a PR the guard passes, on a base whose plain merge GitHub blocks (merge state BLOCKED, the fake's default): only with
@@ -967,6 +1070,8 @@ fam_queued
 fam_5xx
 fam_backmerge
 fam_owner_reason
+fam_gate_words
+fam_run_base
 fam_admin_lane
 fam_roundstop
 fam_roundstop_reach

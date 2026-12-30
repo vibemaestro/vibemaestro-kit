@@ -25,6 +25,10 @@ def parse_time(s):
     return dt.timestamp() + (float("0." + m.group(7)) if m.group(7) else 0.0) - shift
 
 
+def run_key(r):
+    return (r.get("kind") or "check", r.get("app") or "", r.get("workflow_id") or r.get("workflow") or "", r.get("name") or "")
+
+
 def latest_runs(runs):
     """The newest run per check (kind, app, workflow id, name), by parsed start time. A run without a readable start time ranks
     newest: one not started yet is pending, a completed one is marked `_bad_time` (red), so neither can hide a red run. A skipped
@@ -32,7 +36,7 @@ def latest_runs(runs):
     late skipped duplicate of a draft event hid the green run of a required check)."""
     best = {}
     for r in runs:
-        key = (r.get("kind") or "check", r.get("app") or "", r.get("workflow_id") or r.get("workflow") or "", r.get("name") or "")
+        key = run_key(r)
         t = parse_time(r.get("started_at"))
         if t is None and r.get("status") == "completed":
             r = dict(r, _bad_time=True)

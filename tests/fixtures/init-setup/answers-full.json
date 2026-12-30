@@ -192,6 +192,12 @@
     }
   },
   "upstream_issues": false,
+  "worktrees": {
+    "clean": false,
+    "remade": [
+      "sdkconfig"
+    ]
+  },
   "intake": {
     "focus": "required"
   },

@@ -204,7 +204,7 @@ DEFAULTS = {
     # a PR that App's bot opened, whose every changed file is under paths and changes one image line, needs no evidence
     "evidence": {"ui_paths": None, "trusted_app": None, "exempt": None},
     "sensitive": {"allowlist": ".pr-sensitive-allow", "scan": list(SENSITIVE_SCOPES)},
-    "dead_branches": {"max_merged_on_remote": 0},
+    "dead_branches": {"max_merged_on_remote": 0}, "worktrees": {"clean": True, "remade": []},  # worktrees.py: names a repo adds to its REMADE
     "ci": {"runner_var": "CI_RUNNER", "runner_default": "ubuntu-latest", "backend": "github-actions"},
     # the guarded merge (gates/merge_guard.py), read from the PR's base commit: deny_globs null means "not set", and the guard
     # refuses to run until it is (an empty list is a valid answer)
@@ -467,7 +467,7 @@ SCHEMA_TREE = {
     "evidence": ("obj", {"ui_paths": ("globsnull",), "trusted_app": ("appnull",),
                          "exempt": ("objnull", {"app": ("appnull",), "paths": ("globsnull",)}, ())}),
     "sensitive": ("obj", {"allowlist": ("relpath",), "scan": ("idlist", SENSITIVE_SCOPES)}),
-    "dead_branches": ("obj", {"max_merged_on_remote": ("int", 0)}),
+    "dead_branches": ("obj", {"max_merged_on_remote": ("int", 0)}), "worktrees": ("obj", {"clean": ("bool",), "remade": ("strlist",)}),
     "ci": ("obj", {"runner_var": ("ident",), "runner_default": _STR, "backend": ("backend", ("github-actions",))}),
     "merge": ("obj", {
         "deny_globs": ("globsnull",),

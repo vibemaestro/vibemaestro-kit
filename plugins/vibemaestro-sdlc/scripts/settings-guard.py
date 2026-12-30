@@ -902,4 +902,10 @@ if __name__ == "__main__":
         sys.stderr.write("settings-guard: %s: %s\n" % (type(e).__name__, e))
         if KNOWN:
             deny(reason("tool", KNOWN[-1], ["could not be checked (%s)" % type(e).__name__]))
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import hookout
+            hookout.fault_note(e)
+        except Exception:                               # noqa: BLE001 — the clue is worth less than the guard's answer
+            pass
         sys.exit(0)

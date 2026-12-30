@@ -1,12 +1,15 @@
 """Small helpers of the hooks: files, git, the payload, the session's repository and the hook state."""
 import json
 import os
+import re
 import subprocess
 
 import rules as R
 import sdlc_config as C
 from hookout import config_note_text, config_short_note, config_short_warn, config_warn_text, once
 from vsdlc_parts.domain.constants import CORE_NAME, GIT_TIMEOUT
+
+WORKTREES = ".claude/worktrees/"            # where the kit makes worktrees, below the main clone
 
 
 # ── tiện ích nhỏ ───────────────────────────────────────────────────────────────
@@ -37,9 +40,52 @@ def in_git_work_tree(cwd):
 def read_payload(raw):
     try:
         d = json.loads(raw)
-        return d if isinstance(d, dict) else {}
+        d = d if isinstance(d, dict) else {}
     except Exception:
         return {}
+    if "worktrees" in raw:                     # a string test is all a call that names no worktree pays
+        mark_used(d)
+    return d
+
+
+def mark_used(payload):
+    """Set the time of the `.git` file of each worktree this payload names (its cwd, a command, a file, a subagent's brief): that is how
+    worktrees.py, which removes old ones, learns of a session in a pod or a subagent that only reads. Naming one too many only keeps it.
+    What a Write or an Edit puts into a file is not read: it can be long, and it names no place of work."""
+    try:
+        cwd, ti = payload.get("cwd"), payload.get("tool_input")
+        ti = ti if isinstance(ti, dict) else {}
+        said = [cwd, payload.get("prompt")] + [ti.get(k) for k in ("command", "file_path", "notebook_path", "prompt")]
+        text = "\n".join(x for x in said if isinstance(x, str)).replace("\\ ", " ")
+        cwd = os.path.abspath(cwd) if _path_str(cwd) else os.getcwd()
+        places = {cwd} | set(re.findall(r"""[/~$][^\s"'`;:&|()<>*\]]*""", text)[:200])          # every path the text names
+        for m in list(re.finditer(re.escape(WORKTREES[:-1]), text))[:50]:
+            lead = text[max(0, m.start() - 300):m.start()]
+            places |= {lead[k.start():] for k in re.finditer(r"(?<![\w./-])[/~$]", lead)}                    # one with spaces, wherever it starts
+            places.add(os.path.join(cwd, re.split(r"""[\s"'`=(]""", lead)[-1]))                   # one below the cwd
+        tops, seen = set(), set()
+        for d in places:                       # the clone a place is in: the first folder above it that has .claude/worktrees
+            d = os.path.expanduser(os.path.expandvars(d))
+            while os.path.isabs(d) and len(d) < 1000 and d not in seen:
+                seen.add(d)
+                if os.path.isdir(os.path.join(d, WORKTREES)):
+                    tops.add(d)
+                    break
+                d = os.path.dirname(d)
+    except Exception:                          # odd input: the mark never costs the tool call
+        return
+    for top in tops:
+        try:
+            names = os.listdir(os.path.join(top, WORKTREES)) if os.path.isabs(top) else ()
+        except OSError:
+            continue
+        for name in names:
+            f = os.path.join(top, WORKTREES, name, ".git")
+            if re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(name), text) and os.path.isfile(f) and not os.path.islink(f):
+                try:
+                    os.utime(f)
+                except OSError:                # another account's worktree
+                    pass
 
 
 def plugin_problems(root):

@@ -38,28 +38,43 @@ Condition: the repo already has `kb/` — if not, do `vibemaestro-sdlc:init-kb` 
 
    Every intent says its **type** and its **focus**: `story` (a feature the owner asked for), `task` (a small piece of work) or `bug`,
    and `P<n>`, the open focus of the brain it serves (`brain show P<n>`, `brain` being the brain command its session start names, `/bin/sh <brain plugin root>/scripts/brain`; ask the person when it is not clear which one). The command writes
-   both into the frontmatter and the card of the type. A story's card is the story the owner approves, in the repository's
-   `language` (`sdlc_config.py get language`), and it is the request itself: the As / I want / so that line, context, numbered AC
-   that say what the owner sees, each as when … then (no command, file name or code), out of scope, estimation, the words of the
-   person who asked mapped to the AC (`Lời người hỏi → AC` / `Words of the person who asked → AC`: the template's table, each quote | its AC ids), at
-   most 3 open questions, each with four labelled parts, each label opening a line: why this question (with one example), what
-   each option means, impact, recommendation (and why); it fits a phone screen. A story's context and AC say what the person asked for and what they will see, in plain words: exact values, parameter names, status codes, matching rules and protocols belong in the spec, and the answer to a technical question goes into the spec, never back into the story's AC. With a coordinator, the coordinator writes it after brainstorming with the owner
-   and hands it over verbatim; in a solo session, write it with the person (`vibemaestro-sdlc:brainstorm`). A task gets `## What`,
-   `## Why` and `## Check`; a bug `## Reproduce`, `## Expected` and `## Test`. `kb.py check intent <date>-<slug>` judges the card:
-   red for a missing part or more than 3 open questions; for a story new or whose body changed, also red for a question part
-   missing or empty, a quote mapping to no AC, an AC the story lacks or an AC in no row (on a story on the merge base with its
-   body unchanged these only warn); a warning for code, a path, a long story, an AC not written as when … then or a short code
-   word (D24) never explained. An intent file is at most 16384 bytes (`kb.intent_max_bytes`; the whole file, UTF-8, so Vietnamese
-   letters count 2 or 3): a warning from 80 percent, red over it on a file the change touches. Over: the story keeps the request,
-   the ACs and the questions, and code-reading notes move to the spec. An older intent with the first
-   story card (`## Story`, `## Acceptance criteria`, `## Not doing`, `## Measure`) is still read.
+   both into the frontmatter and the card of the type. **A story says only what the system does.** It holds four parts, in the
+   repository's `language` (`sdlc_config.py get language`): the As / I want / so that line; numbered AC, each one or two
+   sentences (when … then, or a plain sentence that can be checked), a fact needed to judge it included; one short out-of-scope
+   line; at most 3 open questions while there are any, each with its four labelled parts. The rest has its own place: the person's words, as given, in the issue `issue: N` names (words said in a chat: a comment there once step 3 made it),
+   where you and the approver read them against the AC; the estimate in the plan; decisions, exact values and technical detail in
+   the spec.
+   A story the person has already been shown changes only on their words. An example:
+
+   > **As** a tea drinker, **I want** a tea timer in my terminal, **so that** no cup is bitter.
+   >
+   > **Acceptance criteria**
+   > 1. When I type a tea's name, then the timer starts with that tea's time.
+   > 2. When I add a number of minutes, then it uses my number instead.
+   > 3. When I type a name it does not know, then it lists the teas it knows and starts nothing.
+   > 4. While it runs, it shows the time left, second by second.
+   > 5. When the time is up, then it rings once and shows the tea's name.
+   > 6. When I press space, then it pauses; space again goes on from there.
+   > 7. When I stop it early, then it does not ring.
+   > 8. When I save a tea with its time, then its name works from then on.
+   > 9. When I start a second timer, then both run and each rings with its own name.
+   >
+   > **Out of scope**
+   > - No phone app.
+
+   With a coordinator, the coordinator writes the story after brainstorming with the owner and hands it over verbatim; in a solo
+   session, write it with the person.
+
+   A task gets `## What`, `## Why` and `## Check`; a bug `## Reproduce`, `## Expected` and `## Test`. `kb.py check intent <date>-<slug>` judges the card:
+   red for a missing part, more than 3 open questions or one without its four parts; in a new story each part that does not belong is a warning that says where it
+   goes, and the length warns over 2500 characters and is red over 4000, not counted: the questions (an answered one under the decisions
+   too, while it has its four labels) and the request quoted in `> ` lines of the context part.
+   An intent file is at most 16384 bytes (`kb.intent_max_bytes`; the whole file, UTF-8, so Vietnamese letters count 2 or 3): a warning from 80 percent, red over it on a file the change touches. An older intent with
+   the first story card (`## Story`, `## Measure`) is still read.
    The command prints the file path and a line `slug for intent-branch.sh: <date>-<slug>`. The slug is lower case, no accents,
    digits, hyphens. Delete every blank marked `<FILL: …>` (in a repo with the default `vi` language the blank carries the Vietnamese placeholder word that `tokens.spec.placeholder` holds); the `description:` line in the frontmatter becomes the description of the issue.
-   **A story is never written by hand or from memory:** it starts from the card this command wrote, and the person's text goes into
-   that card's parts, replacing the blanks in place. Keep every label the card carries exactly as written (the card is in the
-   repository's `language`): `kb.py check intent` finds a part by its label, so a label you rename, translate or replace with a
-   synonym is a missing part. The labels live only in the template in `scripts/kb.py`; this skill lists none, and the card is
-   where you read them.
+   **A story is never written by hand or from memory:** fill the blanks of the card this command wrote, in place.
+   Keep every label the card carries exactly as written: `kb.py check intent` finds a part by its label, so a renamed one is missing.
    When the brief names a plan row (a plan file and a row id), add `plan: kb/plans/<file>.md#<row id>` to the frontmatter: it is how
    `kb.py plan status` finds this intent and its PR (`vibemaestro-sdlc:plan`).
    When a story answers a brain request (`R<n>`, named by the brief or the person), add `request: R<n>` to its frontmatter: where a

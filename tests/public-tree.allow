@@ -28,7 +28,6 @@ tests/test-baton-gh-write.sh	ref	acme/app#7
 tests/test-baton-grant.sh	ref	PRs: 3
 tests/test-baton-params.sh	ref	o/r#1
 tests/test-baton-params.sh	ref	o/r#7
-tests/test-baton-window.sh	ref	o/r#1
 tests/test-brain-hooks.sh	ref	#12
 tests/test-brain-hooks.sh	ref	#123
 tests/test-brain-hooks.sh	ref	PR #123
@@ -154,3 +153,4 @@ tests/test-merge-guard.sh	ref	acme/app#7
 tests/test-thu-tuc.sh	kb	kb/intent/.gitkeep
 tests/test-thu-tuc.sh	ref	#42
 tests/test-thu-tuc.sh	ref	PR #7
+tests/test-kit-feedback.sh	ref	acme/kit/issues/7

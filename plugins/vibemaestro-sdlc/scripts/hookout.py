@@ -142,6 +142,16 @@ def emit(event, ctx="", sysmsg="", extra=None):
         sys.stdout.write(json.dumps(out, ensure_ascii=False))
 
 
+def fault_note(exc, told=False):
+    """Leave the clue of an error this plugin's hook swallowed (kit_fault.note: never its message; `told`: the hook says the line). ' <the line naming it>', or ''."""
+    try:
+        import kit_fault
+        line = kit_fault.note(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), exc, told)
+        return "\n%s (the skill kit-feedback reads this line)" % line if line else ""
+    except BaseException:
+        return ""
+
+
 def import_failed(event, exc):
     """Gọi từ `except` quanh `import vsdlc` ở ba script hook: cảnh báo (một lần mỗi phiên) rồi trả về để script thoát rc 0.
     Không in stack trace — chỉ tên lỗi và một dòng ngắn của nó. Không bao giờ ném."""
@@ -155,7 +165,8 @@ def import_failed(event, exc):
         why = " ".join(str(exc).split())[:160]
         msg = "could not load the plugin's hook code (%s%s) — the plugin's rules are NOT delivered in this session" % (
             type(exc).__name__, ": " + why if why else "")
+        clue = fault_note(exc, True)
         if once("import-failed", sid):
-            emit(event, warn_text([msg]), short_warn([msg]))
+            emit(event, warn_text([msg]) + clue, short_warn([msg]))
     except BaseException:
         pass

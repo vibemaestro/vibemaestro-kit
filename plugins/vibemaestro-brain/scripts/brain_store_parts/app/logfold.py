@@ -360,8 +360,11 @@ def render_key(text, st, now=None):
             base = item_line(dict(it, links=[]), now, st)
             rest = None
             if it["id"][0] == "W" and it.get("expires"):
-                # an older brain wrote a window with no scope without its `lowers no signing`: either form is this line
-                for b in [base] + ([base.replace(" · lowers no signing · ", " · ", 1)] if not it.get("lowers") else []):
+                # an older brain wrote what a window lowered before its time: either form is this line
+                scope = "lowers no signing" if not it.get("lowers") else "lowers %s%s" % (
+                    ", ".join(it["lowers"]), "; excludes " + ", ".join(it["excludes"]) if it.get("excludes") else "")
+                at = base.rindex(" · until ")
+                for b in (base, "%s · %s%s" % (base[:at], scope, base[at:])):
                     stem = b[:b.rindex(" (")] + " ("
                     if line.startswith(stem) and ")" in line[len(stem):]:
                         left, _, after = line[len(stem):].partition(")")

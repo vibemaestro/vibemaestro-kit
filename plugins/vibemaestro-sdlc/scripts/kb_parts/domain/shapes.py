@@ -80,9 +80,15 @@ def _front_len(lines):
     return 0
 
 
+def text_lines(text):
+    """The lines of a Markdown text. Not str.splitlines: it also cuts at U+2028 and the like, and the rest of a quoted line loses its `>`."""
+    lines = re.split(r"\r\n|\r|\n", text)
+    return lines if lines[-1] else lines[:-1]
+
+
 def spec_sections(text):
     """[(tên mục `## `, [dòng thân])] theo thứ tự; dòng trong khối rào ``` không tính là tiêu đề."""
-    lines = text.splitlines()
+    lines = text_lines(text)
     out, fenced = [], False
     for ln in lines[_front_len(lines):]:
         if FENCE_RX.match(ln):
@@ -204,7 +210,13 @@ STORY_PARTS = (("context", ("bối cảnh", "context")), ("ac", ("tiêu chí ch�
                ("not_doing", ("không làm", "ngoài phạm vi", "out of scope", "not doing")), ("appetite", ("estimation", "khẩu phần", "appetite")),
                ("questions", ("câu hỏi", "questions")), ("decisions", ("quyết định", "decisions")),
                ("trace", ("lời người hỏi", "words of the person who asked")))
-STORY_NEEDS = (("context", "Context"), ("ac", "Acceptance criteria"), ("not_doing", "Out of scope"), ("appetite", "Estimation"))
+STORY_NEEDS = (("ac", "Acceptance criteria"), ("not_doing", "Out of scope"))
+# Parts of the earlier story: a new one that still holds one is told where it goes (a warning; the length alone is red).
+STORY_LEFTOVER = {"context": ("Context", "a fact needed to judge an AC goes into that AC, the rest stays in the issue "
+                                       "(a request quoted there in `> ` lines is not counted in the length)"),
+                  "appetite": ("Estimation", "it goes to the plan"), "decisions": ("Decisions", "they go to the spec"),
+                  "trace": ("Words of the person who asked", "they stay in the issue"),
+                  "table": ("table", "quotes and sources stay in the issue, what they settle goes to the spec")}
 STORY_REASON = ("lý do", "vì", "because", "why", "reason")     # the words of a recommendation's reason, vi and en
 # The four labelled parts of an open question, matched at the start of a label opening a line of the question (`**Tác động:** …`,
 # `- *Impact:* …`), and the words of the example its why part gives (a missing one only warns: the machine cannot read meaning).
@@ -212,11 +224,7 @@ QUESTION_PARTS = (("why", "why this question", ("vì sao", "why")),
                   ("options", "what each option means", ("mỗi phương án", "phương án", "what each option", "each option", "options")),
                   ("impact", "impact", ("tác động", "impact")), ("recommend", "recommendation", ("đề xuất", "recommend")))
 QUESTION_LABEL_RX = re.compile(r"^\s*(?:(?:\d+[.)]|[-*+])\s+)?(?:\*\*(?P<b>[^*\n]+?)\*\*|\*(?P<i>[^*\n]+?)\*|_(?P<u>[^_\n]+?)_)(?P<rest>.*)$")
-AC_RANGE_RX = re.compile(r"\bAC(\d+)\s*[–-]\s*AC(\d+)\b")       # AC1–AC3 or AC1-AC3: every AC from the first to the last
-AC_ID = r"AC\d+(?:\s*[–-]\s*AC\d+)?"
-AC_CELL_RX = re.compile(r"^%s(?:\s*,\s*%s)*$" % (AC_ID, AC_ID))        # the AC cell of a words → AC row: ids, a comma list
 EXAMPLE_WORDS = ("ví dụ", "vd", "chẳng hạn", "example", "e.g", "for instance")
-TRACE_NAME = {"vi": "Lời người hỏi → AC", "en": "Words of the person who asked → AC"}   # its label as messages name it
 CODE_WORD_RX = re.compile(r"\b[A-Z]{1,4}[0-9]+\b")         # a short code word: letters then digits (D24, AC6, T36, X218)
 STORY_LABEL_RX = re.compile(r"^ {0,3}(?:#{2,6}\s+(?P<h>.+?)\s*#*\s*$|\*\*(?P<b>[^*\n]+?)\*\*(?P<rest>.*)$)")
 STORY_LINE_RX = (re.compile(r"\blà\b.*\btôi muốn\b.*\bđể\b", re.S), re.compile(r"\bas\b.*\bi want\b.*\bso that\b", re.S))
@@ -224,21 +232,21 @@ STORY_ITEM_RX = re.compile(r"^( {0,3})(?:(\d+)[.)]|[-*+])(\s+)\S")
 HEADING_RX = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")                 # a Markdown heading line
 TITLE_RX = re.compile(r"^\s*(?:\*{1,2}|_{1,2})[^*_].*?(?:\*{1,2}|_{1,2})\s*$")   # a line that is all emphasis: a group's title
 STORY_FILE_RX = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)*[\w-]+\.(?:py|sh|md|json|ya?ml|js|mjs|ts|tsx|toml|txt|ini|cfg|go|rs|rb|sql)\b")
-STORY_MAX_CHARS = 3500          # about one phone screen: over it the story only warns, its length is a hint, not a defect
+STORY_WARN_CHARS, STORY_RED_CHARS = 2500, 4000      # a new story as story_chars counts it: one or two phone screens
 STORY_MAX_QUESTIONS = 3
 
 
 def story_part(text):
     """(lines, index of the first) of an intent's story: its whole body after the frontmatter (the story lives in the intent)."""
-    lines = text.splitlines()
+    lines = text_lines(text)
     first = _front_len(lines)
     return lines[first:], first
 
 
 def story_is_v2(text):
     """A story intent is the story the owner approves unless it has the first card's shape. A `## Measure` section (the first
-    card's own) makes it the first card unless both the story's own parts, context and appetite, are labelled outside it; a
-    `## Story`, `## Acceptance criteria` or `## Not doing` section does too, unless a context or appetite part is labelled."""
+    card's own) makes it the first card unless both parts of the earlier story, context and appetite, are labelled outside it;
+    a `## Story` section does too, unless a context or appetite part is labelled."""
     names = set(n for n, _ in spec_sections(text or ""))
     keep, measure, fenced = [], False, False
     for ln in story_part(text or "")[0]:
@@ -251,7 +259,7 @@ def story_is_v2(text):
     keys = set(story_parts(keep))
     if "Measure" in names:
         return {"context", "appetite"} <= keys
-    return not names & {"Story", CARD_AC, "Not doing"} or bool(keys & {"context", "appetite"})
+    return "Story" not in names or bool(keys & {"context", "appetite"})
 
 
 def story_label(line, para_start=True):
@@ -346,47 +354,28 @@ def question_parts(item):
     return got
 
 
-def trace_problems(parts, first, marks, label):
-    """[problem] of the story's words → AC part: the table the template writes and nothing else (a header, its `---` line, then one
-    row per quote: the quote | the AC ids as a comma list or a range AC1–AC3); each id is an AC of the story and each AC is in a
-    row. A part still holding a blank is judged by the blank alone."""
-    if "trace" not in parts:
-        return ["the story has no `%s` part: a table, each quote of the person who asked | the AC ids it asks for" % label]
-    part = [(i, ln.strip()) for i, ln in parts["trace"] if ln.strip()]
-    if any(m in ln for _i, ln in part for m in marks):
-        return []
-    cells = [[c.strip() for c in ln.strip("|").split("|")] for _i, ln in part]
-    if (len(part) < 2 or not all(ln.startswith("|") and ln.endswith("|") and len(c) == 2 for (_i, ln), c in zip(part, cells))
-            or not all(SEP_CELL_RX.match(c) for c in cells[1])):
-        return ["the story's `%s` part must be the table the template writes: | quote | AC |, its `---` line, one row per quote"
-                % label]
-    if len(part) == 2:
-        return ["the story's `%s` part has no row: one per quote, | \"quote\" | AC1, AC2 |" % label]
-    ids, out, seen = set(x for x, _i in story_ac_list(parts) if x), [], set()
-    for (i, _ln), (quote, acs) in zip(part[2:], cells[2:]):
-        if not has_quote(quote):
-            out.append("line %d: a words → AC row has no quote of the person who asked (\"…\")" % (first + i + 1))
-        if not acs:
-            out.append("line %d: the quote %s maps to no AC" % (first + i + 1, quote))
-            continue
-        if not AC_CELL_RX.match(acs):
-            out.append("line %d: the AC cell `%s` is not AC ids: a comma list or a range, AC1, AC2 or AC1–AC3" % (first + i + 1, acs))
-            continue
-        refs = ac_refs(acs)
-        out += ["line %d: AC%s is not an AC of the story" % (first + i + 1, n) for n in refs if n not in ids]
-        seen.update(refs)
-    for n in sorted(ids - seen, key=int):
-        out.append("AC%s is in no row of the words → AC part: which words of the person who asked does it answer?" % n)
-    return out
+def story_leftovers(lines, first):
+    """[(name, "line n: …")] of what a new story holds that belongs elsewhere (STORY_LEFTOVER), in the order of the lines."""
+    parts = story_parts(lines)
+    at = [(part[0][0], k) for k, part in parts.items() if k in STORY_LEFTOVER]
+    trace, plain, fenced = set(i for i, _ln in parts.get("trace", [])), [], False
+    for ln in lines:
+        fenced = fenced != bool(FENCE_RX.match(ln))
+        plain.append("" if fenced else ln)
+    at += [(i - 1, "table") for i in range(len(plain)) if i not in trace and _header_at(plain, i)]
+    return [(STORY_LEFTOVER[k][0], "line %d: the %s does not belong in a story: %s"
+             % (first + i + 1, STORY_LEFTOVER[k][0] + ("" if k == "table" else " part"), STORY_LEFTOVER[k][1])) for i, k in sorted(at)]
 
 
-def ac_refs(cell):
-    """The AC ids (digit strings) of an AC cell: `AC2`, and every id of a range `AC1–AC3` (its two ends when over 100 wide)."""
-    out = []
-    for m in AC_RANGE_RX.finditer(cell):
-        lo, hi = int(m.group(1)), int(m.group(2))
-        out += [str(n) for n in (range(lo, hi + 1) if 0 <= hi - lo <= 100 else (lo, hi))]
-    return out + re.findall(r"\bAC(\d+)\b", AC_RANGE_RX.sub(" ", cell))
+def story_chars(lines):
+    """The characters of a story without its questions (the items of that part, what follows them is counted, and the answered ones
+    moved under the decisions, known by their four labels, none empty) and without the request a work order quotes: `>` lines of the context."""
+    parts = story_parts(lines)
+    asked = [it for _n, _i, it in story_items(parts.get("questions", []))]
+    asked += [it for _n, _i, it in story_items(parts.get("decisions", []))
+              if sum(bool(re.search(r"\w", x)) for x in question_parts(it).values()) == len(QUESTION_PARTS)]
+    quoted = [lines[i] for i, _ln in parts.get("context", []) if lines[i].startswith(">")]
+    return len("\n".join(lines).strip()) - sum(len(x) + 1 for x in asked + quoted)
 
 
 def code_word_warnings(lines, first, acs, focus):
@@ -451,11 +440,27 @@ def story_acs(text):
     return out, _fold("\n".join(ln for _i, ln in parts.get("ac", []) if not (HEADING_RX.match(ln) or TITLE_RX.match(ln))))
 
 
+def quoted_words(text):
+    """The quotes of a text, folded, whichever quote marks they carry."""
+    return set(_fold(unicodedata.normalize("NFC", a or b)) for a, b in QUOTE_RX.findall(text))
+
+
+def owner_words(story, specs, section):
+    """([({AC ids}, quote)], {every quote}) of the owner's words kept in a story's decisions and in `## <section>` of its specs. The
+    first list is the items that say which AC they change, `- AC3: "…"`, the quote right after the ids."""
+    items = [it for _n, _i, it in story_items(story_parts(story_part(story)[0]).get("decisions", []))]
+    items += [it for t in specs for n, body in spec_sections(t or "") if n == section for it in card_items(body)]
+    flat = [" ".join(it.split()) for it in items]
+    named = [m for m in map(AC_WORDS_RX.match, flat) if m and has_quote(m.group(2))]
+    return [(set(re.findall(r"AC(\d+)", m.group(1))), quoted_words(m.group(2)).pop()) for m in named], quoted_words("\n".join(flat))
+
+
 def story_decisions(text):
     """The decision items of a v2 story, folded, with whether each holds the owner's quote."""
     return [(_fold(it), has_quote(it)) for _n, _i, it in story_items(story_parts(story_part(text)[0]).get("decisions", []))]
 
 
+AC_WORDS_RX = re.compile(r'^(?:\d+[.)]|[-*+])\s+\**(AC\d+(?:\s*,\s*AC\d+)*)\**\s*:\s*\**\s*("[^"]+"|“[^”]+”)')
 RUN_FIELD_RX = re.compile(r"^\s*(?:[-*+]\s+)?(Command|UTC|Run log id):[ \t]*(.*?)\s*$")
 UTC_RX = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z")
 CARD_AC = "Acceptance criteria"     # the story card's heading, one name in every language

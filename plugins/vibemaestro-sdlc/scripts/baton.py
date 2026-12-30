@@ -50,6 +50,7 @@ the reference files of the skill batonrun (`help <topic>`).
                                                                    300 s before the wait) of each named script is ok
   baton.py help [<topic>]                                          this text, or one reference file of the batonrun skill:
                                                                    act, kinds, kits, modes, permissions, setup, limits
+  baton.py trash list | trash restore <id>                         what batons moved to the trash (kept 14 days); put one item back
   baton.py mode [manual|auto]                                      print or set the approval mode
   baton.py mode remotes | mode trust|untrust <remote>             print or change the owner's remote list (a reviewed project:
                                                                    baton of a listed origin runs without a keep record)
@@ -89,9 +90,7 @@ A signature binds the script's sha256 (and a kept baton's place), its arguments 
 fingerprint of the variables that steer the tools (STEERING) and the plan; `sign` names the seal rehearse printed. `run` consumes
 it, and its writes (DO lines) must be the signed plan. Mode `manual` (the default) accepts only `--by owner`; mode `auto` also
 `--by coordinator-auto`, for `Stops: none` and no argument or Param value that names a Claude Code settings file or its
-directory (settings_value), or for Stops a window of the owner covers: a W item of the brain the owner pinned for this session
-with a scope, read at each signature and run (`brain windows --json`; window_cover; the record keeps `window`, the log names the
-signer coordinator-auto@W<n>). This guards an honest but fallible session, not one that sets out to forge a record.
+directory (settings_value). This guards an honest but fallible session, not one that sets out to forge a record.
 `go --queue` leaves a run that needs the owner in the queue instead of a dialog (never a `Stops: secrets` one: a secret is given
 only to a `run` or `go --row` phase): the owner signs it later through the same dialog,
 in the session that queued it or another Claude Code session (`sign --by owner --queued <id>`), and `run --queued
@@ -135,7 +134,7 @@ Exit codes:
       pack: the source fails check as a kept one
   2   environment: no bash, or the state directory cannot be written; pack: a lock held 30 s
   3   refused, nothing ran: no signature matches the script, its arguments, its directory, its environment and its plan (for
-      sign: the seal shown), the mode does not allow the signer, the owner's window a run was signed under no longer covers it, `sign --by owner` has no record of the owner's dialog for
+      sign: the seal shown), the mode does not allow the signer, `sign --by owner` has no record of the owner's dialog for
       that very call (the plugin's hook baton-guard.py writes it when it opens the dialog), or it stopped before the run phase
       (an interrupt or an error); the signature stays unused; a kept baton not pinned on this machine, a loose project root;
       pack: no ok run of these bytes here, the bytes kept under another name, another Stops; a queued item absent, unsigned,
@@ -636,7 +635,7 @@ from baton_parts.domain.shell import (  # noqa: E402,F401
     LOCAL_RUN, SEPARATORS, BLOCK_LEAD, BLOCK_OPENERS, BLOCK_END, FUNC_HEAD, HEAD, WRAPPER_ARGS, word_end, command_text,
     set_changes, span_after, gate_body, branch_bodies, function_spans, write_target)
 from baton_parts.app.shell_commands import (  # noqa: E402,F401
-    command_start, simple_commands, gh_state_in_subshell, sources_file, unwrapped_writes)
+    command_start, simple_commands, gh_state_in_subshell, removal_problems, sources_file, unwrapped_writes)
 
 
 # ── parameter checks: a value reaches the script through its values block and quoted expansions only ───────────────────────────
@@ -775,7 +774,7 @@ def check_script(s):
     for n in sorted(set(gh_state_in_subshell(entries))):
         probs.append((n, "`gh_state` in `$(…)`, backticks, a pipe, a subshell or the background: its answer and its exit "
                       "stay there; call it as a statement, then test $GH_STATE"))
-    probs += param_problems(s, entries, heredoc_bodies)
+    probs += param_problems(s, entries, heredoc_bodies) + removal_problems(s, entries)
     probs += [(ln - 1, "a here-document that no line closes: everything after it would be its body, never read as code")
               for ln, _lines, closed in heredoc_bodies if closed is False]
     probs += [(ln, "a here-document whose delimiter the reader cannot decide (a line continuation, or a quote or group left "
@@ -1174,7 +1173,7 @@ PLAN_SECRETS_KITS = ("vault-put-text", "vault-put-file", "credential-import", "c
 PLAN_BOUNDARY_KITS = {}
 from baton_parts.app.grants import GRANT_PLAN_SHAPE  # noqa: E402,F401
 from baton_parts.app.grants import (  # noqa: E402,F401
-    FOCUS_ID, BRAIN_TIMEOUT, grants_dir, plan_problem, plan_text, grant_log)
+    FOCUS_ID, grants_dir, plan_problem, plan_text, grant_log)
 
 
 def load_grant(gid, seen=None, now=None):
@@ -1339,145 +1338,6 @@ from baton_parts.app.grants import (  # noqa: E402,F401
     touch_text, approval_lines, touch_key, once_key, touch_row, touch_mark, touch_uses, take_touch, approvals_for)
 
 
-from baton_parts.app.grants import brain_script  # noqa: E402,F401
-
-
-# ── the owner's delegation window ──────────────────────────────────────────────────────────────────────────────────────────────
-# A window is a W item the owner pinned in the brain through the brain's own owner dialog, with a scope (`brain owner add --kind
-# window --lower <word>… [--exclude <word>…]`): the Stops categories, or the kit batons by name, whose runs mode auto may sign as
-# coordinator-auto, for the session that pinned it, until its expiry (at most WINDOW_LIFE_MAX after it was pinned). The brain is
-# the one record: baton keeps no copy and reads it at each signature and each run (`brain windows --json` of the brain installed
-# beside this copy, which verifies the whole chain first), so an unpin, a close or an expiry ends it at once. Never lowered,
-# whatever a window says: a WINDOW_NEVER category (what a plan never covers, SIGN_AGAIN_STOPS, and three more), a
-# WINDOW_NEVER_BATONS baton (the owner merge, and those that change the machine's own permissions, which would outlive the
-# window), a call naming a Claude Code settings file, a category or baton the window excludes, a worker session, mode manual,
-# `go --row` and `go --queue`, and any call the main session did not type itself (main_proof: a subagent's, a wrapped one).
-# A window that names kit:merge-pr is also read by the merge guard's `touches` as an approval with no row (merge_window).
-# The brain refuses such a scope before its dialog; this is what enforces it.
-# Like the rest of baton, it guards against slips, not a same-user process that rewrites the brain's chain or its session id.
-WINDOW_NEVER = SIGN_AGAIN_STOPS + ("secrets", "cluster-lane", "money-org")
-WINDOW_NEVER_BATONS = ("kit:owner-merge", "kit:bootstrap", "kit:coordinator-bootstrap", "kit:permissions-upgrade",
-                       "kit:plugin-install", "kind:settings-merge")   # with KIT_ALIASES' old names, which the brain cannot resolve
-WINDOW_LIFE_MAX = 24 * 3600
-from baton_parts.app.window import WINDOW_ID  # noqa: E402,F401
-# The files that decide who signs (the signing-rules gate holds these lists; no window reads them: none lowers the owner merge).
-WINDOW_FLOOR_PATHS = (
-    ".github/workflows/signing-rules.yml",                  # the job that makes a change of the signing lists an owner merge
-    ".vibemaestro/sdlc.json",                               # merge config: deny globs, required and touch checks
-    "plugins/vibemaestro-brain/.claude-plugin/plugin.json",  # what the brain plugin loads
-    "plugins/vibemaestro-brain/hooks/hooks.json",           # registers the brain's owner guard
-    "plugins/vibemaestro-brain/scripts/brain.py",           # the owner commands' grammar the dialog is built from
-    "plugins/vibemaestro-brain/scripts/brain_hook.py",      # the brain's owner guard (guard-owner)
-    "plugins/vibemaestro-brain/scripts/brain_host.py",      # which prompt-tool process the owner guard lets through (macOS)
-    "plugins/vibemaestro-brain/scripts/brain_store.py",     # owner items, a window's scope and `brain windows`
-    "plugins/vibemaestro-brain/scripts/pyrun.sh",           # runs the brain's hooks, its owner guard among them
-    "plugins/vibemaestro-sdlc/.claude-plugin/plugin.json",  # what this plugin loads
-    "plugins/vibemaestro-sdlc/batons/owner-merge.sh",       # the owner merge itself
-    "plugins/vibemaestro-sdlc/gates/baton.py",              # a copy there shadows scripts/baton.py for the signing-rules gate
-    "plugins/vibemaestro-sdlc/gates/gate_common.py",        # the signing-rules gate's helper
-    "plugins/vibemaestro-sdlc/gates/merge_guard.py",        # what kit:merge-pr merges without the owner
-    "plugins/vibemaestro-sdlc/gates/signing_rules.py",      # the signing-rules gate and its list
-    "plugins/vibemaestro-sdlc/hooks/hooks.json",            # registers the owner's dialog guard and the settings guard
-    "plugins/vibemaestro-sdlc/scripts/baton-guard.py",      # the owner's dialog guard
-    "plugins/vibemaestro-sdlc/scripts/baton-launcher.py",   # the launcher the permission rules name
-    "plugins/vibemaestro-sdlc/scripts/baton.py",            # the runner: who signs, and this check
-    "plugins/vibemaestro-sdlc/scripts/kb_plan.py",          # the touch kinds the merge guard and the gate read
-    "plugins/vibemaestro-sdlc/scripts/pyrun.sh",            # runs every hook, the guards among them
-    "plugins/vibemaestro-sdlc/scripts/sdlc_config.py",      # MERGE_DENY_DEFAULT and the config's reader
-    "plugins/vibemaestro-sdlc/scripts/settings-guard.py",   # the guard on widening Claude Code's settings
-) + ("plugins/vibemaestro-brain/scripts/brain_cost.py", "plugins/vibemaestro-brain/scripts/brain_ext.py", "plugins/vibemaestro-brain/scripts/brain_ledger.py", "plugins/vibemaestro-brain/scripts/brain_matrix.py", "plugins/vibemaestro-brain/scripts/brain_stale.py", "plugins/vibemaestro-brain/scripts/brain_transfer.py", "plugins/vibemaestro-sdlc/gates/gh_write.py", "plugins/vibemaestro-sdlc/gates/plugin_update.py", "plugins/vibemaestro-sdlc/scripts/current_state.py", "plugins/vibemaestro-sdlc/scripts/kb_index.py", "plugins/vibemaestro-sdlc/scripts/messages.py", "plugins/vibemaestro-sdlc/scripts/pre-bash.py", "plugins/vibemaestro-sdlc/scripts/pre-edit.py")  # modules the runner, the merge guard and the brain's files above load at run time, the pre-tool hooks' entry files, the merge engines the signing-rules list holds whole
-WINDOW_FLOOR_PREFIXES = (".vibemaestro/", "plugins/vibemaestro-brain/scripts/brain_hook_parts/", "plugins/vibemaestro-brain/scripts/brain_stale_parts/", "plugins/vibemaestro-brain/scripts/brain_store_parts/", "plugins/vibemaestro-brain/scripts/brain_transfer_parts/", "plugins/vibemaestro-sdlc/gates/backends/", "plugins/vibemaestro-sdlc/gates/gh_write_parts/", "plugins/vibemaestro-sdlc/gates/merge_guard_parts/", "plugins/vibemaestro-sdlc/scripts/kb_plan_parts/", "plugins/vibemaestro-sdlc/scripts/baton_parts/")  # the repository's gate config, vendored gates and project batons; the packages floor files' code moves into
-WINDOW_FLOOR_BATON_DIRS = ("batons", "templates/baton-kinds")   # a file added, edited, removed or renamed there changes who signs a baton, or what runs
-from baton_parts.app.window import window_time, log_last_time  # noqa: E402,F401
-
-
-def window_miss(w, sid, word, stops, now):
-    """Why window `w` (a brain item) does not cover a call of baton `word` with these Stops from session `sid`; None when it does."""
-    if not isinstance(w, dict) or not WINDOW_ID.match(str(w.get("id"))):
-        return "a window item that cannot be read"
-    wid, lowers, excludes = w["id"], w.get("lowers"), w.get("excludes") or []
-    if not (isinstance(lowers, list) and lowers and all(isinstance(x, str) for x in lowers)
-            and isinstance(excludes, list) and all(isinstance(x, str) for x in excludes)):
-        return "%s lowers no signing (it has no scope)" % wid
-    if w.get("status") != "live" or w.get("import") is not None:
-        return "%s is not a live window pinned here" % wid
-    if w.get("session") != sid:
-        return "%s was pinned by another session" % wid
-    born, ends = window_time(w.get("created")), window_time(w.get("expires"))
-    if born is None or ends is None or ends - born > B.WINDOW_LIFE_MAX:
-        return "%s has no readable time, or lasts more than %d hours" % (wid, B.WINDOW_LIFE_MAX // 3600)
-    if not born <= now < ends:
-        return "%s is not in force now (pinned %s, until %s)" % (wid, w.get("created"), w.get("expires"))
-    out = [x for x in stops + [word] if x in excludes]
-    if out:
-        return "%s excludes %s" % (wid, ", ".join(out))
-    if not (word.startswith("kit:") and word in lowers or all(x in lowers for x in stops)):
-        return "%s does not lower %s" % (wid, ", ".join(x for x in stops if x not in lowers))
-    return None
-
-
-def windows_now():
-    """(the scoped windows of this session's brain, None), or ([], why): why None when there is nothing to say (a sandbox, no
-    session id, no brain here, no window with a scope in it, the brain unreadable)."""
-    if in_sandbox() or not session_id():
-        return [], None
-    brain = brain_script()
-    if brain is None:
-        return [], None
-    try:                                                 # with the session id: the brain reads the session's project, the one it pinned in
-        r = subprocess.run([sys.executable, brain, "windows", "--json"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, timeout=BRAIN_TIMEOUT, universal_newlines=True, errors="replace")
-        data = json.loads(r.stdout) if r.returncode == 0 else None
-    except (OSError, subprocess.SubprocessError, ValueError, RecursionError):
-        data = None
-    ws = data.get("windows") if isinstance(data, dict) else None
-    ws = [w for w in ws if isinstance(w, dict) and w.get("lowers")] if isinstance(ws, list) else []
-    floor = [t for t in (window_time(data.get("last_t")), log_last_time()) if t is not None] if ws else []
-    if floor and time.time() < max(floor):
-        return [], "this clock is behind the newest line the brain or baton wrote: no window is read"
-    return ws, None                                      # a window with no scope lowers nothing: the card says nothing of it
-
-
-def window_cover(s, stops, args):
-    """(window, None) when a live window of this session's brain covers a coordinator-auto call of `s` with these declared Stops,
-    typed by the main session itself (main_proof); else (None, why), why None when there is nothing to say (windows_now: the
-    owner signs, exactly as with no window)."""
-    word = s.baton_id().split("@")[0]                    # kit:<name> by its file (an old alias: the new name), kind:, project:, scratch
-    ws, why = windows_now()
-    if not ws:
-        return None, why
-    if word in B.WINDOW_NEVER_BATONS or s.value_stop is not None or any(w in B.WINDOW_NEVER for w in stops):
-        return None, ("a window never lowers %s" % (word if word in B.WINDOW_NEVER_BATONS else "a call naming a Claude Code settings "
-                      "file" if s.value_stop is not None else ", ".join(w for w in stops if w in B.WINDOW_NEVER)))
-    misses = []
-    for w in ws:
-        miss = window_miss(w, session_id(), word, list(stops), time.time())
-        if miss is None:
-            why = main_proof()
-            return (None, why) if why else (w, None)
-        misses.append(miss)
-    return None, "; ".join(misses)
-
-
-def merge_window():
-    """(window, None) when a live window of this session's brain names kit:merge-pr and the main session typed the merge call
-    itself (main_proof): what the merge guard's `touches` reads as an approval with no row. Else (None, why), as window_cover."""
-    ws, why = windows_now()
-    misses = []
-    for w in ws:
-        miss = window_miss(w, session_id(), "kit:merge-pr", [], time.time()) or (
-            None if "kit:merge-pr" in w["lowers"] else "%s does not lower kit:merge-pr" % w["id"])
-        if miss is None:
-            why = main_proof() if read_mode() == "auto" else "the mode is not auto: a window lowers nothing"
-            return (None, why) if why else (w, None)
-        misses.append(miss)
-    return None, "; ".join(misses) or why
-
-
-from baton_parts.app.window import (  # noqa: E402,F401
-    window_record, lowerable)
-
-
 # ── plan-covered runs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 # `go --row <plan line> <baton> <args>`: where plain go stops for the owner (exit 8), a run touch of a row the owner's approval
 # holds covers the call. It is signed in that process, plan:<approval>/<row>/<n>, never as a file; matched again right before the
@@ -1543,7 +1403,7 @@ def cmd_new(rest):
     return OK
 
 
-from baton_parts.app.commands import checked, cmd_check  # noqa: E402,F401
+from baton_parts.app.commands import checked, cmd_check, cmd_trash, start_emptying, trash_sizes  # noqa: E402,F401
 
 
 def header_summary(s, out):
@@ -2186,7 +2046,7 @@ from baton_parts.app.permissions import (  # noqa: E402,F401
     cmd_permissions)
 COMMANDS = {"new": cmd_new, "check": cmd_check, "rehearse": cmd_rehearse, "sign": cmd_sign, "run": cmd_run, "go": cmd_go,
             "list": cmd_list, "pack": cmd_pack, "log": cmd_log, "mode": cmd_mode, "permissions": cmd_permissions, "grant": cmd_grant,
-            "queue": cmd_queue}
+            "queue": cmd_queue, "trash": cmd_trash}
 
 
 from baton_parts.app.cli import SafeOut, help_topic  # noqa: E402,F401
@@ -2249,7 +2109,7 @@ _bound_values.ensure_state = ensure_state
 _bound_values.simple_commands = simple_commands
 _bound_values.staleness = staleness
 _bound_values.state_dir = state_dir
-_phases.B = B
+_phases.B, _phases.entry_command = B, entry_command
 _claude.B = B
 _claude.ROLE_ENV = ROLE_ENV
 _claude.SANDBOX_ENV = SANDBOX_ENV
@@ -2286,20 +2146,17 @@ _grants.stops_dropped = stops_dropped
 _grants.stops_problem = stops_problem
 _window.B = B
 _window.run_floor = run_floor
-_window.iso_seconds = iso_seconds
 _commands.B = B
 _commands.Script = Script
 _commands.check_script = check_script
 _commands.header_summary = header_summary
 _commands.kit_names = kit_names
-_commands.window_cover = window_cover
 _commands.COPY_NAME = COPY_NAME
 _commands.Held = Held
 _commands.entry_command = entry_command
 _go.B = B
 _go.Script = Script
 _go.check_script = check_script
-_go.window_cover = window_cover
 _go.entry_command = entry_command
 _log.B = B
 _log.load_grant = load_grant
@@ -2307,8 +2164,7 @@ _pack.B = B
 _pack.Script = Script
 _pack.check_script = check_script
 _pack.kit_names = kit_names
-_permissions.B = B
-_cli.B = B
+_permissions.B = _cli.B = B
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ Mọi việc đều ghi/đọc `kb/` của repo ở cwd. Không đọc hay ghi r
       clarify); the `plan` template has the columns Row, Title, How, Delivers, Depends on, Trust touches, Link; in the prose of `language`.
   kb.py new intent <slug> --type story|task|bug [--focus P<n>] [--jira <KEY>]
       the intent with `type:` and `focus:` in its frontmatter and the card of its type: a story's is the story the owner approves,
-      in the prose of `language` (the As / I want / so that line, context, AC, out of scope, estimation, questions), replacing the
+      in the prose of `language` (the As / I want / so that line, AC, out of scope, questions), replacing the
       request paragraph; a task's `## What`, `## Why`, `## Check`; a bug's `## Reproduce`, `## Expected`, `## Test`, the same
       headings in every language. `--jira` writes `jira: <KEY>` (a Jira issue key, like
       ABC-12): stored and shown (check intent, plan status), never synced.
@@ -28,13 +28,16 @@ Mọi việc đều ghi/đọc `kb/` của repo ở cwd. Không đọc hay ghi r
       off: not read). A Not doing line with neither a quote nor a page decision id is a WARNING, red under `--strict`. An intent
       already on the merge base only warns. A `key:` (`<CODE>-<n>`, create-intent writes it under `issue.code`) or a `jira:` not
       shaped as one is red; both are printed when they pass. rc 0 pass, 65 not.
-      A story is the one the owner approves (STORY_PARTS) unless it has the first card's shape (a `## Story`, `## Acceptance
-      criteria`, `## Not doing` or `## Measure` section, and no estimation part): its parts named by a bold lead or a heading, vi or en labels; red only for a missing or empty part (the As / I want / so that line, context, AC, out
-      of scope, estimation), an AC number written twice or no number, more than 3 open questions; a question with no
-      recommendation or reason, code, a path, a file name, a command or a story over 3500 characters is a WARNING. Such a story
-      already on the merge base whose AC changed, was dropped or added is red until its decisions gain an item quoting the
-      owner (an AC changes only by the owner's word); `check links` runs the same on the stories changed in the change. A first
-      story card on a new intent is a WARNING.
+      A story is the one the owner approves (STORY_PARTS) unless it has the first card's shape (a `## Story` or `## Measure` section
+      and no context or estimation part): its parts named by a bold lead or a heading, vi or en labels; red only for a missing or
+      empty part (the As / I want / so that line, AC, out of scope), an AC number written twice or no number, more than 3 open
+      questions; a question with no recommendation or reason, code, a path, a file name or a command is a WARNING. A story absent
+      from the merge base is also told, as a WARNING, each part that does not belong (context, estimation, decisions, a table) and
+      where it goes, a missing `issue:`, and an older copy of this check in `.vibemaestro/gates`; its length warns over
+      2500 characters and is red over 4000, not counted: its questions (an answered one under the decisions too, while it has its
+      four labels) and the request quoted in `> ` lines of its context part. A story already on the merge base whose AC changed, was dropped
+      or added is red until its spec gains an item `- AC<n>: "<the owner's words>"` or its decisions an item quoting the owner;
+      `check links` runs the same on the stories changed in the change. A first story card on a new intent is a WARNING.
   kb.py base --default <ref>
       prints the ref `intake` must cut its worktree from: `<ref>` (the default branch, e.g. origin/main) when it already
       has `kb/intent/`; otherwise `origin/chore/kb-init` (or its old name `origin/chore/kb-khoi-tao`) when the init-kb branch is pushed and
@@ -148,10 +151,10 @@ def M(key, *args):
 
 from kb_parts.domain.shapes import (  # noqa: E402,F401
     _front_len, spec_sections, criteria, has_command, table_cells, _plain_line, _is_row, _is_sep, _header_at, inputs_problems,
-    STORY_PARTS, STORY_NEEDS, STORY_REASON, QUESTION_PARTS, QUESTION_LABEL_RX, AC_RANGE_RX, AC_ID, AC_CELL_RX, EXAMPLE_WORDS,
-    TRACE_NAME, CODE_WORD_RX, STORY_LABEL_RX, STORY_LINE_RX, STORY_ITEM_RX, HEADING_RX, TITLE_RX, STORY_FILE_RX,
-    STORY_MAX_CHARS, STORY_MAX_QUESTIONS, story_part, story_is_v2, story_label, story_parts, story_items, story_ac_list,
-    story_ac_ids, has_word, question_parts, trace_problems, ac_refs, code_word_warnings, SPEC_V2, SPEC_V2_ONLY,
+    STORY_PARTS, STORY_NEEDS, STORY_REASON, QUESTION_PARTS, QUESTION_LABEL_RX, EXAMPLE_WORDS,
+    CODE_WORD_RX, STORY_LABEL_RX, STORY_LINE_RX, STORY_ITEM_RX, HEADING_RX, TITLE_RX, STORY_FILE_RX,
+    STORY_WARN_CHARS, STORY_RED_CHARS, STORY_MAX_QUESTIONS, story_part, story_is_v2, story_label, story_parts, story_items, story_ac_list,
+    story_ac_ids, has_word, question_parts, code_word_warnings, SPEC_V2, SPEC_V2_ONLY,
     SPEC_V2_MAX_CHARS, WHEN_THEN_RX, V2_TRACE_RX, spec_is_v2, _body, SIZE_KINDS, CHARS_HINT_RX, _fold, story_acs,
     story_decisions, RUN_FIELD_RX, UTC_RX, CARD_AC, AC_ITEM_RX, TRACE_RX, QUOTE_RX, PAGE_DECISION_RX, _prose, _quoted,
     story_trace_v2, PLAN_ROW_RX, PLAN_DELIVERS_RX, TITLE_MAX, PLAN_OLD_COLS, PLAN_OLD_MSG)
@@ -641,7 +644,7 @@ def main(argv):
         return cmd_focus(root, rest[1:])
     if rest[0] == "check" and rest[1:2] == ["links"]:
         return plans.main(root, "links", rest[2:], lambda rel, base=None: plan_trace(root, rel, cfg["tokens"]["spec"], base, cfg["intake"]["focus"])[:2],
-                          guard=lambda rel, base: ac_guard(root, rel, base))
+                          guard=lambda rel, base: ac_guard(root, rel, cfg["tokens"]["spec"]["constraints"], base))
     if rest[0] == "check" and rest[1:2] == ["plan"] and len(rest) == 3:
         return cmd_check_plan(root, rest[2], cfg)
     if rest[0] == "check":

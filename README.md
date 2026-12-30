@@ -47,6 +47,8 @@ When Claude says “done”, you want to know what the work went through to get 
 
 - **The gates are installed once per repository.** They are CI checks on GitHub, and you just ask Claude to install them (skill `install-gates`).
 - **A pull request cannot loosen its gates by editing their settings.** The gates read them from the base branch. While a check is red, the kit's guarded merge refuses the pull request.
+- **Three agents, each for one job.** `researcher` answers a question from code, documents and the web, with a source for each claim. `design-reviewer` opens your web app with the Playwright your repository already has and measures the screens a change touches. `blind-grader` scores versions of something an AI made without knowing which is which.
+- **Old worktrees clean themselves.** Claude gives each change a folder of its own. Once the work has landed, nothing in the folder is unfinished and nobody has used it for 24 hours, the kit removes it in the background; in doubt it stays, and the branch always stays. On Windows nothing is removed.
 
 Read more: [the flow, step by step](docs/using-the-kit.md#the-flow) and [what each gate checks](plugins/vibemaestro-sdlc/README.md#gates).
 
@@ -67,6 +69,7 @@ Some jobs are a chain of steps: edit a few files, change the database, then writ
 <p align="center"><img src="docs/images/batonrun-undo.en.png" width="880" alt="What a BatonRun run printed on a sample repository: config/pricing.json and web/pricing.md are updated, the step migrate db/014_price.sql fails with no such table: plans, then the undo restores the two edited files and prints VERDICT undo ok. A yellow line goes from the failed step, past the two restores, back to the start."></p>
 
 - **Not everything can be taken back.** An act such as a merge is declared in the script beforehand, and BatonRun tells you if it cannot undo something.
+- **A removed file goes to the trash.** Claude's BatonRun scripts move a file or folder of yours to the trash instead of running `rm`. The kit keeps it there for 14 days, unless your system empties the trash sooner, and Claude can put it back.
 - **You choose when Claude has to ask.** In the mode `auto` (recommended), Claude approves the ordinary runs itself and tells you; for a run it sorts as deleting something for good, opening something up or another big risk, it asks you first. Until you choose, you approve every run.
 - **In 4 of every 5 runs Claude did the whole job without needing your signature.** That is 6,572 of 8,247 runs in `auto` on our own machine, over about ten weeks.
 
@@ -118,7 +121,7 @@ If the kit helps you, star the repo; to hear of each release, watch it with **Cu
 
 ## Contributing
 
-Open an [issue](https://github.com/vibemaestro/vibemaestro-kit/issues) to ask, report a bug or propose something. Pull requests are not accepted. To run the plugins from a checkout or a fork, or to run the tests, read [DEVELOPMENT.md](DEVELOPMENT.md).
+Open an [issue](https://github.com/vibemaestro/vibemaestro-kit/issues) to ask, report a bug or propose something. Pull requests are not accepted. When a part of the kit itself breaks, Claude tells you it is the kit's fault and not yours, and offers once to write the report; you read it, and only you can send it. To run the plugins from a checkout or a fork, or to run the tests, read [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Security reporting
 

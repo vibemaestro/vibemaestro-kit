@@ -31,6 +31,10 @@ def with_baton_warning(emit):
             line = baton.session_warning()
         except BaseException:
             line = None
+        try:
+            baton.start_emptying()                     # the trash of the batons, once a day, on its own
+        except BaseException:
+            pass
         if line:
             ctx = ctx + "\n\n" + line if ctx else line
         emit(event, ctx, sysmsg, extra)

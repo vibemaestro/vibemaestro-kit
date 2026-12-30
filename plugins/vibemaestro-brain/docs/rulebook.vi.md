@@ -16,6 +16,8 @@ Não trái giữ **G** goal (mục tiêu), **D** decision (quyết định) và 
 
 Một goal giữ lời của owner, "xong" nghĩa là gì, một dòng "không làm", một ngày xem lại và một phạm vi (`global`, đúng ở mọi dự án, hoặc `project`). Một decision cũng có thể mang phạm vi; decision không có phạm vi là của dự án. Owner đặt hay đổi phạm vi của một decision qua hộp thoại, bằng một lần supersede giữ nguyên lời (`brain owner supersede D3 --scope global`). Não trái không có tràn: khi một mục đầy, owner chọn bỏ mục nào (`brain owner unpin`) hay chuyển mục nào ra một con trỏ (`brain owner promote`, cho một mục đã viết vào `CLAUDE.md` hay một file quyết định). Đổi sức chứa của G, D hay W cũng là quyết định của owner: `brain doctor` và string 1 báo một sức chứa não trái khác mặc định.
 
+Một window là ghi chú về điều owner cho phép tới một giờ, kèm hạn đó. Nó không hạ việc ký nào: không baton nào đọc nó. Phiên có thể kết thúc nó bằng `brain op close W<n>`, lần ghi duy nhất vào não trái mà phiên được làm, vì nó chỉ thu hẹp.
+
 ## 3. Não phải: focus, request và công việc
 
 Não phải giữ **P** focus (trọng tâm), **R** request (yêu cầu), Now, Next, Sessions, hàng chờ owner, Traps và bài học, và Facts. Phiên ghi nó qua `brain op`, theo các luật sau:

@@ -112,8 +112,8 @@ json.dump({"head": h, "files": [], "capped": False,
 PY
   out=$(cd "$d" && cenv env GITHUB_ACTIONS=true python3 "$P/gates/pr_evidence.py" --facts "$d/s.json" 2>&1); rc=$?
   eq "$rc" 1 "[RL] a fix check with a defect under Actions: rc 1"
-  has "$out" "pr-evidence: ✗ round-stop: rounds=3 cap=3 head=$h (the fix check found a defect: the PR stops for the coordinator)" "[RL] …the plain round-stop line"
-  has "$out" "::error title=pr-evidence round-stop::rounds=3 cap=3 head=$h (the fix check found a defect: the PR stops for the coordinator)" "[RL] …and its annotation"
+  has "$out" "pr-evidence: ✗ round-stop: rounds=3 cap=3 head=$h (the fix check u4 found a defect at $h and no passing fix check follows it: fix it in a commit, then post a passing fix check of the head; a comment that only quotes an old defect: delete it and post it again with that line behind \"> \")" "[RL] …the plain round-stop line"
+  has "$out" "::error title=pr-evidence round-stop::rounds=3 cap=3 head=$h (the fix check u4 found a defect at $h and no passing fix check follows it: fix it in a commit, then post a passing fix check of the head; a comment that only quotes an old defect: delete it and post it again with that line behind \"> \")" "[RL] …and its annotation"
   python3 -I -B - "$d/s.json" <<'PY'
 import json, sys
 facts = json.load(open(sys.argv[1]))
@@ -122,7 +122,7 @@ json.dump(facts, open(sys.argv[1], "w"))
 PY
   out=$(cd "$d" && cenv env GITHUB_ACTIONS=true python3 "$P/gates/pr_evidence.py" --facts "$d/s.json" 2>&1); rc=$?
   eq "$rc" 1 "[RL] a fix check defect with no reach under Actions: rc 1"
-  has "$out" "pr-evidence: ✗ reach-missing: rounds=3 cap=3 head=$h (the fix check names a defect with no reach: the reviewer deletes it and posts a new one whose line adds \"reach: …\", or whose verdict is \"Fix check: pass\" with the finding as a hardening note)" "[RL] …the plain reach-missing line"
+  has "$out" "pr-evidence: ✗ reach-missing: rounds=3 cap=3 head=$h (the fix check u4 names a defect with no reach: the reviewer deletes it and posts a new one whose line adds \"reach: …\", or whose verdict is \"Fix check: pass\" with the finding as a hardening note)" "[RL] …the plain reach-missing line"
   case "$out" in *"::error"*) bad "[RL] …no annotation for reach-missing: $out";; *) ok "[RL] …no annotation for reach-missing: it stops nothing";; esac
 }
 
@@ -138,17 +138,20 @@ fam_installed() {
   has "$out" "replaced         .vibemaestro/gates/pr_evidence.py" "[I] …the gate copy is replaced"
   has "$out" ".github/workflows/pr-evidence.yml" "[I] …the workflow is named"
   has "$out" "kept             .github/workflows/pr-evidence.yml" "[I] …the workflow is kept"
+  has "$out" "CONTRIBUTING.md must say, for pr-evidence:" "[I] …and it says what CONTRIBUTING.md must name"
+  has "$out" "\"SHA: <full head SHA> — fix check of round N\"" "[I] …the form of the first line"
+  has "$out" "such a comment is never edited: delete it and post a new one" "[I] …and the ban on edits"
   case "$out" in *"replaced"*"pr-evidence.yml"*) bad "[I] …the workflow is not replaced: $out";; *) ok "[I] …the workflow is not replaced";; esac
   python3 -I -B - "$d/f.json" "$h" <<'PY'
 import json, sys
 h = sys.argv[2]
 json.dump({"head": h, "files": [], "capped": False,
-           "comments": [{"url": "u%d" % n, "author": "alice", "association": "MEMBER", "body": "SHA: %s — review round %d" % (str(n) * 40 if n < 3 else h, n),
-                         "created_at": "2026-12-03T10:0%d:00Z" % n, "id": n} for n in (1, 2, 3)]}, open(sys.argv[1], "w"))
+           "comments": [{"url": "u%d" % n, "author": "alice", "association": "MEMBER", "body": "SHA: %s — review round %d" % (str(n) * 40 if n < 4 else h, n),
+                         "created_at": "2026-12-03T10:0%d:00Z" % n, "id": n} for n in (1, 2, 3, 4)]}, open(sys.argv[1], "w"))
 PY
   out=$(cd "$r" && cenv python3 .vibemaestro/gates/pr_evidence.py --facts "$d/f.json" 2>&1); rc=$?
-  eq "$rc" 1 "[I] the installed copy counts: a third round with no reason is rc 1"
-  has "$out" "pr-evidence: ✗ round-cap: rounds=3 cap=3 head=$h (round 3 names no defect of round 2" "[I] …its round-cap line"
+  eq "$rc" 1 "[I] the installed copy counts: a fourth round is rc 1"
+  has "$out" "pr-evidence: ✗ round-cap: rounds=4 cap=3 head=$h (no round 4: the cap is 3)" "[I] …its round-cap line"
 }
 
 FAMILIES="fam_decide fam_carry fam_workflow fam_cli fam_exempt fam_exempt_base fam_rounds fam_round_lines fam_installed"

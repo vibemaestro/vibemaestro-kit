@@ -33,14 +33,14 @@ Check: `kb.py check [--strict]`.
 **Finding things without reading them:** `kb.py find <words>` (superseded/done hidden unless `--all`), `kb.py list
 [--type T] [--status S]`, `kb.py outline <file>` (line range and size of each section, to read one with offset/limit).
 
-**Story** (intent loại story, viết bằng ngôn ngữ repo đặt): dòng "Là / tôi muốn / để", bối cảnh, AC đánh số (mỗi AC "khi … thì
-…"), phần không làm, estimation, phần **Lời người hỏi → AC** (đúng bảng khuôn viết: mỗi hàng một lời trích nguyên văn | các AC
-nó đòi, AC1, AC2 hay AC1–AC3; mọi AC có mặt ở ít nhất một hàng), tối đa 3 câu hỏi; vừa một màn hình điện thoại, không lệnh,
-tên tệp hay code; context và AC nói người hỏi muốn gì và sẽ thấy gì bằng lời thường, còn giá trị chính xác, tên tham số, mã trạng thái, luật so khớp và giao thức thuộc spec, và câu trả lời cho câu hỏi kỹ thuật vào spec, không ghi ngược vào AC. Mỗi câu hỏi có bốn phần có nhãn, mỗi nhãn mở một dòng: **Vì sao có câu hỏi này** (kèm một ví dụ),
-**Mỗi phương án nghĩa là gì**, **Tác động**, **Đề xuất** (kèm lý do). Kiểm: `kb.py check intent <ngày>-<slug>`: thiếu phần, phần rỗng,
-phần lời → AC không phải bảng ấy, lời không trỏ AC, AC không có hay AC không nằm hàng nào thì đỏ với story mới hoặc đổi thân;
-story đã có trên merge base, thân không đổi, chỉ bị cảnh báo. Mã ngắn không giải thích trong ngoặc ngay sau nó (D24 (…)) và
-AC không viết "khi … thì" chỉ bị cảnh báo.
+**Story** (intent loại story, viết bằng ngôn ngữ repo đặt): chỉ ghi điều hệ thống làm. Bốn phần: dòng "Là / tôi muốn / để", AC
+đánh số (mỗi AC một hoặc hai câu, "khi … thì …"), một dòng không làm, tối đa 3 câu hỏi khi còn câu nào. Bối cảnh cần để hiểu một AC
+nằm trong AC đó; estimation vào plan; quyết định, giá trị chính xác và kỹ thuật vào spec; lời người hỏi, nguyên văn, ở issue mà
+`issue:` trỏ tới. Mỗi câu hỏi có bốn phần có nhãn, mỗi nhãn mở một dòng: **Vì sao có câu hỏi này** (kèm một ví dụ),
+**Mỗi phương án nghĩa là gì**, **Tác động**, **Đề xuất** (kèm lý do). Kiểm: `kb.py check intent <ngày>-<slug>`: thiếu phần hay phần
+rỗng thì đỏ; với story mới, phần thừa bị cảnh báo kèm chỗ của nó, trên 2500 ký tự thì cảnh báo, trên 4000 thì
+đỏ (không tính câu hỏi, kể cả câu đã trả lời ở phần quyết định còn đủ bốn nhãn, và yêu cầu được trích bằng dòng `> ` trong phần
+bối cảnh). Đổi AC của story đã merge: thêm vào spec một mục `- AC<n>: "<lời chủ repo>"`.
 
 **Khuôn spec của một intent:** năm mục `## `, thứ tự tuỳ ý — `## {goal}` (mỗi mục trỏ về AC, `→ AC<n>`), `## {constraints}`
 (bảo mật, chi phí, tương thích; không phải cách làm), `## {criteria}` (theo hành vi, "khi … thì …", mỗi tiêu chí trỏ về AC),
@@ -82,15 +82,15 @@ Check: `kb.py check [--strict]`.
 **Finding things without reading them:** `kb.py find <words>` (superseded/done hidden unless `--all`), `kb.py list
 [--type T] [--status S]`, `kb.py outline <file>` (line range and size of each section, to read one with offset/limit).
 
-**Story** (an intent of type story, in the repository's language): the As / I want / so that line, context, numbered AC (each
-"when … then …"), out of scope, estimation, a **Words of the person who asked → AC** part (the table the template writes: each row
-one quote, as given | the AC it asks for, AC1, AC2 or AC1–AC3; every AC is in a row), at most 3 questions; it fits a phone
-screen, with no command, file name or code; context and AC say what the person asked for and what they will see, in plain words, while exact values, parameter names, status codes, matching rules and protocols belong in the spec, and the answer to a technical question goes into the spec, never back into the AC. Each question has four labelled parts, each label opening a line:
-**Why this question** (with one example), **What each option means**, **Impact**, **Recommendation** (with its reason). Check:
-`kb.py check intent <date>-<slug>`: a missing or empty part, a words → AC part that is not that table, a quote with no AC, an
-AC the story lacks or an AC in no row is red for a story new or with its body changed; a story on the merge base with its body
-unchanged only warns. A short code word not explained in parentheses right after it (D24 (…)) and an AC not written as "when
-… then" only warn.
+**Story** (an intent of type story, in the repository's language): only what the system does. Four parts: the As / I want / so that
+line, numbered AC (each one or two sentences, "when … then …"), one line of what is out of scope, at most 3 questions while any is
+open. A fact needed to judge an AC is part of that AC; the estimate goes to the plan; decisions, exact values and technical detail go
+to the spec; the words of the person who asked stand, as given, in the issue `issue:` names. Each question has four labelled parts,
+each label opening a line: **Why this question** (with one example), **What each option means**, **Impact**, **Recommendation**
+(with its reason). Check: `kb.py check intent <date>-<slug>`: a missing or empty part is red; in a new story a part that does not
+belong is a warning that says where it goes, over 2500 characters warns and over 4000 is red (not counted: the questions, an
+answered one under the decisions too while it has its four labels, and the request quoted in `> ` lines of the context part). To
+change an AC of a merged story, add an item `- AC<n>: "<the owner's words>"` to its spec.
 
 **Shape of the spec of an intent:** five `## ` sections in any order: `## {goal}` (each pointing to an AC, `→ AC<n>`),
 `## {constraints}` (security, cost, compatibility; not how it is built), `## {criteria}` (behaviour-level, "when … then …",
@@ -307,21 +307,11 @@ CARD_BODY = {
     "story": {"vi": """
 **Là** {fill}: ai>, **tôi muốn** {fill}: điều muốn có>, **để** {fill}: vì sao>.
 
-**Bối cảnh.** {fill}: chuyện đã xảy ra, con số đo được>
-
 **Tiêu chí chấp nhận (AC)**
-1. Khi {fill}: tình huống>, thì {fill}: điều người hỏi thấy được, bằng lời thường; không lệnh, tên tệp, tham số, mã trạng thái hay code: kỹ thuật thuộc spec>
+1. Khi {fill}: tình huống>, thì {fill}: điều hệ thống làm, một hoặc hai câu>
 
 **Không làm**
-- {fill}: điều không làm, hoặc "không có">
-
-**Estimation.** {fill}: cỡ việc: ngày, số PR>
-
-**Lời người hỏi → AC**
-
-| Lời người hỏi | AC |
-|---|---|
-| "{fill}: lời người hỏi, trích nguyên văn>" | AC{fill}: số> |
+- {fill}: một dòng ngắn, hoặc "không có">
 
 **Câu hỏi**
 1. {fill}: câu hỏi, tối đa 3; bỏ phần này khi không còn câu nào>
@@ -332,21 +322,11 @@ CARD_BODY = {
 """, "en": """
 **As** {fill}: who>, **I want** {fill}: what>, **so that** {fill}: why>.
 
-**Context.** {fill}: what happened, what was measured>
-
 **Acceptance criteria**
-1. When {fill}: the situation>, then {fill}: what the person who asked sees, in plain words; no command, file name, parameter, status code or code: the technical detail belongs in the spec>
+1. When {fill}: the situation>, then {fill}: what the system does, in one or two sentences>
 
 **Out of scope**
-- {fill}: what is not done, or "none">
-
-**Estimation.** {fill}: the size: days, PRs>
-
-**Words of the person who asked → AC**
-
-| Words of the person who asked | AC |
-|---|---|
-| "{fill}: their words, quoted as given>" | AC{fill}: number> |
+- {fill}: one short line, or "none">
 
 **Questions**
 1. {fill}: a question, 3 at most; drop this part when none is left>

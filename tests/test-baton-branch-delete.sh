@@ -749,7 +749,7 @@ write() {
   esac
 }
 DEST="$HOME/.local/state/vibemaestro/baton/bundles/old.bundle"
-act() { write "remove $DEST" rm -f -- "$DEST"; }
+act() { write "trash $DEST" baton-trash "$DEST"; }
 postcheck() { [ ! -e "$DEST" ]; }
 undo() { :; }
 case "$PHASE" in

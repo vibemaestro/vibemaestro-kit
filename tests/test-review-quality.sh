@@ -17,9 +17,9 @@
 #   [spec-language]     `kb.py new spec` writes the five sections of a spec derived from a story (vi and en names) under vi and
 #                       en; the template is refused while its blanks are there, and passes once they are filled
 #   [sub-bad-payload]   SubagentStart with empty stdin, text that is not JSON, a JSON list: rc 0, no output
-#   [sub-readonly]      Explore, Plan, claude-code-guide, statusline-setup get nothing; general-purpose, a missing type and a plugin
+#   [sub-readonly]      Explore, Plan, claude-code-guide, statusline-setup, the plugin's researcher and blind-grader get nothing; general-purpose, a missing type and a plugin
 #                       agent get the core (hookEventName SubagentStart, at most 3000 characters, the precedence and test rules in it)
-#   [sub-matcher]       the hooks.json matcher skips exactly the four read-only types, whole names only, read anchored or not
+#   [sub-matcher]       the hooks.json matcher skips exactly the six read-only types, whole names only, read anchored or not
 #   [sub-config]        `hooks: off` is silent; an invalid config gives the config warning and the core
 #   [sub-cap]           a core file over the cap is cut at 3000 characters with a pointer; a missing one is a warning, rc 0
 #   [marker-agent]      a rule the parent saw reaches a subagent once; the subagent does not hide it from the parent; two
@@ -289,10 +289,10 @@ for p in '' 'not json' '[1, 2]'; do
 done
 
 echo "-- [sub-readonly]"
-for t in Explore Plan claude-code-guide statusline-setup; do
+for t in Explore Plan claude-code-guide statusline-setup vibemaestro-sdlc:researcher vibemaestro-sdlc:blind-grader; do
   empty "$(sub "$(p_sub s1 a1 "$t")")" "[sub-readonly] $t gets nothing"
 done
-for t in general-purpose my-plugin:worker; do
+for t in general-purpose my-plugin:worker my-plugin:researcher researcher vibemaestro-sdlc:reviewer; do
   O=$(sub "$(p_sub s1 "a-$t" "$t")"); C=$(ctx "$O")
   eq "$(evname "$O")" SubagentStart "[sub-readonly] $t: one JSON for SubagentStart"
   has "$C" "the brief and sdlc win" "[sub-readonly] $t: the core carries the precedence sentence"
@@ -304,15 +304,15 @@ has "$(ctx "$O")" "the brief and sdlc win" "[sub-readonly] a missing agent_type 
 
 echo "-- [sub-matcher]"
 M=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["SubagentStart"][0]["matcher"])' "$PL/hooks/hooks.json")
-for t in Explore Plan claude-code-guide statusline-setup; do
+for t in Explore Plan claude-code-guide statusline-setup vibemaestro-sdlc:researcher vibemaestro-sdlc:blind-grader; do
   eq "$(python3 -c 'import re,sys; print(bool(re.fullmatch(sys.argv[1], sys.argv[2])), bool(re.search(sys.argv[1], sys.argv[2])))' "$M" "$t")" "False False" "[sub-matcher] $t is skipped, anchored or not"
 done
-for t in general-purpose Explorer claude my-plugin:worker ''; do
+for t in general-purpose Explorer claude my-plugin:worker my-plugin:researcher researcher vibemaestro-sdlc:researcher2 blind-grader ''; do
   eq "$(python3 -c 'import re,sys; print(bool(re.fullmatch(sys.argv[1], sys.argv[2])), bool(re.search(sys.argv[1], sys.argv[2])))' "$M" "$t")" "True True" "[sub-matcher] '${t}' runs the hook, anchored or not"
 done
 has "$(hook_cmds "$PL/hooks/hooks.json" SubagentStart general-purpose)" "session-start.py\" subagent" "[sub-matcher] the hook command is session-start.py subagent"
 eq "$(cenv python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import vsdlc; print(sorted(vsdlc.READ_ONLY_AGENTS))' "$PL/scripts")" \
-   "$(python3 -c 'import re,sys; print(sorted(t for t in sys.argv[2:] if not re.fullmatch(sys.argv[1], t)))' "$M" Explore Plan claude-code-guide statusline-setup general-purpose claude Explorer Planner my-plugin:worker statusline)" \
+   "$(python3 -c 'import re,sys; print(sorted(t for t in sys.argv[2:] if not re.fullmatch(sys.argv[1], t)))' "$M" Explore Plan claude-code-guide statusline-setup general-purpose claude Explorer Planner my-plugin:worker statusline vibemaestro-sdlc:researcher vibemaestro-sdlc:blind-grader blind-grader researcher my-plugin:researcher)" \
    "[sub-matcher] the matcher skips exactly the script's READ_ONLY_AGENTS among known and near names"
 
 echo "-- [sub-config]"

@@ -22,7 +22,7 @@ labelled throwaway and not committed.
 
 1. **Read before you ask.** The intent, `kb/current-state.md`, and enough of the related code that the questions are not silly. What
    can be read, do not ask the person. When the read of the code sweeps many files (a whole module, several directories or naming
-   conventions), hand it to a read-only search agent on the configured search model
+   conventions), hand it, with your worktree's absolute path, to the agent `vibemaestro-sdlc:researcher` on the configured search model
    (`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sdlc_config.py" get agents.search_model`, passed as the Agent tool's `model`) and keep its conclusion,
    not the file dumps; re-read yourself the lines a question rests on. A few known files you read yourself.
    If the read fails, use the plugin default (the same command with `--default`), tell the person what
@@ -54,12 +54,9 @@ labelled throwaway and not committed.
    the way back) — put the whole thing in one turn and the person only nods.
 
 6. **A story: the result is the story itself.** For an intent of type story, write the story the owner approves into the intent
-   (`kb.py new intent --type story` writes its card, in the repository's `language`): the As / I want / so that line, context,
-   numbered AC that say what the owner sees, each as when … then (no command, file name or code), out of scope, estimation, the
-   words of the person who asked mapped to the AC, and at most 3 open questions, each with four labelled parts: why this question
-   (with one example), what each option means, impact, recommendation (and why); it fits a phone screen. A story's context and AC say what the person asked for and what they will see, in plain words: exact values, parameter names, status codes, matching rules and protocols belong in the spec, and the answer to a technical question goes into the spec, never back into the story's AC. With a coordinator, the coordinator writes it after brainstorming
-   with the owner; in a solo session, write it with the person. The owner approves the story; the coordinator approves the spec (a solo person approves story and spec in one ask): an answer
-   moves its question to the story's decisions part, with the owner's words quoted. `kb.py check intent <date>-<slug>` checks the
+   (`kb.py new intent --type story` writes its card), as `vibemaestro-sdlc:intake` step 2 says: only what the system does. With a coordinator, the coordinator
+   writes it after brainstorming with the owner; in a solo session, write it with the person. The owner approves the story; the coordinator approves the spec (a solo person approves story and spec in one ask): an answer
+   goes into the AC it changes or into the spec, and its question leaves the story. `kb.py check intent <date>-<slug>` checks the
    parts. For a task or a bug, go on with item 7.
 
 7. **Write the result into the intent file ITSELF** — add a `## Brainstorm result` section at the **end** of `kb/intent/<date>-<slug>.md`,

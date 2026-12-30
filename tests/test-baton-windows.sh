@@ -221,7 +221,7 @@ elif case in ("crlf-posix", "crlf-windows"):
     baton.WINDOWS = case == "crlf-windows"
     winproc._job = lambda pid: None                                        # the job object: Windows' own call
     body = b"printf 'PLAN a b\\r\\n'\nprintf 'a b\\r\\n' >> \"$BATON_WRITES\"\nprintf 'VERDICT rehearse ok\\r\\n'\n"
-    s = types.SimpleNamespace(name="crlf.sh", data=body, real=os.path.join(os.getcwd(), "crlf.sh"), kit=False,
+    s = types.SimpleNamespace(name="crlf.sh", data=body, text="", real=os.path.join(os.getcwd(), "crlf.sh"), kit=False,
                               plugin_scripts=False, argv=None)
     rc, lines, writes = phases.run_phase(s, [], "rehearse", [])
     print(rc, lines, writes)

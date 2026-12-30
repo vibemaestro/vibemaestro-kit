@@ -11,10 +11,11 @@ import vsdlc
 from kb_parts.domain.scaffold import CARDS
 from kb_parts.domain.shapes import (
     AC_ID_RX, CHARS_HINT_RX, EXAMPLE_WORDS, FENCE_RX, FOCUS_RX, INPUTS, ITEM_RX, JIRA_RX, KEY_RX, NOT_DOING_NONE,
-    QUESTION_PARTS, SIZE_KINDS, SPEC_REQUIRED, SPEC_V2, SPEC_V2_MAX_CHARS, STORY_FILE_RX, STORY_LINE_RX, STORY_MAX_CHARS,
-    STORY_MAX_QUESTIONS, STORY_NEEDS, STORY_REASON, TRACE_NAME, WHEN_THEN_RX, _body, _front_len, _prose, card_items,
-    code_word_warnings, criteria, has_command, has_quote, has_word, inputs_problems, question_parts, spec_sections,
-    story_ac_ids, story_ac_list, story_acs, story_decisions, story_is_v2, story_items, story_part, story_parts, trace_problems)
+    QUESTION_PARTS, SIZE_KINDS, SPEC_REQUIRED, SPEC_V2, SPEC_V2_MAX_CHARS, STORY_FILE_RX, STORY_LINE_RX, STORY_MAX_QUESTIONS,
+    STORY_NEEDS, STORY_REASON, STORY_RED_CHARS, STORY_WARN_CHARS, WHEN_THEN_RX, _body, _front_len, _prose, card_items,
+    code_word_warnings, criteria, has_command, has_quote, has_word, inputs_problems, owner_words,
+    question_parts, quoted_words, spec_sections, story_ac_ids, story_ac_list, story_acs, story_chars, story_decisions, story_is_v2, story_items, story_leftovers,
+    story_part, story_parts)
 from kb_parts.app.repository import base_text, die, placeholder_marks
 
 
@@ -77,13 +78,12 @@ def spec_problems(text, sp=None, warn=None):
     return out
 
 
-def story_problems_v2(text, marks=(), lang="vi"):
+def story_problems_v2(text):
     """(problems, warnings, shape) of a story in the v2 shape. Red, and few: a missing part (the As / I want / so that line,
-    context, AC, out of scope, appetite), an AC list with no number or a number twice, more than 3 open questions. `shape`, red for
+    AC, out of scope), an AC list with no number or a number twice, more than 3 open questions. `shape`, red for
     a story new or changed in the change and a warning on an older one: an open question missing one of its four labelled parts or
-    with one empty, the words → AC part missing, a quote mapping to no AC, an AC id the story lacks, an AC in no row. Everything
-    that could stop a reasonable story only warns: a why with no example, a recommendation with no reason, an AC not written as
-    when … then, a short code word never explained, code, a file name or a command, the length."""
+    with one empty. Everything that could stop a reasonable story only warns: a why with no example, a recommendation with no
+    reason, an AC not written as when … then, a short code word never explained, code, a file name or a command."""
     lines, first = story_part(text)
     parts = story_parts(lines)
     focus = kb_index.front_block((text or "").splitlines())[0].get("focus", "")
@@ -105,7 +105,7 @@ def story_problems_v2(text, marks=(), lang="vi"):
             out.append("AC%s appears twice: number the AC once across the groups" % n)
     qs = [it for it in story_items(parts.get("questions", [])) if it[2].strip()]
     if len(qs) > STORY_MAX_QUESTIONS:
-        out.append("the story asks %d questions: at most %d (an answered one goes under the decisions)" % (len(qs), STORY_MAX_QUESTIONS))
+        out.append("the story asks %d questions: at most %d (an answer goes into the AC it changes, or into the spec)" % (len(qs), STORY_MAX_QUESTIONS))
     for k, (_n, i, it) in enumerate(qs, 1):
         got = question_parts(it)
         for key, name, _w in QUESTION_PARTS:
@@ -117,7 +117,6 @@ def story_problems_v2(text, marks=(), lang="vi"):
             warns.append("line %d: question %d: its why part gives no example" % (first + i + 1, k))
         if re.search(r"\w", got.get("recommend", "")) and not has_word(got["recommend"], STORY_REASON):
             warns.append("line %d: question %d: its recommendation gives no reason" % (first + i + 1, k))
-    shape += trace_problems(parts, first, marks, TRACE_NAME.get(lang, TRACE_NAME["en"]))
     for (n, i), (_m, _j, it) in zip(story_ac_list(parts), story_items(parts.get("ac", []))):
         if not any(rx.search(unicodedata.normalize("NFC", _prose(it.split("\n"))).casefold()) for rx in WHEN_THEN_RX):
             warns.append("line %d: AC%s is not written as when … then" % (first + i + 1, n or "?"))
@@ -135,10 +134,35 @@ def story_problems_v2(text, marks=(), lang="vi"):
         for h in hits:
             warns.append("line %d: %s looks like a file name or a command: the owner reads neither (a warning: the owner's own "
                          "words may name one)" % (first + i + 1, h))
-    size = len("\n".join(lines).strip())
-    if size > STORY_MAX_CHARS:
-        warns.append("the story is %d characters, over %d (about one phone screen): cut it down" % (size, STORY_MAX_CHARS))
     return out, warns, shape
+
+
+def new_story_problems(text, root):
+    """(red, warnings) that only a story absent from the merge base is judged by: what does not belong in it, its length (red over
+    STORY_RED_CHARS), no issue named, and the repository's own older copy of this check, whose CI gate still asks the earlier parts."""
+    lines, first = story_part(text)
+    left, size = story_leftovers(lines, first), story_chars(lines)
+    red, warns = [], [w for _n, w in left]
+    if size > STORY_WARN_CHARS:
+        names = ", ".join(dict.fromkeys(n for n, _w in left))
+        (red if size > STORY_RED_CHARS else warns).append("the story is %d characters, over %d without its questions and "
+                                                          "the request quoted in `> ` lines of its Context part: %s" % (
+            size, STORY_RED_CHARS if size > STORY_RED_CHARS else STORY_WARN_CHARS,
+            "say only what the system does, one or two sentences an AC"
+            + ("; keep what is not counted, take out what does not belong: " + names if names else "")))
+    if not kb_index.front_block(text.splitlines())[0].get("issue"):
+        warns.append("the story names no issue (`issue: N`): the words of the person who asked stand there, and the AC are read against them")
+    gates = os.path.join(root, ".vibemaestro", "gates")
+    if os.path.isfile(os.path.join(gates, "kb.py")) and not {"context", "appetite", "trace"} <= set(story_parts(lines)):
+        try:
+            with open(os.path.join(gates, "kb_parts", "domain", "shapes.py"), encoding="utf-8", errors="replace") as f:
+                older = "STORY_RED_CHARS" not in f.read()
+        except OSError:                          # a copy from before kb_parts
+            older = True
+        if older:
+            warns.append("this repository's copy of the check (.vibemaestro/gates) is older and still asks for context, estimation and "
+                         "the table of quotes: its gate is red on this story until a PR with `install_gates.py --update` is merged")
+    return red, warns
 
 
 ACTORS_RX = re.compile(r"^(?:\d+[.)])?\W*(?:actors|t\u00e1c nh\u00e2n)\W*:", re.I)
@@ -237,10 +261,11 @@ def plan_rows_changed(root, rel, base=None):
     return old is None or cells(plans.read_plan_text(old, rel)) != cells(now)
 
 
-def ac_change_problem(path, text, base=None):
+def ac_change_problem(path, text, root, section, base=None):
     """The red line when a v2 story already on the merge base changed, added or dropped an AC (or other text of its AC part) in
-    this change and the decisions gained no item with the owner's quote (one more item, quoted; an old one edited is not new):
-    an AC changes only by the owner's word (AC7). The machine cannot tell whose words a quote holds: the owner reads the story.
+    this change and neither `## <section>` of its spec gained an item `- AC<n>: "…"` naming each, nor its decisions an item with
+    the owner's quote (one more item, quoted; an old one edited or moved is not new): an AC changes only by the owner's word. The
+    machine cannot tell whose words a quote holds: the owner reads the story.
     None otherwise, and with no base to read."""
     old, _read = base_text(path, base)
     if old is None or not story_is_v2(old):
@@ -249,15 +274,27 @@ def ac_change_problem(path, text, base=None):
     moved = ["AC%s" % n for n in sorted(set(was) ^ set(now) | set(n for n in was if n in now and was[n] != now[n]), key=int)]
     if not moved and wpart != npart:
         moved = ["the AC part's text"]
-    before, after = story_decisions(old), story_decisions(text)
-    seen = set(t for t, _q in before)
-    if not moved or (len(after) > len(before) and any(q and t not in seen for t, q in after)):
+    if not moved:
         return None
-    return ("%s changed since the merge base and no new decision of the story holds the owner's quote: an AC changes only by the "
-            "owner's word (add it as a decision, quoted)" % ", ".join(moved))
+    was_at, now_at = (list(dict.fromkeys(kb_index.paths_of(kb_index.front_block(x.splitlines())[0].get("spec")))) for x in (old, text))
+    mb = plans.merge_base(root, base)[0]
+    old_specs = [vsdlc.git_out(root, "show", "%s:%s" % (mb, p)) for p in dict.fromkeys(was_at + now_at)]
+    before, after = story_decisions(old), story_decisions(text)
+    seen, in_spec = set(t for t, _q in before), owner_words("", old_specs, section)[1]
+    if len(after) > len(before) and any(q and t not in seen and not (quoted_words(t) and quoted_words(t) <= in_spec) for t, q in after):
+        return None
+    had, old_quotes = owner_words(old, old_specs, section)
+    new = owner_words(text, [plans._read(root, p) for p in now_at], section)[0]
+    told = set("AC" + n for ids, quote in new if quote not in old_quotes for n in ids
+               if sum(n in x for x, _q in new) > sum(n in x for x, _q in had))      # one more item for this AC: an edited one is not new
+    if told and told >= set(m for m in moved if m.startswith("AC")):
+        return None
+    return ("%s changed since the merge base and no new decision of the story holds the owner's quote, nor does a new item "
+            "`- AC<n>: \"…\"` under `## %s` of its spec: an AC changes only by the owner's word (add it to the spec, quoted; words "
+            "already on the merge base are not new)" % (", ".join(moved), section))
 
 
-def ac_guard(root, rel, base=None):
+def ac_guard(root, rel, section, base=None):
     """[the AC guard's line] for an intent `check links` finds changed: a story the owner approves, already on the merge base."""
     path = os.path.join(root, rel)
     try:
@@ -267,11 +304,11 @@ def ac_guard(root, rel, base=None):
         return []
     if kb_index.front_block(text.split("\n"))[0].get("type") != "story" or not story_is_v2(text):
         return []
-    moved = ac_change_problem(path, text, base)
+    moved = ac_change_problem(path, text, root, section, base)
     return [moved] if moved else []
 
 
-def card_problems(text, sp, mode="warn", hints=None, fresh=None, lang="vi"):
+def card_problems(text, sp, mode="warn", hints=None, fresh=None):
     """(problems, warnings) of an intent's card: `type:` and `focus:` (judged by `intake.focus` `mode`: required is a problem, warn
     a warning, off nothing), the sections of its type, a story's As a / I want / so that, an `AC<n>` id and a quote on each AC, a
     Measure. A Not doing line with neither a quote nor a page decision id is a warning: the gate-2 page makes it a mandatory
@@ -298,7 +335,7 @@ def card_problems(text, sp, mode="warn", hints=None, fresh=None, lang="vi"):
     names = [n for n, _ in secs]
     v2 = t == "story" and story_is_v2(text)              # the story the owner approves (v2), else the first card
     if v2:
-        p, w, s = story_problems_v2(text, placeholder_marks(sp), lang)
+        p, w, s = story_problems_v2(text)
         out = out + p + (s if fresh is None else [])
         if fresh is not None:
             fresh.extend(s)
@@ -351,7 +388,7 @@ def check_intent_file(path, root, cfg, strict, older):
     except OSError:
         return die("cannot read %s" % path, 66)
     hints, shape = [], []
-    probs, warns = card_problems(text, cfg["tokens"]["spec"], cfg["intake"]["focus"], hints, shape, cfg["language"])
+    probs, warns = card_problems(text, cfg["tokens"]["spec"], cfg["intake"]["focus"], hints, shape)
     fm, code = kb_index.front_block(text.splitlines())[0], cfg["issue"]["code"]
     if code and fm.get("key") and KEY_RX.match(fm["key"]) and fm["key"] != "%s-%s" % (code, str(fm.get("issue") or "").strip()):
         probs.append("frontmatter `key: %s` is not `%s-<issue>` with this intent's `issue: %s` (issue.code is %s)"
@@ -362,12 +399,15 @@ def check_intent_file(path, root, cfg, strict, older):
         probs, warns = [], warns + probs
     is_story = fm.get("type") == "story"
     if is_story and story_is_v2(text):
-        moved = ac_change_problem(path, text) if older else None   # an AC of a story already on the base
+        moved = ac_change_problem(path, text, root, cfg["tokens"]["spec"]["constraints"]) if older else None   # an AC of a story already on the base
         probs += [moved] if moved else []
         if older and not spec_body_changed(path, text):            # a card on the base, unchanged, keeps passing
             hints += [w + " (a story on the merge base whose body is unchanged only warns)" for w in shape]
         else:
             probs += shape
+        if not older:
+            red, more = new_story_problems(text, root)
+            probs, hints = probs + red, hints + more
     elif is_story and not older:
         hints.append("the first story card: a new story takes the story the owner approves (kb.py new intent --type story writes it)")
     size = size_finding("intent", path, cfg)

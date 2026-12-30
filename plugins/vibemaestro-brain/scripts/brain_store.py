@@ -1091,13 +1091,7 @@ def op_evidence(rule, result, pointer, differed=None, session=None, via=None, ex
 
 from brain_store_parts.domain.itemrules import GOAL_FIELDS, SCOPES, FIELDS_FOR  # noqa: E402,F401
 from brain_store_parts.app.ownersteps import (  # noqa: E402,F401
-    SIGN_AGAIN_STOPS, WINDOW_LOWERS, WINDOW_NEVER, WINDOW_NEVER_BATONS, WINDOW_LIFE_MAX, WINDOW_KIT, WINDOW_WORDS_MAX)
-WINDOW_NEVER_SHOWN = "%s, the owner merge, a change to the machine's permissions or to who signs" % ", ".join(WINDOW_NEVER)
-WINDOW_NEVER_WHY = "%s, %s, or a call naming a Claude Code settings file" % (", ".join(WINDOW_NEVER), ", ".join(WINDOW_NEVER_BATONS))
-
-
-from brain_store_parts.app.ownersteps import (  # noqa: E402,F401
-    window_scope_check, window_scope_line, DECISION_KIND, owner_add_line)
+    DECISION_KIND, owner_add_line)
 
 
 # --- the SOUL line of an owner step -----------------------------------------------------------------------------------------
@@ -1162,7 +1156,7 @@ def owner_line(ns, st, ops=(), d=None, session=None):
         check_cap(st, letter)                       # at a left cap: refused here, so the owner never approves a refused write
         item = {"id": next_id(st, letter), "text": ns.text, "source": {"where": ns.where}, "expires": ns.expires,
                 "review": ns.review, "scope": ns.scope, "done": ns.done, "not_doing": ns.not_doing,
-                "jira": getattr(ns, "jira", None), "lowers": getattr(ns, "lower", None), "excludes": getattr(ns, "exclude", None)}
+                "jira": getattr(ns, "jira", None)}
         return owner_add_line(item)
     if ns.verb not in ("unpin", "supersede", "promote"):
         import brain_ext
@@ -1204,8 +1198,6 @@ def owner_op(st, ops, verb, ns, confirm):
                 item["jira"] = ns.jira
         elif letter == "D" and getattr(ns, "scope", None):
             item["scope"] = ns.scope
-        elif letter == "W" and getattr(ns, "lower", None):    # the session the runner lowers signing for, and only that one
-            item.update({"lowers": list(ns.lower), "excludes": list(ns.exclude or []), "session": session_id()})
         texts = [ns.text, ns.owner_quote, ns.where, getattr(ns, "done", None), getattr(ns, "not_doing", None)]
         return {"op": "owner-add", "item": item, "confirm": confirm}, texts + ns.link + ns.anchor, "pinned %s%s%s" % (
             iid, "\n" + warn if warn else "", anchor_warning(letter, ns.anchor))
@@ -1334,7 +1326,6 @@ def owner_check(verb, ns):
                 raise Refused(1, "--expires %s has already passed" % ns.expires)
         elif ns.expires is not None:
             raise Refused(64, "--expires is for a window")
-        window_scope_check(ns)
     elif verb == "supersede":
         if [k for k in given if ns.id[:1] != "G" and (k != "scope" or ns.id[:1] != "D")]:
             raise Refused(64, FIELDS_FOR)
@@ -1372,7 +1363,7 @@ def owner_check(verb, ns):
 
 from brain_store_parts.domain.itemrules import (  # noqa: E402,F401
     BATCH_MIN, BATCH_MAX, BATCH_BYTES, BATCH_VERBS, batch_digest, provenance_lines)
-from brain_store_parts.app.ownersteps import BATCH_DIALOG_MAX, owner_batch_ask, show, windows  # noqa: E402,F401
+from brain_store_parts.app.ownersteps import BATCH_DIALOG_MAX, owner_batch_ask, show  # noqa: E402,F401
 
 
 def batch_read(path):
@@ -1740,8 +1731,6 @@ _opsteps.why = why
 _ownersteps.Refused = Refused
 _ownersteps.S = S
 _ownersteps.SOUL_LINE_RE = SOUL_LINE_RE
-_ownersteps.WINDOW_NEVER_SHOWN = WINDOW_NEVER_SHOWN
-_ownersteps.WINDOW_NEVER_WHY = WINDOW_NEVER_WHY
 _ownersteps.batch_plan = batch_plan
 _ownersteps.batch_read = batch_read
 _ownersteps.ext_owner = ext_owner
@@ -1751,6 +1740,5 @@ _ownersteps.owner_check = owner_check
 _ownersteps.owner_op = owner_op
 _ownersteps.quote_like = quote_like
 _ownersteps.run_soul_line = run_soul_line
-_ownersteps.verify = verify
 _checkup.CAPS = CAPS
 _checkup.NEW_TITLES = NEW_TITLES

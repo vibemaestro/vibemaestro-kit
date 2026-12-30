@@ -13,22 +13,22 @@ M = None
 
 
 def trust_changes(a, T, files):
-    """The PR's trust-layer changes, each {kind, repo, path, object, stops, why, never, was}: every denied path (its kind by the path
+    """The PR's trust-layer changes, each {kind, repo, path, object, stops, why, never}: every denied path (its kind by the path
     table, a baton's Stops read at the head) and every finding of a judged red touch check. `never` names why no plan signature
     covers it, None when a row may declare it: the floor (a path that judges a later PR, a `.claude-plugin` path, a signing-rules
     finding of kind other, a baton whose head drops a SIGN_AGAIN_STOPS word its base holds), and what no check vouches for (a run
     another workflow made, a red check with no block, an `owner-merge` finding, the `other` of a v1 block, a kind no row declares,
-    the path `-`, a `boundary` or `unjudged` finding of a secret or of no object). `was` is a baton's Stops at the base tip ("" for none), None for what is no baton or is the floor."""
+    the path `-`, a `boundary` or `unjudged` finding of a secret or of no object)."""
     BT, KP = T.modules()
     judged, out = KP.judges(T.cfg), []
     prev = dict((f.get("filename"), f.get("previous_filename")) for f in files if f.get("previous_filename"))
+    touched = set(p.casefold() for f in files for p in (f.get("filename"), f.get("previous_filename")) if p)
     gone = set(prev.values()) | set(f.get("filename") for f in files if f.get("status") == "removed")
 
     def stops_at(p, ref):
         return BT.stops_of(B.api_raw("repos/%s/contents/%s?ref=%s" % (a.repo, urllib.parse.quote(p, safe="/"), ref)) or "")
 
     def add(kind, path, obj, stops, why, never=None):
-        base = None
         if KP.is_judge(path, judged):
             never = "it judges a later PR: the floor"
         elif plugin_path(path):
@@ -37,8 +37,7 @@ def trust_changes(a, T, files):
             base = stops_at(prev.get(path) or path, T.base_sha) or ""
             lost = BT.stops_dropped(base, stops if kind == "baton" else None)
             never = "its head drops %s, which its base's Stops (%s) hold: the floor" % (", ".join(lost), base) if lost else None
-        out.append({"kind": kind, "repo": a.repo, "path": path, "object": obj, "stops": stops, "why": why, "never": never,
-                    "was": base})
+        out.append({"kind": kind, "repo": a.repo, "path": path, "object": obj, "stops": stops, "why": why, "never": never})
     for p in T.denied:
         kind, stops = KP.touch_kind(p), None
         if kind == "baton" and p in gone:
@@ -51,15 +50,26 @@ def trust_changes(a, T, files):
         add("other", label(r), None, None, "a run of %s that %s did not make" % (name, T.inputs[name]["workflow"]),
             "the check cannot be believed")
     seen = set()
-    for name, r in T.judged:
+    # a red run beside a green job of the same name (the PR's own workflow can add one) is not judged, but its v3 block still speaks
+    beside = [(n, r) for n, r, e in T.unsettled if e == "failure"]
+    for name, r in T.judged + beside:
         rid = (r.get("run") or {}).get("id")
         if not T.own(r, name) or rid in seen:
             continue
         seen.add(rid)
         found, why, ver = M.touch_block(a, rid)
+        if (name, r) in beside and ver != 3:
+            continue
         if found is None:
+            T.refused += [why] if ver == 3 else []
             add("other", label(r), None, None, "red, and %s" % why, "the check cannot be believed")
-        for k, p, o, s in found or []:
+        flow = T.inputs[name]["workflow"]               # one run, and one block, for every check of that workflow
+        own = [p for p in [flow] + [p for v in T.inputs.values() if v["workflow"] == flow for p in v["paths"]]
+               if ver == 3 and p.casefold() in touched]
+        if found and own:                               # the PR can write the block itself: its words are not the gate's
+            T.refused.append("this PR changes %s, which %s runs from" % (", ".join(own), name))
+        for k, p, o, s, *word in found or []:
+            T.words += [] if own else word
             once = k in KP.TOUCH_ONCE_KINDS
             never = ("the check could not judge it, or judged it a secret (owner-merge)" if k == "owner-merge" else
                      "of no kind a row declares" if k == "test" or k not in KP.TOUCH_KINDS else "a finding of no path" if p == "-" else
@@ -140,66 +150,8 @@ def under(a, T, g, r, changes):
     return why
 
 
-def windowed(a, T, files, changes):
-    """(the use {window, covered}, []) when a live delegation window of this session's brain that names kit:merge-pr (baton's
-    merge_window: this session, not a sandbox, the merge call typed by the main session itself) covers every change: an approval
-    with no row. It covers what a row may declare, so never the floor, never a `boundary` or `unjudged` touch (only a row that
-    names it covers one), and never a baton touch of a file the PR adds, moves or
-    copies in, nor one whose Stops are not its base's: no owner read that baton, and no row here declares its new Stops. Else
-    (None, why), why [] when no window is read."""
-    BT, KP = T.modules()
-    w, why = BT.merge_window()
-    if w is None:
-        return None, ["window: %s" % why] if why else []
-    status = dict((f.get("filename"), f.get("status")) for f in files)
-    why = []
-    for c in changes:
-        if c["never"]:
-            why.append("%s (%s): %s, never covered by a window" % (change_text(c), c["why"], c["never"]))
-        elif c["kind"] in KP.TOUCH_ONCE_KINDS:
-            why.append("%s (%s): %s %s touch, covered only by a row that names it, never by a window" % (
-                change_text(c), c["why"], "an" if c["kind"][0] in "aeiou" else "a", c["kind"]))
-        elif c["kind"] != "baton" and KP.touch_kind(c["path"]) != "baton":
-            continue
-        elif status.get(c["path"]) not in ("modified", "removed"):
-            why.append("%s (%s): a baton file this PR adds, never covered by a window" % (change_text(c), c["why"]))
-        elif status.get(c["path"]) == "modified" and c["was"] != (c["stops"] or ""):
-            why.append("%s (%s): its Stops change (its base's: %s), never covered by a window" % (
-                change_text(c), c["why"], c["was"] or "no Stops line"))
-    if why:
-        return None, ["window %s: %s" % (w["id"], x) for x in why]
-    return {"window": w["id"], "covered": [[c["kind"], c["repo"], c["path"], c["object"], c["stops"]] for c in changes]}, []
-
-
-def marked(a, T, lines, changes):
-    """[(change, row, how)] of each change a row the PR's plan lines name marks (signs again), as the plan holds the row at the
-    default branch's tip or, a plan of the PR's repository, at the PR's head: read with no pinned commit, so it
-    holds whatever approval lists the row, in force or signed from this directory or not. A mark holds every change on its
-    repository and path (a path ending in `/`: every file under it), whatever the kind, object or Stops: `covers` fails closed
-    for a cover, so as a hold it would let through a change the mark names by another object or Stops. A cell that does not
-    parse holds every change: its marks cannot be read. A read that fails raises G.Infra."""
-    _BT, KP = T.modules()
-
-    def at(t, c):
-        path, same = t.get("path") or "", str(t.get("repo")).lower() == c["repo"].lower()
-        return same and (path == c["path"] or path.endswith("/") and c["path"].startswith(path))
-    out = []
-    for m in lines:
-        repo, path, row = m.group(1) or a.repo, m.group(2), m.group(3)
-        for ref in [None] + ([a.head] if repo.lower() == a.repo.lower() else []):
-            for x in (plan_doc(a, KP, repo, path, ref) or {}).get("rows") or []:
-                if x["id"].lower() != row.lower():
-                    continue
-                cell, probs = KP.parse_cell(x["touches"], repo)
-                ts = (cell or {}).get("touches") or []
-                out += [(change_text(c), row, "has a Trust touches cell that does not parse" if probs else "marks it (signs again)")
-                        for c in changes if probs or any(t.get("again") and at(t, c) for t in ts)]
-    return out
-
-
 def touches(a, T, files, V):
-    """The condition `touches`: every trust-layer change is a touch of the row the PR names, under an approval in force, else,
-    with or without a row, under a window (windowed), which a (signs again) mark of a row the PR names holds back (marked)."""
+    """The condition `touches`: every trust-layer change is a touch of the row the PR names, under an approval in force."""
     if not T.known or T.denied is None:
         V.unknown("touches", "the runs or the changed files are not known")
         return
@@ -209,23 +161,12 @@ def touches(a, T, files, V):
         return
     listed = ["%s (%s)" % (change_text(c), c["why"]) for c in changes]
 
-    def window():                                       # read last: nothing that merges today merges under another name
-        T.used, why = windowed(a, T, files, changes)
-        held = marked(a, T, [PLAN_LINE.fullmatch(n) for n in named], changes) if T.used else []
-        if held:                                        # the owner's mark in a row the PR names outlasts the window
-            T.used, why = None, ["window %s: %s: row %s %s: the owner merges it" % ((T.used["window"],) + held[0])]
-        if T.used:
-            V.cond("touches", True, "%d trust-layer change(s), each one a row may declare, under window %s (no plan row)" % (
-                len(changes), T.used["window"]), listed)
-        return why
     # a line that is not a plan row (the CI planner's `plan: 8/45 suites`) is no plan line
     named = [ln.strip() for ln in (pr_view(a, "body").get("body") or "").split("\n") if PLAN_LINE.fullmatch(ln.strip())]
     m = PLAN_LINE.fullmatch(named[0]) if len(named) == 1 else None
     if not m:
-        wwhy = window()
-        if not T.used:
-            V.cond("touches", False, "%d trust-layer change(s), and the body has %d plan-row line(s), not one `plan: [<owner/repo>:]"
-                   "kb/plans/<name>.md#<row>`: an owner merge" % (len(changes), len(named)), listed + wwhy)
+        V.cond("touches", False, "%d trust-layer change(s), and the body has %d plan-row line(s), not one `plan: [<owner/repo>:]"
+               "kb/plans/<name>.md#<row>`: an owner merge" % (len(changes), len(named)), listed)
         return
     BT, KP = T.modules()
     repo, path, row = m.group(1) or a.repo, m.group(2), m.group(3)
@@ -241,12 +182,9 @@ def touches(a, T, files, V):
                 len(changes), row, g["id"], r["plan"]["commit"][:12]), listed)
             return
         first = first or (g, why)
-    wwhy = window()
-    if T.used:
-        return
     if not found:
         V.cond("touches", False, "%d trust-layer change(s), and no approval in force signed from this directory lists row %s of "
-               "%s %s: an owner merge" % (len(changes), row, repo, path), listed + [w for _g, w in near] + wwhy)
+               "%s %s: an owner merge" % (len(changes), row, repo, path), listed + [w for _g, w in near])
         return
     V.cond("touches", False, "%d trust-layer change(s) not covered by approval %s of row %s: an owner merge" % (
-        len(changes), first[0]["id"], row), first[1] + wwhy)
+        len(changes), first[0]["id"], row), first[1])

@@ -157,7 +157,9 @@ Kit có hai plugin, cho một người với một seat Claude trên một máy:
   trong repo; `open-pr.sh` từ chối mở pull request từ cây chính (mã thoát 5,
   [`open_pr.py`](../plugins/vibemaestro-sdlc/scripts/open_pr.py)).
 - **Subagent chạy đúng model.** Ba khoá config cho mỗi việc của subagent một model: `agents.review_model` (mặc định `opus`),
-  `agents.search_model` (`haiku`) và `agents.worker_model` (`opus`).
+  `agents.search_model` (`haiku`) và `agents.worker_model` (`opus`). Một hook
+  ([`pre-agent.py`](../plugins/vibemaestro-sdlc/scripts/pre-agent.py)) từ chối lời gọi đa dụng, `claude` hoặc `Explore` không
+  ghi model, vì nó sẽ chạy trên model của chính phiên.
 - **Nhiều việc cùng lúc.** Skill [`local-parallel`](../plugins/vibemaestro-sdlc/skills/local-parallel/SKILL.md): phiên chính
   chia việc và mở một subagent cho mỗi việc trên `agents.worker_model`, mỗi subagent trong worktree riêng từ intake tới một pull
   request nháp. Phiên chính giữ hàng đợi, chuyển từng spec cho người duyệt, kiểm lại từng pull request và merge nó.

@@ -10,7 +10,7 @@ What a command prints is sent again with each later model call until the next co
 - **Read in parts.** `grep -n` for the place, then `sed -n 'A,Bp'` or `head`; not `cat` of a whole file to find one line.
 - **Filter before it prints.** `gh api … --jq '<the fields you need>'`, `gh run view --log-failed | tail -50`,
   `git log --oneline -20`; `wc -l` first when you do not know how long a list is.
-- **Hand a big read to a subagent.** Many files or a long log read whole: a subagent on `agents.search_model` reads them and
-  returns the conclusion.
+- **Hand a big read to a subagent.** Many files or a long log (saved to a file) read whole: the agent `vibemaestro-sdlc:researcher`
+  on `agents.search_model` reads them and returns the conclusion; it has no shell, so hand it any git or gh output.
 - **The output cap is a net, not a filter.** Past it Claude Code saves the output to a file; reading that file back costs the
   tokens again.
